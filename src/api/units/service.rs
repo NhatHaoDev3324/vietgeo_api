@@ -1,0 +1,156 @@
+use sqlx::PgPool;
+
+use crate::{
+    api::{
+        query::{Page, PageRequest, Search, parse_search, validate_code, validation},
+        snapshot::{SnapshotData, resolve},
+    },
+    cache::{Cache, Lifetime},
+    response::ApiError,
+};
+
+use super::{
+    dto::{ChildrenQuery, Detail, ListQuery, Unit},
+    model::{Filter, Sort},
+    repository,
+};
+
+fn sort(value: Option<&str>) -> Result<Sort, ApiError> {
+    match value {
+        None | Some("code") => Ok(Sort::Code),
+        Some("name") => Ok(Sort::Name),
+        _ => Err(validation("sort", "Use code or name")),
+    }
+}
+
+async fn check_type(pool: &PgPool, key: Option<&str>) -> Result<(), ApiError> {
+    if let Some(key) = key
+        && (key.is_empty()
+            || key.len() > 96
+            || key.chars().any(char::is_control)
+            || !repository::has_type(pool, key).await?)
+    {
+        return Err(validation(
+            "type",
+            "Use a type key from the administrative catalog",
+        ));
+    }
+    Ok(())
+}
+
+// Bound cache admission. Name substrings and deep pages have high cardinality
+// and little reuse; leave them to PostgreSQL instead of displacing the catalog.
+fn lifetime(filter: &Filter<'_>, page: PageRequest) -> Option<Lifetime> {
+    if page.offset() > 200 {
+        return None;
+    }
+    match filter.search {
+        Some(Search::Name(_)) => None,
+        Some(Search::Code(_)) => Some(Lifetime::Lookup),
+        None if filter.level == Some(1) => Some(Lifetime::Unit),
+        None => Some(Lifetime::List),
+    }
+}
+
+pub(super) async fn list(
+    pool: &PgPool,
+    cache: &Cache,
+    query: &ListQuery,
+) -> Result<SnapshotData<Page<Unit>>, ApiError> {
+    if query.level.is_some_and(|level| !matches!(level, 1 | 2)) {
+        return Err(validation("level", "Use level 1 or 2"));
+    }
+    if let Some(code) = &query.parent_code
+        && validate_code(code, "parent_code")? != 1
+    {
+        return Err(validation("parent_code", "Use a 2-digit province code"));
+    }
+    let page = PageRequest::new(query.limit, query.offset)?;
+    let filter = Filter {
+        level: query.level,
+        parent_code: query.parent_code.as_deref(),
+        type_key: query.type_key.as_deref(),
+        search: parse_search(query.q.as_deref())?,
+        sort: sort(query.sort.as_deref())?,
+    };
+    let snapshot = resolve(pool, query.dataset_version.as_deref()).await?;
+    let key = lifetime(&filter, page).map(|ttl| {
+        snapshot.cache_key(
+            "units",
+            (
+                filter.level,
+                filter.parent_code,
+                filter.type_key,
+                &filter.search,
+                filter.sort,
+                page,
+            ),
+            ttl,
+        )
+    });
+    let load = async {
+        check_type(pool, filter.type_key).await?;
+        let items = repository::list(pool, snapshot.id, &filter, page).await?;
+        Ok::<_, ApiError>(page.finish(items))
+    };
+    let data = cache.load(key, load).await?;
+    Ok(snapshot.attach(data))
+}
+
+pub(super) async fn detail(
+    pool: &PgPool,
+    cache: &Cache,
+    code: &str,
+    version: Option<&str>,
+) -> Result<SnapshotData<Detail>, ApiError> {
+    let level = validate_code(code, "code")?;
+    let snapshot = resolve(pool, version).await?;
+    let key = snapshot.cache_key("unit", code, Lifetime::Unit);
+    let data = cache
+        .load(Some(key), async {
+            repository::detail(pool, snapshot.id, level, code)
+                .await?
+                .ok_or_else(ApiError::not_found)
+        })
+        .await?;
+    Ok(snapshot.attach(data))
+}
+
+pub(super) async fn children(
+    pool: &PgPool,
+    cache: &Cache,
+    code: &str,
+    query: &ChildrenQuery,
+) -> Result<SnapshotData<Page<Unit>>, ApiError> {
+    let level = validate_code(code, "code")?;
+    let page = PageRequest::new(query.limit, query.offset)?;
+    let filter = Filter {
+        level: Some(2),
+        parent_code: Some(code),
+        type_key: query.type_key.as_deref(),
+        search: parse_search(query.q.as_deref())?,
+        sort: sort(query.sort.as_deref())?,
+    };
+    let snapshot = resolve(pool, query.dataset_version.as_deref()).await?;
+    let key = lifetime(&filter, page).map(|ttl| {
+        snapshot.cache_key(
+            "children",
+            (code, filter.type_key, &filter.search, filter.sort, page),
+            ttl,
+        )
+    });
+    let load = async {
+        check_type(pool, filter.type_key).await?;
+        if !repository::unit_exists(pool, snapshot.id, level, code).await? {
+            return Err(ApiError::not_found());
+        }
+        let items = if level == 1 {
+            repository::list(pool, snapshot.id, &filter, page).await?
+        } else {
+            Vec::new()
+        };
+        Ok(page.finish(items))
+    };
+    let data = cache.load(key, load).await?;
+    Ok(snapshot.attach(data))
+}

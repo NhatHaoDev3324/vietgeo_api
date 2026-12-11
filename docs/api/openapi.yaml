@@ -1,0 +1,932 @@
+openapi: 3.1.0
+info:
+  title: VietGeo API
+  version: '1.0.0'
+  description: |
+    API chỉ đọc cho các snapshot đơn vị hành chính Việt Nam. API không nhập dữ liệu hoặc chạy migration qua HTTP.
+    API history chỉ công bố quan sát và ánh xạ của nguồn, không xác nhận sự kiện pháp lý hay địa giới.
+    Mọi phản hồi có X-Request-ID do máy chủ sinh, kể cả khi request có header cùng tên.
+    Đường dẫn không tồn tại trả 404; phương thức không được hỗ trợ trả 405.
+    Các endpoint v1 từ chối query lạ hoặc trùng. Danh sách không khớp bộ lọc trả 200 với items rỗng.
+servers:
+  - url: /
+tags:
+  - name: Service
+  - name: Administrative units
+  - name: Source history
+  - name: Datasets
+paths:
+  /:
+    get:
+      tags: [Service]
+      operationId: getHome
+      summary: Phản hồi tương thích của endpoint gốc
+      description: Không kiểm tra database hoặc dữ liệu active.
+      responses:
+        '200':
+          description: Phản hồi gốc.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: string, const: 'Hello Rust Backend!' }
+                unevaluatedProperties: false
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /health:
+    get:
+      tags: [Service]
+      operationId: getHealth
+      summary: Kiểm tra tiến trình đang chạy
+      description: Không kiểm tra PostgreSQL; không áp dụng giới hạn tần suất.
+      responses:
+        '200':
+          description: Tiến trình đang chạy.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [status, version]
+                        additionalProperties: false
+                        properties:
+                          status: { type: string, const: ok }
+                          version: { type: string, description: Phiên bản ứng dụng. }
+                unevaluatedProperties: false
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /ready:
+    get:
+      tags: [Service]
+      operationId: getReadiness
+      summary: Kiểm tra dịch vụ sẵn sàng phục vụ
+      description: Kiểm tra PostgreSQL, schema và snapshot active. Không áp dụng giới hạn tần suất.
+      responses:
+        '200':
+          description: Dịch vụ sẵn sàng.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [status, version]
+                        additionalProperties: false
+                        properties:
+                          status: { type: string, const: ready }
+                          version: { type: string, description: Phiên bản ứng dụng. }
+                unevaluatedProperties: false
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/NotReady' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/administrative-units:
+    get:
+      tags: [Administrative units]
+      operationId: listAdministrativeUnits
+      summary: Danh sách và tìm kiếm đơn vị hiện hành trong snapshot
+      description: Kết hợp các bộ lọc bằng AND. Mã tỉnh cha hợp lệ nhưng không có trong snapshot trả danh sách rỗng.
+      parameters:
+        - name: level
+          in: query
+          description: 1 cho cấp tỉnh; 2 cho cấp xã.
+          schema: { $ref: '#/components/schemas/Level' }
+        - $ref: '#/components/parameters/UnitType'
+        - name: parent_code
+          in: query
+          description: Lọc theo mã tỉnh cha.
+          schema: { $ref: '#/components/schemas/ProvinceCode' }
+        - $ref: '#/components/parameters/UnitSearch'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/DatasetVersion'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/UnitPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/administrative-units/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getAdministrativeUnit
+      summary: Chi tiết một đơn vị hiện hành
+      parameters:
+        - $ref: '#/components/parameters/CodePath'
+        - $ref: '#/components/parameters/DatasetVersion'
+      responses:
+        '200':
+          description: Hồ sơ của đơn vị trong snapshot đã chọn.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/UnitFields'
+                          - $ref: '#/components/schemas/SnapshotSelection'
+                          - type: object
+                            required: [source_url, profile]
+                            properties:
+                              source_url: { type: string }
+                              profile:
+                                description: Hồ sơ cấp tỉnh khi level là 1, hồ sơ cấp xã khi level là 2.
+                                oneOf:
+                                  - $ref: '#/components/schemas/ProvinceProfile'
+                                  - $ref: '#/components/schemas/WardProfile'
+                            if:
+                              properties:
+                                level: { const: 1 }
+                            then:
+                              properties:
+                                profile: { $ref: '#/components/schemas/ProvinceProfile' }
+                            else:
+                              properties:
+                                profile: { $ref: '#/components/schemas/WardProfile' }
+                        unevaluatedProperties: false
+                unevaluatedProperties: false
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/administrative-units/{code}/children:
+    get:
+      tags: [Administrative units]
+      operationId: listAdministrativeUnitChildren
+      summary: Danh sách đơn vị trực thuộc
+      description: Đơn vị lá có tồn tại trả danh sách rỗng.
+      parameters:
+        - $ref: '#/components/parameters/CodePath'
+        - $ref: '#/components/parameters/UnitType'
+        - $ref: '#/components/parameters/UnitSearch'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/DatasetVersion'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/UnitPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/legacy-units:
+    get:
+      tags: [Source history]
+      operationId: listLegacyUnits
+      summary: Quan sát cũ có mã trong một snapshot
+      description: Cùng mã có thể có nhiều quan sát khác ngày chú thích; nhãn tỉnh/huyện cũ không phải mã tài nguyên độc lập.
+      parameters:
+        - name: code
+          in: query
+          description: Lọc theo mã cũ chính xác.
+          schema: { $ref: '#/components/schemas/AdministrativeCode' }
+          example: '00007'
+        - name: q
+          in: query
+          description: Tìm theo mã, tên hoặc tên danh mục cũ. Áp dụng cùng quy tắc độ dài, chữ hoa/thường, dấu và ký tự đặc biệt như tìm kiếm đơn vị hiện hành.
+          schema: { $ref: '#/components/schemas/SearchText' }
+        - $ref: '#/components/parameters/DatasetVersion'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Trang quan sát cũ sắp theo cấp, mã và ngày chú thích (null trước).
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/SnapshotSelection'
+                          - $ref: '#/components/schemas/PageFields'
+                          - properties:
+                              items:
+                                type: array
+                                items: { $ref: '#/components/schemas/LegacyUnit' }
+                        unevaluatedProperties: false
+                unevaluatedProperties: false
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/mappings:
+    get:
+      tags: [Source history]
+      operationId: listMappings
+      summary: Claim ánh xạ cũ → mới do nguồn công bố
+      description: |
+        Bắt buộc ít nhất một trong from_code hoặc to_code; khi có cả hai, lọc theo giao.
+        Có thể có nhiều claim cho cùng mã. Cùng mã hai phía không chứng minh cùng thực thể.
+        Bản ghi thiếu mã cũ không được tự nối theo tên. Ngày chú thích không xác nhận ngày hết hiệu lực pháp lý.
+      parameters:
+        - name: from_code
+          in: query
+          description: Lọc theo mã cũ. Bắt buộc nếu không có to_code.
+          schema: { $ref: '#/components/schemas/AdministrativeCode' }
+          example: '00007'
+        - name: to_code
+          in: query
+          description: Lọc theo mã mới. Bắt buộc nếu không có from_code.
+          schema: { $ref: '#/components/schemas/AdministrativeCode' }
+          example: '00008'
+        - $ref: '#/components/parameters/DatasetVersion'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Trang claim theo thứ tự nguồn.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/SnapshotSelection'
+                          - $ref: '#/components/schemas/PageFields'
+                          - properties:
+                              items:
+                                type: array
+                                items: { $ref: '#/components/schemas/Mapping' }
+                        unevaluatedProperties: false
+                unevaluatedProperties: false
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/datasets:
+    get:
+      tags: [Datasets]
+      operationId: listDatasets
+      summary: Danh sách snapshot đã xuất bản
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Trang snapshot, bản mới nhập trước.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageFields'
+                          - properties:
+                              items:
+                                type: array
+                                items: { $ref: '#/components/schemas/DatasetMetadata' }
+                        unevaluatedProperties: false
+                unevaluatedProperties: false
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/datasets/current:
+    get:
+      tags: [Datasets]
+      operationId: getCurrentDataset
+      summary: Metadata của snapshot active
+      responses:
+        '200': { $ref: '#/components/responses/DatasetMetadata' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/datasets/versions/{version}:
+    get:
+      tags: [Datasets]
+      operationId: getDatasetVersion
+      summary: Metadata của một snapshot đã xuất bản
+      parameters:
+        - $ref: '#/components/parameters/VersionPath'
+      responses:
+        '200': { $ref: '#/components/responses/DatasetMetadata' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/datasets/versions/{version}/changes:
+    get:
+      tags: [Datasets]
+      operationId: listDatasetChanges
+      summary: So sánh từ snapshot nguồn sang snapshot đích
+      description: |
+        Chỉ phân trang các đơn vị thay đổi; các số đếm luôn là tổng của phép so sánh.
+        Đơn vị absent là đơn vị không thấy trong bản đích, không hàm ý hết hiệu lực.
+        Claim được so theo nội dung, không theo thứ tự dòng hoặc ID nội bộ.
+      parameters:
+        - $ref: '#/components/parameters/VersionPath'
+        - name: from
+          in: query
+          required: true
+          description: Khóa snapshot nguồn; version trong path là snapshot đích.
+          schema: { $ref: '#/components/schemas/VersionKey' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Tổng so sánh và trang đơn vị thay đổi, sắp theo cấp rồi mã.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageFields'
+                          - $ref: '#/components/schemas/DatasetChangeFields'
+                        unevaluatedProperties: false
+                unevaluatedProperties: false
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+components:
+  headers:
+    RequestId:
+      description: UUIDv4 do máy chủ sinh cho phản hồi; không sử dụng giá trị gửi từ client.
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    RetryAfter:
+      description: Số giây nguyên thập phân nên chờ trước khi thử lại, làm tròn lên.
+      required: true
+      schema: { type: integer, minimum: 1 }
+  parameters:
+    CodePath:
+      name: code
+      in: path
+      required: true
+      description: Mã của đơn vị hiện hành, giữ số 0 đầu.
+      schema: { $ref: '#/components/schemas/AdministrativeCode' }
+      example: '01'
+    VersionPath:
+      name: version
+      in: path
+      required: true
+      description: Khóa của snapshot đã xuất bản.
+      schema: { $ref: '#/components/schemas/VersionKey' }
+    DatasetVersion:
+      name: dataset_version
+      in: query
+      description: Khóa snapshot đã xuất bản. Bỏ qua để đọc snapshot active.
+      schema: { $ref: '#/components/schemas/VersionKey' }
+    Limit:
+      name: limit
+      in: query
+      description: Số mục tối đa. Giá trị giải mã được thành số nguyên u32 nhưng nằm ngoài 1–100 trả 422.
+      schema: { $ref: '#/components/schemas/PageLimit' }
+    Offset:
+      name: offset
+      in: query
+      description: Số mục bỏ qua, là số nguyên không dấu 32 bit.
+      schema: { $ref: '#/components/schemas/PageOffset' }
+    UnitType:
+      name: type
+      in: query
+      description: |
+        Khóa loại trong danh mục PostgreSQL; hiện có province, central_city, commune, ward, special_zone.
+        Tối đa 96 byte UTF-8, không có ký tự điều khiển; khóa không có trong danh mục trả 422.
+      schema: { type: string, minLength: 1, maxLength: 96 }
+      example: ward
+    UnitSearch:
+      name: q
+      in: query
+      description: |
+        Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số. Các giá trị khác tìm chuỗi con
+        trong tên hoặc tên đầy đủ, không phân biệt hoa/thường với tiếng Việt và ASCII nhưng có phân biệt dấu.
+        Ký tự % và _ được tìm theo nghĩa ký tự, không phải wildcard.
+      schema: { $ref: '#/components/schemas/SearchText' }
+      example: Hà Nội
+    Sort:
+      name: sort
+      in: query
+      description: code sắp theo (level, code); name sắp theo tên không phân biệt hoa/thường rồi (level, code), không dùng thứ tự từ điển tiếng Việt.
+      schema: { type: string, enum: [code, name], default: code }
+  responses:
+    UnitPage:
+      description: Trang đơn vị hiện hành trong snapshot đã chọn.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessEnvelope'
+              - properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/SnapshotSelection'
+                      - $ref: '#/components/schemas/PageFields'
+                      - properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/UnitFields'
+                              unevaluatedProperties: false
+                    unevaluatedProperties: false
+            unevaluatedProperties: false
+    DatasetMetadata:
+      description: Metadata của snapshot.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessEnvelope'
+              - properties:
+                  data: { $ref: '#/components/schemas/DatasetMetadata' }
+            unevaluatedProperties: false
+    BadRequest:
+      description: Không giải mã được kiểu dữ liệu path/query, có trường query lạ/trùng hoặc thiếu query bắt buộc.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: BAD_REQUEST }
+                  message: { const: Invalid request }
+    NotFound:
+      description: Snapshot, đơn vị trong đường dẫn hoặc đường dẫn không tồn tại.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: NOT_FOUND }
+                  message: { const: Resource not found }
+    MethodNotAllowed:
+      description: Phương thức không được hỗ trợ trên đường dẫn đã biết.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: METHOD_NOT_ALLOWED }
+                  message: { const: Method not allowed }
+    PayloadTooLarge:
+      description: Body gửi lên vượt giới hạn kích thước đã cấu hình. Các endpoint GET không yêu cầu body.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: PAYLOAD_TOO_LARGE }
+                  message: { const: Request body is too large }
+    ValidationError:
+      description: Path hoặc query giải mã được nhưng sai quy tắc giá trị.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+          example:
+            success: false
+            code: VALIDATION_ERROR
+            message: Invalid input data
+            errors:
+              limit: [Must be between 1 and 100]
+    RateLimited:
+      description: Vượt giới hạn tần suất; đợi theo Retry-After trước khi thử lại.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: RATE_LIMITED }
+                  message: { const: 'Too many requests; retry later' }
+    InternalError:
+      description: Lỗi nội bộ; phản hồi không chứa dữ liệu chẩn đoán của máy chủ.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: INTERNAL_SERVER_ERROR }
+                  message: { const: An internal error occurred }
+    DatabaseUnavailable:
+      description: Không thể sử dụng PostgreSQL.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DatabaseUnavailable' }
+    ActiveDatasetOrDatabaseUnavailable:
+      description: Chưa có snapshot active khi cần đọc bản active, hoặc không thể sử dụng PostgreSQL.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/DatabaseUnavailable'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: DATASET_UNAVAILABLE }
+                      message: { const: No dataset has been published }
+    NotReady:
+      description: Không sử dụng được PostgreSQL hoặc schema cần thiết, hay chưa có snapshot active.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: NOT_READY }
+                  message: { const: Service is not ready }
+    RequestTimeout:
+      description: Xử lý request vượt thời hạn của máy chủ.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: REQUEST_TIMEOUT }
+                  message: { const: Request processing timed out }
+  schemas:
+    SuccessEnvelope:
+      type: object
+      required: [success, code, message, data]
+      properties:
+        success: { type: boolean, const: true }
+        code: { type: string, const: SUCCESS }
+        message: { type: string, const: Request succeeded }
+    ErrorEnvelope:
+      type: object
+      required: [success, code, message]
+      additionalProperties: false
+      properties:
+        success: { type: boolean, const: false }
+        code: { type: string }
+        message: { type: string }
+    ValidationError:
+      type: object
+      required: [success, code, message, errors]
+      additionalProperties: false
+      properties:
+        success: { type: boolean, const: false }
+        code: { type: string, const: VALIDATION_ERROR }
+        message: { type: string, const: Invalid input data }
+        errors:
+          type: object
+          minProperties: 1
+          additionalProperties:
+            type: array
+            minItems: 1
+            items: { type: string }
+    DatabaseUnavailable:
+      allOf:
+        - $ref: '#/components/schemas/ErrorEnvelope'
+        - properties:
+            code: { const: DATABASE_UNAVAILABLE }
+            message: { const: Database is unavailable }
+    Level:
+      type: integer
+      enum: [1, 2]
+      description: Cấp tỉnh (1) hoặc cấp xã (2).
+    ProvinceCode:
+      type: string
+      pattern: '^[0-9]{2}$'
+      examples: ['01']
+    AdministrativeCode:
+      type: string
+      pattern: '^([0-9]{2}|[0-9]{5})$'
+      description: Mã ASCII 2 chữ số cho cấp tỉnh hoặc 5 chữ số cho cấp xã, giữ số 0 đầu.
+      examples: ['01', '00008']
+    VersionKey:
+      type: string
+      pattern: '^(?!none$)[A-Za-z0-9._-]{1,96}$'
+      description: 1–96 ký tự ASCII trong tập chữ cái, chữ số, dấu chấm, gạch dưới và gạch ngang. Giá trị none được dành riêng.
+      examples: [dcv-2026-11-02-v3]
+    SearchText:
+      type: string
+      minLength: 1
+      description: Sau khi bỏ khoảng trắng ở hai đầu, có 1–120 ký tự và không chứa ký tự điều khiển.
+    PageLimit:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 20
+    PageOffset:
+      type: integer
+      minimum: 0
+      maximum: 4294967295
+      default: 0
+    Pagination:
+      type: object
+      required: [limit, offset, has_more]
+      additionalProperties: false
+      properties:
+        limit: { $ref: '#/components/schemas/PageLimit' }
+        offset: { $ref: '#/components/schemas/PageOffset' }
+        has_more:
+          type: boolean
+          description: Có mục sau trang này; API không trả tổng số mục để phân trang.
+    PageFields:
+      type: object
+      required: [items, pagination]
+      properties:
+        items: { type: array }
+        pagination: { $ref: '#/components/schemas/Pagination' }
+    SnapshotSelection:
+      type: object
+      required: [dataset_version]
+      properties:
+        dataset_version:
+          $ref: '#/components/schemas/VersionKey'
+          description: Snapshot thực sự đã đọc; truyền lại khóa này khi phân trang để tránh đổi snapshot giữa các request.
+    UnitFields:
+      type: object
+      required: [level, code, name, full_name, type, parent_code]
+      properties:
+        level: { $ref: '#/components/schemas/Level' }
+        code: { $ref: '#/components/schemas/AdministrativeCode' }
+        name: { type: string }
+        full_name:
+          type: [string, 'null']
+          description: Tên đầy đủ cấp tỉnh; null ở cấp xã.
+        type:
+          type: string
+          description: Khóa loại trong danh mục hiện hành.
+          examples: [province, central_city, commune, ward, special_zone]
+        parent_code:
+          description: Mã tỉnh cha cấp xã; null ở cấp tỉnh.
+          oneOf:
+            - $ref: '#/components/schemas/ProvinceCode'
+            - type: 'null'
+      if:
+        properties:
+          level: { const: 1 }
+      then:
+        properties:
+          code: { $ref: '#/components/schemas/ProvinceCode' }
+          full_name: { type: string }
+          parent_code: { type: 'null' }
+      else:
+        properties:
+          code: { type: string, pattern: '^[0-9]{5}$' }
+          full_name: { type: 'null' }
+          parent_code: { $ref: '#/components/schemas/ProvinceCode' }
+    ProvinceProfile:
+      type: object
+      required: [reported_ward_count]
+      additionalProperties: false
+      properties:
+        reported_ward_count: { type: integer, format: int32, minimum: 0 }
+    WardProfile:
+      type: object
+      required: [postal_code, area_km2, reported_population, source_citation]
+      additionalProperties: false
+      properties:
+        postal_code: { type: string, pattern: '^[0-9]{5}$' }
+        area_km2:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+          description: Diện tích dương, biểu diễn bằng chuỗi thập phân chính xác.
+        reported_population:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: null nếu nguồn không cung cấp dân số; không thay bằng 0.
+        source_citation:
+          type: string
+          description: Trích dẫn do nguồn cung cấp, không phải xác minh pháp lý.
+    LegacyLabels:
+      type: object
+      required: [name, province_name, district_name, catalog_name, source_until_on]
+      properties:
+        name: { type: string }
+        province_name: { type: [string, 'null'] }
+        district_name: { type: [string, 'null'] }
+        catalog_name: { type: [string, 'null'] }
+        source_until_on:
+          type: [string, 'null']
+          format: date
+          description: Ngày chú thích của quan sát cũ, không phải ngày pháp lý đã xác minh.
+    LegacyUnit:
+      allOf:
+        - $ref: '#/components/schemas/LegacyLabels'
+        - required: [level, code]
+          properties:
+            level: { $ref: '#/components/schemas/Level' }
+            code: { $ref: '#/components/schemas/AdministrativeCode' }
+      unevaluatedProperties: false
+    Mapping:
+      type: object
+      required: [level, from, to, scope_text, source_until_on]
+      additionalProperties: false
+      properties:
+        level: { $ref: '#/components/schemas/Level' }
+        from:
+          allOf:
+            - $ref: '#/components/schemas/LegacyLabels'
+            - required: [code]
+              properties:
+                code:
+                  description: null nếu nguồn không cung cấp mã cũ.
+                  oneOf:
+                    - $ref: '#/components/schemas/AdministrativeCode'
+                    - type: 'null'
+          unevaluatedProperties: false
+        to:
+          type: object
+          required: [code, name]
+          additionalProperties: false
+          properties:
+            code: { $ref: '#/components/schemas/AdministrativeCode' }
+            name: { type: string }
+        scope_text: { type: string, description: Ghi chú phạm vi của chính claim. }
+        source_until_on:
+          type: [string, 'null']
+          format: date
+          description: Ngày chú thích của chính claim; độc lập với ngày của quan sát cũ.
+    DatasetMetadata:
+      type: object
+      required:
+        - version
+        - active
+        - format_version
+        - source_repository_url
+        - source_url
+        - license
+        - attribution
+        - sha256
+        - built_on
+        - law_coverage_through
+        - effective_on
+        - effective_source_url
+        - imported_at
+      additionalProperties: false
+      properties:
+        version: { $ref: '#/components/schemas/VersionKey' }
+        active: { type: boolean }
+        format_version: { type: string }
+        source_repository_url: { type: string }
+        source_url: { type: string }
+        license: { type: string }
+        attribution: { type: string }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        built_on: { type: string, format: date, description: Ngày dựng bộ dữ liệu. }
+        law_coverage_through:
+          type: string
+          format: date
+          description: Mốc bao phủ văn bản do nguồn công bố; không phải ngày hiệu lực chung.
+        effective_on:
+          type: [string, 'null']
+          format: date
+          description: Ngày hiệu lực có bằng chứng được ghi kèm hoặc null.
+        effective_source_url:
+          type: [string, 'null']
+          description: URL HTTPS không chứa thông tin đăng nhập của bằng chứng; cùng null hoặc cùng có giá trị với effective_on.
+        imported_at: { type: string, format: date-time, description: Thời điểm import theo UTC. }
+      if:
+        properties:
+          effective_on: { type: 'null' }
+      then:
+        properties:
+          effective_source_url: { type: 'null' }
+      else:
+        properties:
+          effective_source_url: { type: string, pattern: '^https://' }
+    DatasetChangeFields:
+      type: object
+      required: [from, to, counts, mapping_counts, items]
+      properties:
+        from: { $ref: '#/components/schemas/VersionKey' }
+        to: { $ref: '#/components/schemas/VersionKey' }
+        counts:
+          type: object
+          required: [added, changed, absent, unchanged]
+          additionalProperties: false
+          properties:
+            added: { type: integer, format: int32, minimum: 0 }
+            changed: { type: integer, format: int32, minimum: 0 }
+            absent: { type: integer, format: int32, minimum: 0 }
+            unchanged: { type: integer, format: int32, minimum: 0 }
+        mapping_counts:
+          type: object
+          required: [added, absent]
+          additionalProperties: false
+          properties:
+            added: { type: integer, minimum: 0 }
+            absent: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items:
+            type: object
+            required: [level, code, kind]
+            additionalProperties: false
+            properties:
+              level: { $ref: '#/components/schemas/Level' }
+              code: { $ref: '#/components/schemas/AdministrativeCode' }
+              kind: { type: string, enum: [added, changed, absent] }

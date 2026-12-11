@@ -17,7 +17,12 @@ pub(super) enum BusinessCode {
     PayloadTooLarge,
     UnsupportedMediaType,
     ValidationError,
+    RateLimited,
+    RequestTimeout,
     InternalServerError,
+    DatabaseUnavailable,
+    DatasetUnavailable,
+    NotReady,
     InsufficientStorage,
 }
 
@@ -42,9 +47,22 @@ impl BusinessCode {
                 (StatusCode::UNSUPPORTED_MEDIA_TYPE, "Expected a JSON body")
             }
             Self::ValidationError => (StatusCode::UNPROCESSABLE_ENTITY, "Invalid input data"),
+            Self::RateLimited => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many requests; retry later",
+            ),
+            Self::RequestTimeout => (StatusCode::GATEWAY_TIMEOUT, "Request processing timed out"),
+            Self::NotReady => (StatusCode::SERVICE_UNAVAILABLE, "Service is not ready"),
             Self::InternalServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "An internal error occurred",
+            ),
+            Self::DatabaseUnavailable => {
+                (StatusCode::SERVICE_UNAVAILABLE, "Database is unavailable")
+            }
+            Self::DatasetUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "No dataset has been published",
             ),
             Self::InsufficientStorage => (
                 StatusCode::INSUFFICIENT_STORAGE,

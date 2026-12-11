@@ -63,6 +63,26 @@ impl ApiError {
         Self::new(BusinessCode::InternalServerError)
     }
 
+    pub(crate) fn dataset_unavailable() -> Self {
+        Self::new(BusinessCode::DatasetUnavailable)
+    }
+
+    pub(crate) fn payload_too_large() -> Self {
+        Self::new(BusinessCode::PayloadTooLarge)
+    }
+
+    pub(crate) fn rate_limited() -> Self {
+        Self::new(BusinessCode::RateLimited)
+    }
+
+    pub(crate) fn request_timeout() -> Self {
+        Self::new(BusinessCode::RequestTimeout)
+    }
+
+    pub(crate) fn not_ready() -> Self {
+        Self::new(BusinessCode::NotReady)
+    }
+
     pub fn insufficient_storage() -> Self {
         Self::new(BusinessCode::InsufficientStorage)
     }
@@ -76,6 +96,31 @@ impl ApiError {
             _ => BusinessCode::InternalServerError,
         };
         Self::new(code)
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        let sqlstate = error.as_database_error().and_then(|error| error.code());
+        let unavailable = matches!(
+            error,
+            sqlx::Error::PoolTimedOut
+                | sqlx::Error::PoolClosed
+                | sqlx::Error::Io(_)
+                | sqlx::Error::Tls(_)
+        ) || sqlstate.as_deref().is_some_and(|state| {
+            state.starts_with("08") || matches!(state, "57P01" | "57P02" | "57P03")
+        });
+        tracing::error!(
+            sqlstate = sqlstate.as_deref(),
+            unavailable,
+            "PostgreSQL operation failed"
+        );
+        if unavailable {
+            Self::new(BusinessCode::DatabaseUnavailable)
+        } else {
+            Self::internal_server_error()
+        }
     }
 }
 
