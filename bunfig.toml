@@ -1,0 +1,2 @@
+# Rust owns .env parsing and process-environment precedence.
+env = false

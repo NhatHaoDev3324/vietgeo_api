@@ -1,0 +1,15 @@
+{
+  "name": "vietgeo-api",
+  "private": true,
+  "scripts": {
+    "dev": "cargo run --locked",
+    "start": "cargo run --release --locked",
+    "ready": "bun scripts/read-api.js /ready",
+    "dataset:current": "bun scripts/read-api.js /api/v1/datasets/current",
+    "check": "cargo check --locked --all-targets",
+    "test": "cargo test --locked",
+    "migrate": "cargo run --locked --bin migrate_database -- migrations",
+    "dataset:plan": "cargo run --locked --bin import_dataset -- plan --data data",
+    "dataset:apply": "cargo run --locked --bin import_dataset -- apply --data data"
+  }
+}

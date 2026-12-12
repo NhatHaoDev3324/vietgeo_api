@@ -29,6 +29,27 @@ REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh
    ```
    Mặc định API nghe tại `http://127.0.0.1:3000`: [Swagger UI](http://127.0.0.1:3000/docs), [liveness](http://127.0.0.1:3000/health), [readiness](http://127.0.0.1:3000/ready). Windows nếu linker không ghi được vào `target`, trong PowerShell đặt `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'VietGeo\cargo-target'` trước lệnh Cargo.
 
+### Lệnh tắt với Bun
+
+Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun install`. Hai lệnh đọc API dùng địa chỉ local mặc định `127.0.0.1:3000`.
+
+| Khi nào dùng | Lệnh Bun | Lệnh trực tiếp |
+|---|---|---|
+| Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
+| Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
+| Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` |
+| Xem bản dữ liệu đang active | `bun run dataset:current` | `Invoke-RestMethod http://127.0.0.1:3000/api/v1/datasets/current` |
+| Kiểm tra code sau khi sửa | `bun run check` | `cargo check --locked --all-targets` |
+| Chạy test | `bun run test` | `cargo test --locked` |
+| Cập nhật schema khi có migration mới | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
+
+```powershell
+bun run dataset:plan --version vietgeo-2026-11-02
+bun run dataset:apply --version vietgeo-2026-11-02 --expect-active BASE_VERSION --expect-sha256 SHA256_TU_PLAN
+```
+
+Thay các giá trị giữ chỗ bằng kết quả preview theo phần bên dưới. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
+
 ## Phát hành dữ liệu
 
 `data/` dùng định dạng VietGeo 4: `manifest.json` ghi phiên bản định dạng, ngày dựng, ngày bao phủ pháp lý, số dòng và kích thước tệp; `provinces.json`, `wards.json` và `mappings.json` chứa các mảng bản ghi. Importer chỉ đọc tệp cục bộ và PostgreSQL, không gọi website nguồn.
