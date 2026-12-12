@@ -1,0 +1,19 @@
+{
+  "format_version": "4",
+  "built_on": "2026-11-02",
+  "law_coverage_through": "2026-09-20",
+  "files": {
+    "provinces": {
+      "rows": 34,
+      "bytes": 3891
+    },
+    "mappings": {
+      "rows": 10618,
+      "bytes": 3104125
+    },
+    "wards": {
+      "rows": 3321,
+      "bytes": 812555
+    }
+  }
+}

@@ -1,10 +1,12 @@
+THIRD-PARTY NOTICES — VietGeo
+
 Dữ liệu mở đơn vị hành chính Việt Nam - Địa Chỉ Việt (diachiviet.com)
 https://diachiviet.com/du-lieu-mo/
 Bản phân phối: https://github.com/HuyChuong/vietnam-administrative-units
 
 Phần tổng hợp, chuẩn hoá và đối chiếu của Địa Chỉ Việt được cấp phép CC BY 4.0:
 https://creativecommons.org/licenses/by/4.0/
-VietGeo chuẩn hóa dữ liệu khi nhập PostgreSQL, không sửa tệp nguồn.
+VietGeo chuẩn hóa cấu trúc tệp và tên trường, bỏ URL trang tra cứu và metadata không phục vụ nghiệp vụ, rồi nhập dữ liệu hành chính vào PostgreSQL. Việc ghi nhận nguồn không ngụ ý nhà cung cấp chứng thực VietGeo.
 
 Văn bản quy phạm pháp luật và văn bản hành chính không thuộc đối tượng bảo hộ quyền tác giả (Điều 15 Luật Sở hữu trí tuệ).
 

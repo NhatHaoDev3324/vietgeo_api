@@ -82,7 +82,7 @@ impl Cache {
         let digest = Sha256::digest(params);
         // The resource/ID are also in the key; use the full key to spread hot no-argument resources.
         let key = format!(
-            "{}:v1:cache1:{}:{}:{}:{}:{digest:x}",
+            "{}:v1:cache2:{}:{}:{}:{}:{digest:x}",
             cache.namespace,
             spec.snapshot_id,
             spec.snapshot_hash,

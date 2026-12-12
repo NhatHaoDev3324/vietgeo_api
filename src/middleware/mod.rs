@@ -1,6 +1,9 @@
 mod client_ip;
 mod rate_limit;
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     net::{IpAddr, SocketAddr},
     sync::Arc,
@@ -17,6 +20,7 @@ use axum::{
 };
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use ipnet::IpNet;
+use tokio::sync::Semaphore;
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -33,6 +37,8 @@ const MAX_USER_AGENT_BYTES: usize = 256;
 struct Policy {
     access_log: bool,
     rate_limit: Option<RateLimiter>,
+    in_flight: Semaphore,
+    ready_in_flight: Semaphore,
     trusted_proxies: Vec<IpNet>,
     cors_origins: Vec<HeaderValue>,
     request_timeout: Duration,
@@ -45,6 +51,8 @@ pub(crate) fn apply(router: Router, config: &HttpConfig) -> Router {
         rate_limit: config
             .rate_limit
             .then(|| RateLimiter::new(config.requests_per_second, config.burst)),
+        in_flight: Semaphore::new(config.max_in_flight),
+        ready_in_flight: Semaphore::new(1),
         trusted_proxies: config
             .trusted_proxies
             .iter()
@@ -87,16 +95,38 @@ async fn request_policy(
 
     async move {
         let cors = Cors::for_request(&policy.cors_origins, &request);
+        let head = request.method() == Method::HEAD;
+        let public_data = request.uri().path().starts_with("/api/v1/");
         let result = tokio::time::timeout(
             policy.request_timeout,
             dispatch(&policy, client, cors.preflight, request, next),
         )
         .await;
         let mut response = result.unwrap_or_else(|_| ApiError::request_timeout().into_response());
+        // Some Axum fallback services bypass method routing's HEAD finalization.
+        if head && !response.body().is_end_stream() {
+            if let Some(length) = response.body().size_hint().exact() {
+                response
+                    .headers_mut()
+                    .entry(header::CONTENT_LENGTH)
+                    .or_insert_with(|| HeaderValue::from(length));
+            }
+            *response.body_mut() = Body::empty();
+        }
         cors.apply(&mut response);
+        let status = response.status();
         let headers = response.headers_mut();
         response_security_headers(headers);
         headers.insert(REQUEST_ID, request_id);
+        if public_data && status == StatusCode::OK {
+            headers.append(
+                header::LINK,
+                HeaderValue::from_static("</third-party-notices.txt>; rel=\"describedby\""),
+            );
+        }
+        if status.is_client_error() || status.is_server_error() {
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
 
         if let Some(access) = access {
             access.record(&response, client);
@@ -114,7 +144,8 @@ async fn dispatch(
     mut request: Request,
     next: Next,
 ) -> Response {
-    if !matches!(request.uri().path(), "/health" | "/ready")
+    let path = request.uri().path();
+    if !matches!(path, "/health" | "/ready")
         && let Some(limiter) = &policy.rate_limit
         && let Err(delay) = limiter.check(client)
     {
@@ -124,6 +155,19 @@ async fn dispatch(
             .insert(header::RETRY_AFTER, HeaderValue::from(delay));
         return response;
     }
+
+    let admission = match path {
+        "/health" => Ok(None),
+        "/ready" => policy.ready_in_flight.try_acquire().map(Some),
+        _ => policy.in_flight.try_acquire().map(Some),
+    };
+    let Ok(_permit) = admission else {
+        let mut response = ApiError::server_busy().into_response();
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+        return response;
+    };
 
     if let Err(error) = enforce_body_limit(&mut request, policy.max_body_bytes).await {
         return error.into_response();
@@ -208,7 +252,7 @@ impl<'a> Cors<'a> {
             headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
             headers.insert(
                 header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                HeaderValue::from_static("x-request-id, retry-after"),
+                HeaderValue::from_static("x-request-id, retry-after, link"),
             );
             if allowed_preflight {
                 headers.insert(

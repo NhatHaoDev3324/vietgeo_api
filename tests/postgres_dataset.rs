@@ -17,15 +17,21 @@ mod api;
 const MIGRATE: &str = env!("CARGO_BIN_EXE_migrate_database");
 const IMPORT: &str = env!("CARGO_BIN_EXE_import_dataset");
 const API: &str = env!("CARGO_BIN_EXE_vietgeo_api");
-const A: &str = "dcv-2026-11-02-v3";
+const A: &str = "vietgeo-2026-11-02";
 const B: &str = "verify-b";
-const A_SHA: &str = "ed932bef3ca40bf7f69819815401a8b097e75c43bf9b9cbb05280fe367c1525f";
+const A_SHA: &str = "59d60686f59a259ebde7088548ee5ac166d99b729a25e420845d0806419ef34f";
 const WRONG_SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-const FILES: [&str; 4] = ["meta.json", "tinh.json", "xa-cu-moi.json", "xa.json"];
-const MIGRATIONS: [&str; 3] = [
+const FILES: [&str; 4] = [
+    "manifest.json",
+    "provinces.json",
+    "mappings.json",
+    "wards.json",
+];
+const MIGRATIONS: [&str; 4] = [
     "0001_create_dataset_registry.sql",
     "0002_create_administrative_units.sql",
     "0003_create_administrative_history.sql",
+    "0004_retire_dataset_source_metadata.sql",
 ];
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -77,7 +83,6 @@ impl Harness {
         );
         let scratch = scratch.join(format!("vietgeo-acceptance-{}", process::id()));
         fs::create_dir(&scratch).unwrap();
-        fs::write(scratch.join(".env"), b"").unwrap();
         (Self { url, scratch }, db)
     }
 
@@ -288,7 +293,7 @@ async fn check_migrations(h: &Harness, db: &mut PgConnection, dir: &Path) {
     let first = tracking(db).await;
     assert_eq!(
         first.iter().map(|r| (r.0, r.1, r.2)).collect::<Vec<_>>(),
-        [(1, true, 48), (2, true, 48), (3, true, 48)]
+        [(1, true, 48), (2, true, 48), (3, true, 48), (4, true, 48)]
     );
     h.migrate(dir, 0).await;
     assert_eq!(tracking(db).await, first);
@@ -311,13 +316,13 @@ async fn check_migrations(h: &Harness, db: &mut PgConnection, dir: &Path) {
 
     fs::copy(dir.join(MIGRATIONS[0]), copy.join(MIGRATIONS[0])).unwrap();
     fs::write(
-        copy.join("0004_verify_failure.sql"),
+        copy.join("0005_verify_failure.sql"),
         "CREATE TABLE vetgeo_verify_probe (id int); SELECT 1/0;\n",
     )
     .unwrap();
     let failed = h.migrate(&copy, 1).await;
     assert!(
-        String::from_utf8_lossy(&failed.stderr).contains("migration 4: PostgreSQL SQLSTATE 22012")
+        String::from_utf8_lossy(&failed.stderr).contains("migration 5: PostgreSQL SQLSTATE 22012")
     );
     let probe_rolled_back: bool =
         sqlx::query_scalar("SELECT to_regclass('vetgeo_verify_probe') IS NULL")
@@ -450,7 +455,8 @@ async fn preview_and_publish_a(h: &Harness, db: &mut PgConnection, data: &Path) 
         32
     );
     assert!(
-        warnings.contains(&json!({"code": "missing_population", "file": "xa.json", "row": 1867}))
+        warnings
+            .contains(&json!({"code": "missing_population", "file": "wards.json", "row": 1867}))
     );
     assert_eq!(run_count(db).await, 0);
     assert_eq!(inventory(db).await, empty);
@@ -503,7 +509,7 @@ fn read_json(path: &Path) -> Value {
 }
 
 fn rows(doc: &mut Value) -> &mut Vec<Value> {
-    doc["dong"].as_array_mut().unwrap()
+    doc.as_array_mut().unwrap()
 }
 
 fn rewrite(dir: &Path, file: &str, edit: impl FnOnce(&mut Value)) {
@@ -512,18 +518,18 @@ fn rewrite(dir: &Path, file: &str, edit: impl FnOnce(&mut Value)) {
     edit(&mut doc);
     let bytes = serde_json::to_vec(&doc).unwrap();
     fs::write(path, &bytes).unwrap();
-    if let Some(key) = file.strip_suffix(".json").filter(|&key| key != "meta") {
-        let manifest = dir.join("meta.json");
+    if let Some(key) = file.strip_suffix(".json").filter(|&key| key != "manifest") {
+        let manifest = dir.join("manifest.json");
         let mut meta = read_json(&manifest);
         meta["files"][key]["rows"] = json!(rows(&mut doc).len());
-        meta["files"][key]["json"] = json!(bytes.len());
+        meta["files"][key]["bytes"] = json!(bytes.len());
         fs::write(manifest, serde_json::to_vec(&meta).unwrap()).unwrap();
     }
 }
 
 fn fingerprint(dir: &Path) -> (String, [[u8; 32]; 4]) {
     let mut aggregate = Sha256::new();
-    aggregate.update(b"vietgeo-dataset-format-3\0");
+    aggregate.update(b"vietgeo-dataset-format-4\0");
     let digests = FILES.map(|file| {
         let bytes = fs::read(dir.join(file)).unwrap();
         let digest: [u8; 32] = Sha256::digest(&bytes).into();
@@ -550,21 +556,18 @@ async fn replay_and_invalid_inputs(
     assert_eq!(&inventory(db).await, before);
 
     let cases = [
-        ("numeric-code", "xa.json", Some("ma_xa"), Some(1)),
-        ("duplicate-code", "xa.json", Some("ma_xa"), Some(2)),
-        ("missing-parent", "xa.json", Some("ma_tinh"), Some(1)),
-        (
-            "missing-target",
-            "xa-cu-moi.json",
-            Some("ma_xa_moi"),
-            Some(1),
-        ),
-        ("blank-name", "tinh.json", Some("ten"), Some(1)),
-        ("missing-file", "xa.json", None, None),
+        ("numeric-code", "wards.json", Some("code"), Some(1)),
+        ("duplicate-code", "wards.json", Some("code"), Some(2)),
+        ("missing-parent", "wards.json", Some("parent_code"), Some(1)),
+        ("missing-target", "mappings.json", Some("to_code"), Some(1)),
+        ("blank-name", "provinces.json", Some("name"), Some(1)),
+        ("missing-file", "wards.json", None, None),
+        ("wrong-bytes", "wards.json", Some("bytes"), None),
+        ("wrong-rows", "wards.json", Some("rows"), None),
         (
             "duplicate-claim",
-            "xa-cu-moi.json",
-            Some("pham_vi"),
+            "mappings.json",
+            Some("scope_text"),
             Some(10619),
         ),
     ];
@@ -573,15 +576,22 @@ async fn replay_and_invalid_inputs(
         let sha = if version == "missing-file" {
             fs::remove_file(fixture.join(file)).unwrap();
             WRONG_SHA.to_owned()
+        } else if matches!(version, "wrong-bytes" | "wrong-rows") {
+            let field = field.unwrap();
+            rewrite(&fixture, "manifest.json", |doc| {
+                let value = &mut doc["files"]["wards"][field];
+                *value = json!(value.as_u64().unwrap() + 1);
+            });
+            fingerprint(&fixture).0
         } else {
             rewrite(&fixture, file, |doc| {
                 let rows = rows(doc);
                 match version {
-                    "numeric-code" => rows[0]["ma_xa"] = json!(4),
-                    "duplicate-code" => rows[1]["ma_xa"] = rows[0]["ma_xa"].clone(),
-                    "missing-parent" => rows[0]["ma_tinh"] = json!("00"),
-                    "missing-target" => rows[0]["ma_xa_moi"] = json!("99999"),
-                    "blank-name" => rows[0]["ten"] = json!(" \t "),
+                    "numeric-code" => rows[0]["code"] = json!(4),
+                    "duplicate-code" => rows[1]["code"] = rows[0]["code"].clone(),
+                    "missing-parent" => rows[0]["parent_code"] = json!("00"),
+                    "missing-target" => rows[0]["to_code"] = json!("99999"),
+                    "blank-name" => rows[0]["name"] = json!(" \t "),
                     "duplicate-claim" => rows.push(rows[0].clone()),
                     _ => unreachable!(),
                 }
@@ -633,12 +643,9 @@ async fn replay_and_invalid_inputs(
     audit(db, &effective_conflict, None).await;
 
     let older = copy_fixture(data, &h.scratch, "older-snapshot");
-    rewrite(&older, "meta.json", |doc| {
-        doc["built"] = json!("2026-11-01")
+    rewrite(&older, "manifest.json", |doc| {
+        doc["built_on"] = json!("2026-11-01")
     });
-    for file in &FILES[1..] {
-        rewrite(&older, file, |doc| doc["ngay"] = json!("2026-11-01"));
-    }
     let report = h
         .apply(
             &older,
@@ -665,7 +672,7 @@ async fn replay_and_invalid_inputs(
     );
     assert_eq!(&inventory(db).await, before);
     println!(
-        "3. Replay skipped; seven input failures audited; digest, key, metadata, age and CLI guards held"
+        "3. Replay skipped; input failures audited; digest, key, manifest, age and CLI guards held"
     );
 }
 
@@ -677,21 +684,18 @@ async fn rollback_and_publish_b(
     snapshot_a: &Value,
 ) -> (PathBuf, String, Value) {
     let fixture = copy_fixture(data, &h.scratch, B);
-    rewrite(&fixture, "tinh.json", |doc| {
-        let province = rows(doc).iter_mut().find(|r| r["ma_tinh"] == "01").unwrap();
-        province["so_don_vi_cap_xa"] = json!(125);
+    rewrite(&fixture, "provinces.json", |doc| {
+        let province = rows(doc).iter_mut().find(|r| r["code"] == "01").unwrap();
+        province["reported_ward_count"] = json!(125);
     });
-    rewrite(&fixture, "xa.json", |doc| {
+    rewrite(&fixture, "wards.json", |doc| {
         let rows = rows(doc);
-        rows.retain(|r| r["ma_xa"] != "00004");
-        let ward = rows.iter_mut().find(|r| r["ma_xa"] == "00008").unwrap();
-        ward["quy_mo_dan_so"] = json!(93537);
+        rows.retain(|r| r["code"] != "00004");
+        let ward = rows.iter_mut().find(|r| r["code"] == "00008").unwrap();
+        ward["reported_population"] = json!(93537);
     });
-    rewrite(&fixture, "xa-cu-moi.json", |doc| {
-        rows(doc).retain(|r| r["ma_xa_moi"] != "00004")
-    });
-    rewrite(&fixture, "meta.json", |doc| {
-        doc["provinces"]["ha-noi"]["rows"] = json!(125)
+    rewrite(&fixture, "mappings.json", |doc| {
+        rows(doc).retain(|r| r["to_code"] != "00004")
     });
     let (sha, file_hashes) = fingerprint(&fixture);
     let runs_before_plan = run_count(db).await;
@@ -911,6 +915,8 @@ async fn check_constraints(db: &mut PgConnection, published: &Value) {
             SELECT min(source_row_number) FROM administrative_mappings WHERE dataset_version_id = $2)", "23503"),
         ("duplicate current ward code", "UPDATE administrative_units SET code = '00025'
          WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 2 AND code = '00008'", "23505"),
+        ("invalid current ward code", "UPDATE administrative_units SET code = '00'
+         WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 2 AND code = '00008'", "23514"),
     ] {
         let mut tx = db.begin().await.unwrap();
         let query = if state == "23503" { sqlx::query(statement).bind(a_id).bind(b_id) }
@@ -922,7 +928,7 @@ async fn check_constraints(db: &mut PgConnection, published: &Value) {
     }
     assert_eq!(&inventory(db).await, published);
     println!(
-        "6. Cross-snapshot parent/target checks returned 23503; duplicate code returned 23505; active and counts unchanged"
+        "6. Cross-snapshot parent/target checks returned 23503; duplicate/invalid codes returned 23505/23514; active and counts unchanged"
     );
 }
 
@@ -942,7 +948,7 @@ async fn postgres_dataset_end_to_end() {
     let (fixture, sha_b, published_b) =
         rollback_and_publish_b(&h, &mut db, &data, &published_a, &snapshot_a).await;
     if let Some(cache) = cache {
-        cache.after_publish().await;
+        cache.after_publish(&mut db).await;
     }
     mutex_and_api(&h, &mut db, &fixture, &sha_b, &published_b).await;
     check_constraints(&mut db, &published_b).await;

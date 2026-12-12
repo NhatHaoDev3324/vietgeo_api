@@ -26,9 +26,7 @@ pub(super) async fn current(
     State(state): State<ApiState>,
     ApiQuery(_): ApiQuery<DetailQuery>,
 ) -> ApiResult<Metadata> {
-    service::current(&state.pool, &state.cache)
-        .await
-        .map(ApiResponse::success)
+    service::current(&state).await.map(ApiResponse::success)
 }
 
 pub(super) async fn detail(
@@ -46,7 +44,7 @@ pub(super) async fn changes(
     ApiPath(version): ApiPath<String>,
     ApiQuery(query): ApiQuery<ChangesQuery>,
 ) -> ApiResult<Changes> {
-    service::changes(&state.pool, version, query)
+    service::changes(&state.pool, &state.cache, version, query)
         .await
         .map(ApiResponse::success)
 }

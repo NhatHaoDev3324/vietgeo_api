@@ -1,6 +1,5 @@
 use crate::dataset::models::{
-    ATTRIBUTION, CurrentUnit, DatasetError, ImportOptions, LegacyKey, NormalizedDataset, Origin,
-    Profile, SOURCE_REPOSITORY,
+    CurrentUnit, DatasetError, ImportOptions, LegacyKey, NormalizedDataset, Origin, Profile,
 };
 use chrono::NaiveDate;
 use sqlx::{PgConnection, Postgres, QueryBuilder};
@@ -15,17 +14,12 @@ pub(crate) async fn insert_snapshot(
     input: &NormalizedDataset,
 ) -> Result<i64, DatasetError> {
     let id = sqlx::query_scalar(
-        "INSERT INTO dataset_versions (version_key, format_version, source_repository_url,
-            source_url, license, attribution, built_on, law_coverage_through, effective_on,
-            effective_source_url, content_sha256)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+        "INSERT INTO dataset_versions (version_key, format_version, built_on, law_coverage_through,
+            effective_on, effective_source_url, content_sha256)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(&options.version)
     .bind(&input.format_version)
-    .bind(SOURCE_REPOSITORY)
-    .bind(&input.source_url)
-    .bind(&input.license)
-    .bind(ATTRIBUTION)
     .bind(input.built_on)
     .bind(input.law_coverage_through)
     .bind(options.effective.as_ref().map(|effective| effective.on))
@@ -75,7 +69,7 @@ async fn insert_provinces(
     let mut ids = HashMap::with_capacity(provinces.len());
     for batch in provinces.chunks(BATCH) {
         let mut units = QueryBuilder::<Postgres>::new(
-            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name, full_name, type_key, source_url) ",
+            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name, full_name, type_key) ",
         );
         units
             .push_values(batch, |mut row, unit| {
@@ -84,8 +78,7 @@ async fn insert_provinces(
                     .push_bind(&unit.code)
                     .push_bind(&unit.name)
                     .push_bind(unit.full_name.as_deref())
-                    .push_bind(&unit.type_key)
-                    .push_bind(&unit.url);
+                    .push_bind(&unit.type_key);
             })
             .push(" RETURNING code, id");
         ids.extend(
@@ -167,7 +160,7 @@ async fn insert_wards(
     let mut ids = HashMap::with_capacity(wards.len());
     for batch in wards.chunks(BATCH) {
         let mut units = QueryBuilder::<Postgres>::new(
-            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name, type_key, source_url, parent_id) ",
+            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name, type_key, parent_id) ",
         );
         units
             .push_values(batch, |mut row, unit| {
@@ -179,7 +172,6 @@ async fn insert_wards(
                     .push_bind(&unit.code)
                     .push_bind(&unit.name)
                     .push_bind(&unit.type_key)
-                    .push_bind(&unit.url)
                     .push_bind(provinces[parent_code]);
             })
             .push(" RETURNING code, id");

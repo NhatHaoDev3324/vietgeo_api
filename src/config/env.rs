@@ -1,4 +1,4 @@
-use std::{collections::HashMap, env, sync::LazyLock};
+use std::{collections::HashMap, env, io::ErrorKind, path::Path, sync::LazyLock};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct DatabaseConfig {
@@ -42,7 +42,7 @@ pub(super) struct Values(HashMap<String, String>);
 
 impl Values {
     pub(super) fn load() -> Result<Self, &'static str> {
-        read_dotenv().map(Self)
+        read_dotenv(Path::new(".env")).map(Self)
     }
 
     pub(super) fn get(&self, key: &str) -> Option<String> {
@@ -70,9 +70,16 @@ impl Values {
     }
 }
 
-fn read_dotenv() -> Result<HashMap<String, String>, &'static str> {
+fn read_dotenv(path: &Path) -> Result<HashMap<String, String>, &'static str> {
+    let entries = match dotenvy::from_path_iter(path) {
+        Ok(entries) => entries,
+        Err(dotenvy::Error::Io(error)) if error.kind() == ErrorKind::NotFound => {
+            return Ok(HashMap::new());
+        }
+        Err(_) => return Err("Failed to load .env file"),
+    };
     let mut values = HashMap::new();
-    for entry in dotenvy::dotenv_iter().map_err(|_| "Failed to load .env file")? {
+    for entry in entries {
         let (key, value) = entry.map_err(|error| match error {
             dotenvy::Error::LineParse(..) => "Invalid syntax in .env",
             _ => "Failed to load .env file",
@@ -80,4 +87,22 @@ fn read_dotenv() -> Result<HashMap<String, String>, &'static str> {
         values.entry(key).or_insert(value);
     }
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotenv_is_optional_but_syntax_errors_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        assert!(read_dotenv(&path).unwrap().is_empty());
+
+        std::fs::write(&path, "APP_HOST=127.0.0.1\n").unwrap();
+        assert_eq!(read_dotenv(&path).unwrap()["APP_HOST"], "127.0.0.1");
+
+        std::fs::write(&path, "APP_HOST='unterminated\n").unwrap();
+        assert_eq!(read_dotenv(&path).unwrap_err(), "Invalid syntax in .env");
+    }
 }

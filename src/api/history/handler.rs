@@ -14,7 +14,7 @@ pub(super) async fn legacy(
     State(state): State<ApiState>,
     ApiQuery(query): ApiQuery<LegacyQuery>,
 ) -> ApiResult<SnapshotData<Page<LegacyUnit>>> {
-    service::legacy(&state.pool, &query)
+    service::legacy(&state, &query)
         .await
         .map(ApiResponse::success)
 }
@@ -23,7 +23,7 @@ pub(super) async fn mappings(
     State(state): State<ApiState>,
     ApiQuery(query): ApiQuery<MappingQuery>,
 ) -> ApiResult<SnapshotData<Page<Mapping>>> {
-    service::mappings(&state.pool, &query)
+    service::mappings(&state, &query)
         .await
         .map(ApiResponse::success)
 }

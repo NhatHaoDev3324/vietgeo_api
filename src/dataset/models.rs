@@ -3,14 +3,8 @@ use chrono::NaiveDate;
 use serde::Serialize;
 use std::{collections::HashMap, fmt, path::PathBuf};
 
-pub(crate) const SOURCE_REPOSITORY: &str =
-    "https://github.com/HuyChuong/vietnam-administrative-units";
-pub(crate) const ATTRIBUTION: &str = "Địa Chỉ Việt (diachiviet.com), dữ liệu mở đơn vị hành chính, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). VietGeo chuẩn hóa dữ liệu khi nhập PostgreSQL.";
-
 pub struct NormalizedDataset {
     pub(crate) format_version: String,
-    pub(crate) source_url: String,
-    pub(crate) license: String,
     pub(crate) built_on: NaiveDate,
     pub(crate) law_coverage_through: NaiveDate,
     pub(crate) sha256: [u8; 32],
@@ -33,7 +27,6 @@ pub(crate) struct CurrentUnit {
     pub name: String,
     pub full_name: Option<String>,
     pub type_key: String,
-    pub url: String,
     pub profile: Profile,
     pub row: usize,
 }
@@ -50,7 +43,6 @@ impl CurrentUnit {
         self.name == other.name
             && self.full_name == other.full_name
             && self.type_key == other.type_key
-            && self.url == other.url
             && self.profile == other.profile
     }
 }

@@ -26,3 +26,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 url = "2"
 utoipa-swagger-ui = { version = "=9.0.2", default-features = false, features = ["vendored", "debug-embed"] }
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }
+tower = { version = "0.5", features = ["util"] }

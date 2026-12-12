@@ -20,7 +20,7 @@ pub(super) struct MappingQuery {
     pub offset: Option<u32>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(super) struct LegacyUnit {
     pub level: i16,
     pub code: String,
@@ -28,7 +28,7 @@ pub(super) struct LegacyUnit {
     pub labels: LegacyLabels,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(super) struct LegacyLabels {
     pub name: String,
     pub province_name: Option<String>,
@@ -37,7 +37,7 @@ pub(super) struct LegacyLabels {
     pub source_until_on: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(super) struct Mapping {
     pub level: i16,
     pub from: Origin,
@@ -46,14 +46,14 @@ pub(super) struct Mapping {
     pub source_until_on: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(super) struct Origin {
     pub code: Option<String>,
     #[serde(flatten)]
     pub labels: LegacyLabels,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(super) struct Target {
     pub code: String,
     pub name: String,

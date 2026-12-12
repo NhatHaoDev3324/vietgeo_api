@@ -1,6 +1,6 @@
 # VietGeo API
 
-REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh/xã, quan hệ trực thuộc, ánh xạ cũ–mới và so sánh snapshot đã công bố. Stack: Rust, Tokio, Axum, SQLx, PostgreSQL, Redis và `tracing`. Nguồn và điều khoản: [DATASET-NOTICE](DATASET-NOTICE), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh/xã, quan hệ trực thuộc, ánh xạ cũ–mới và so sánh snapshot đã công bố. Stack: Rust, Tokio, Axum, SQLx, PostgreSQL, Redis và `tracing`. Nguồn và điều khoản: [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 ## Chạy trên máy phát triển
 
@@ -18,7 +18,7 @@ REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh
    redis-cli -h 127.0.0.1 ping
    ```
    Nếu đã có Redis cục bộ, dùng service đó, không mở thêm cổng. Production dùng Redis riêng có ACL/TLS (`rediss://`) và giới hạn bộ nhớ; không công khai cổng Redis hoặc PostgreSQL. Đặt `REDIS_CACHE_ENABLED=false` nếu không dùng cache.
-4. Nếu chưa có `.env`, sao chép [`.env.example`](.env.example) sang `.env` và điền `DATABASE_URL` với URL-encoding cho các ký tự đặc biệt trong mật khẩu. Biến tiến trình ghi đè `.env`; không lưu secret trong Git. Production có thể mount `.env` rỗng và cấp biến qua môi trường.
+4. Sao chép [`.env.example`](.env.example) sang `.env` nếu cần và điền `DATABASE_URL` với URL-encoding cho các ký tự đặc biệt trong mật khẩu. API chỉ đọc `.env` ở thư mục chạy hiện tại. Biến tiến trình ghi đè `.env`; production có thể cấp biến qua môi trường mà không cần file. Không lưu secret trong Git.
 5. Chạy migrations. Dùng cùng binary cho mọi runner để dùng chung advisory lock. Migration và importer cần kết nối PostgreSQL trực tiếp, không qua transaction pooling.
    ```sh
    cargo run --locked --bin migrate_database -- migrations
@@ -31,10 +31,16 @@ REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh
 
 ## Phát hành dữ liệu
 
+`data/` dùng định dạng VietGeo 4: `manifest.json` ghi phiên bản định dạng, ngày dựng, ngày bao phủ pháp lý, số dòng và kích thước tệp; `provinces.json`, `wards.json` và `mappings.json` chứa các mảng bản ghi. Importer chỉ đọc tệp cục bộ và PostgreSQL, không gọi website nguồn.
+
 ```sh
-cargo run --locked --bin import_dataset -- plan --data data --version dcv-2026-11-02-v3
-cargo run --locked --bin import_dataset -- apply --data data --version dcv-2026-11-02-v3 --expect-active none --expect-sha256 <hash>
+cargo run --locked --bin import_dataset -- plan --data data --version vietgeo-2026-11-02
+cargo run --locked --bin import_dataset -- apply --data data --version vietgeo-2026-11-02 --expect-active none --expect-sha256 <hash>
 ```
+
+Nếu nâng cấp từ bản định dạng 3, chạy migration trước khi import và dùng version key mới như trên. Tệp đã chuẩn hóa có SHA-256 mới; không ghi đè version key hoặc checksum của snapshot đã công bố. Bản cũ vẫn truy cập được theo version.
+
+API không còn trả URL trang tra cứu ở chi tiết đơn vị hoặc `source_repository_url`, `source_url`, `license`, `attribution` ở metadata snapshot. Client có thể theo header `Link` để đọc thông báo nguồn và giấy phép. `source_citation` và `effective_source_url` vẫn được giữ vì là trích dẫn và bằng chứng pháp lý.
 
 Thay `<hash>` bằng `sha256` từ preview thành công. `plan` chỉ đọc: kiểm tra `unit_diffs`, `mapping_counts`, `warnings`. Dùng `base_version` làm `--expect-active` (`none` nếu chưa có). Với `source_changed`/`stale_base`, lập preview mới. Nếu mất kết nối quanh commit, chạy lại lệnh để đối chiếu audit. Replay bản đã nhập trả `skipped`, không đổi bản active.
 
@@ -49,6 +55,7 @@ Tất cả đều là `GET`; xem [hợp đồng v1](docs/api/v1.md) hoặc [Open
 | `/` | Tương thích client cũ |
 | `/health`, `/ready` | Liveness và readiness |
 | `/docs`, `/openapi.yaml` | Swagger UI và OpenAPI |
+| `/third-party-notices.txt` | Nguồn và giấy phép dữ liệu |
 | `/api/v1/administrative-units` | Liệt kê, lọc (`level=1` cho tỉnh, `level=2` cho xã), tìm theo mã/tên |
 | `/api/v1/administrative-units/{code}` | Chi tiết |
 | `/api/v1/administrative-units/{code}/children` | Danh sách trực thuộc |
@@ -60,10 +67,18 @@ Tất cả đều là `GET`; xem [hợp đồng v1](docs/api/v1.md) hoặc [Open
 ## Cấu hình và vận hành
 
 - **Log:** terminal `stderr` và `logs/vietgeo-api`; `LOG_LEVEL=trace|debug|info|warn|error`. Access logs có target `vietgeo_api::access`; PowerShell: `Get-Content logs/vietgeo-api -Wait | Select-String 'vietgeo_api::access'`. Tra lỗi theo `X-Request-ID`. Rotation theo `LOG_MAX_SIZE_MB` (mặc định 10 MiB, giữ nguyên dòng cắt ngưỡng), lưu `LOG_MAX_FILES` file tính cả file active; archive có đuôi thời gian. Mỗi process dùng thư mục log riêng. `Ctrl+C`/Unix `SIGTERM` dừng nhận request, drain và flush log.
-- **Redis TTL:** các biến `REDIS_*_TTL_SECONDS` trong [`.env.example`](.env.example) tách chi tiết/tỉnh, danh sách, tra cứu mã và metadata. Cache hit vẫn tra snapshot từ PostgreSQL để thấy bản publish mới ngay. Redis lỗi: xem WARN; API tự dùng PostgreSQL và thử kết nối lại khi có request sau cooldown. Dùng `REDIS_KEY_PREFIX` riêng khi nhiều môi trường dùng chung Redis. Không dùng `FLUSHDB` để invalidation.
+- **Cache:** các biến `REDIS_*_TTL_SECONDS` trong [`.env.example`](.env.example) tách chi tiết/tỉnh, danh sách, tra cứu mã và metadata. `ACTIVE_SNAPSHOT_TTL_MS=0` mặc định tra bản active từ PostgreSQL mỗi lần; thử `250` nếu đường đọc tải cao và chấp nhận chậm thấy publish tối đa khoảng 250 ms. Thiết lập này chỉ ảnh hưởng lựa chọn bản active, không ảnh hưởng version chỉ định hoặc `/ready`. Redis lỗi: xem WARN; API tự dùng PostgreSQL và thử kết nối lại khi có request sau cooldown. Dùng `REDIS_KEY_PREFIX` riêng khi nhiều môi trường dùng chung Redis. Không dùng `FLUSHDB` để invalidation.
 - **PostgreSQL:** giới hạn pool, startup connect và acquire timeout cấu hình riêng. Nếu không kết nối được lúc start, API thoát; kiểm tra service, host/port, role, `DATABASE_URL`. Nếu DB mất trong khi chạy, `/health` vẫn trả 200, `/ready` trả 503; `/ready` cũng trả 503 nếu chưa import bản active. API không coi cache là nguồn thay thế DB.
-- **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng limit dùng chung tại gateway nếu cần ngân sách toàn cụm. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình IP/CIDR của proxy kiểm soát được và cho proxy thiết lập/append XFF đúng. Với Cloudflare, xác thực nguồn tại ingress rồi chuyển IP đã xác thực qua XFF; API không tin `CF-Connecting-IP` trực tiếp.
-- **HTTP:** `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_MAX_BODY_BYTES` giới hạn việc xử lý và nhận body. Request lỗi vẫn ghi access log, nhưng không ghi raw path không match, query, body hay header bí mật; User-Agent chỉ lưu họ client.
+- **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
+- **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có một slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
+
+### Trước khi mở public
+
+Chạy binary release sau ingress có TLS, giới hạn kết nối, thời gian đọc header/body và rate limit toàn cụm. Giữ PostgreSQL và Redis ở mạng riêng. Với nhiều replica API, giữ tổng `số replica × DATABASE_MAX_CONNECTIONS` dưới ngân sách kết nối DB sau khi trừ phần dành cho publish và quản trị.
+
+Đo p95/p99, tỷ lệ `429`/`503`/`504`, thời gian chờ pool và tải PostgreSQL với hỗn hợp tra cứu mã, tìm theo tên, ánh xạ và so sánh snapshot. Đo cả cache lạnh, cache nóng và khi Redis không sẵn sàng. Không tăng giới hạn đồng thời chỉ để giảm `503` nếu p99 và thời gian chờ pool đang tăng. Nếu I/O log kéo dài latency, tắt `ACCESS_LOG_ENABLED` tại origin khi ingress đã có access log và phép đo theo route.
+
+Nếu dùng cache HTTP tại ingress, chỉ cache `200` cho endpoint đọc snapshot được ghim bằng version, giữ đầy đủ path/query trong cache key và tôn trọng `Vary`. Không cache lỗi, probe, hay metadata có cờ `active` bằng policy đó.
 
 ## Kiểm tra
 
@@ -82,4 +97,4 @@ cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --noca
 
 ## Cấu trúc
 
-`src/api/` router, module đơn vị/lịch sử/dataset (handler, DTO, service và repository); `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/cache/` Redis; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` dataset gốc; `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).
+`src/api/` router, module đơn vị/lịch sử/dataset (handler, DTO, service và repository); `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/cache/` Redis; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` dataset VietGeo chuẩn hóa; `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).

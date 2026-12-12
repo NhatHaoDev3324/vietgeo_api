@@ -47,7 +47,6 @@ pub(super) struct Unit {
 pub(super) struct Detail {
     #[serde(flatten)]
     pub unit: Unit,
-    pub source_url: String,
     pub profile: Profile,
 }
 

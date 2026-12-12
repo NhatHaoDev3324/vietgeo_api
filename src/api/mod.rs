@@ -7,6 +7,8 @@ mod search_sql;
 mod snapshot;
 mod units;
 
+use std::{sync::Arc, time::Duration};
+
 use axum::{Router, routing::get};
 use sqlx::PgPool;
 
@@ -19,9 +21,10 @@ use crate::{
 struct ApiState {
     pool: PgPool,
     cache: Cache,
+    active_snapshot: Option<Arc<snapshot::ActiveSnapshot>>,
 }
 
-pub(crate) fn router(pool: PgPool, cache: Cache) -> Router {
+pub(crate) fn router(pool: PgPool, cache: Cache, active_snapshot_ttl: Duration) -> Router {
     let v1 = Router::new()
         .merge(units::routes())
         .merge(history::routes())
@@ -34,7 +37,12 @@ pub(crate) fn router(pool: PgPool, cache: Cache) -> Router {
         )
         .merge(health::routes())
         .nest("/api/v1", v1)
-        .with_state(ApiState { pool, cache })
+        .with_state(ApiState {
+            pool,
+            cache,
+            active_snapshot: (!active_snapshot_ttl.is_zero())
+                .then(|| Arc::new(snapshot::ActiveSnapshot::new(active_snapshot_ttl))),
+        })
         .merge(documentation::routes())
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .fallback(|| async { ApiError::not_found() })

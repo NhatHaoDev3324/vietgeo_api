@@ -71,7 +71,7 @@ pub(crate) async fn snapshot(
     id: i64,
 ) -> Result<(Vec<CurrentUnit>, Vec<MappingKey>), sqlx::Error> {
     let units = sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, u.source_url AS url,
+        "SELECT u.level, u.code, u.name, u.full_name, u.type_key,
                 p.reported_ward_count AS ward_count, parent.code AS parent_code,
                 w.postal_code, w.area_km2 AS area, w.reported_population AS population,
                 d.citation
@@ -103,7 +103,6 @@ pub(crate) async fn snapshot(
             name: row.try_get("name")?,
             full_name: row.try_get("full_name")?,
             type_key: row.try_get("type_key")?,
-            url: row.try_get("url")?,
             profile,
             row: 0,
         })

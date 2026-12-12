@@ -1,13 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use serde::Serialize;
-use sqlx::PgConnection;
-
-use crate::database::repositories;
+use serde::{Deserialize, Serialize};
 
 use super::models::{ClaimIdentity, Counts, CurrentUnit, MappingKey, UnitDiff};
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(crate) struct ClaimCounts {
     pub added: usize,
     pub absent: usize,
@@ -64,37 +61,4 @@ pub(super) fn claims<'a>(
         added,
         absent: previous.len(),
     }
-}
-
-pub(crate) async fn between_versions(
-    conn: &mut PgConnection,
-    from: i64,
-    to: i64,
-) -> Result<(Counts, Vec<UnitDiff>, ClaimCounts), sqlx::Error> {
-    if from == to {
-        let unchanged = sqlx::query_scalar("SELECT count(*)::integer FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'current'")
-            .bind(from).fetch_one(conn).await?;
-        return Ok((
-            Counts {
-                unchanged,
-                ..Counts::default()
-            },
-            Vec::new(),
-            ClaimCounts {
-                added: 0,
-                absent: 0,
-            },
-        ));
-    }
-    let (before_units, before_mappings) = repositories::snapshot(conn, from).await?;
-    let (after_units, after_mappings) = repositories::snapshot(conn, to).await?;
-    let (counts, diffs) = units(&before_units, &after_units);
-    Ok((
-        counts,
-        diffs,
-        claims(
-            &before_mappings,
-            after_mappings.iter().map(MappingKey::identity),
-        ),
-    ))
 }

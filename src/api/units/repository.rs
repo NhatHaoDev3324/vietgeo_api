@@ -101,7 +101,7 @@ pub(super) async fn detail(
     code: &str,
 ) -> Result<Option<Detail>, sqlx::Error> {
     sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code, u.source_url,
+        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code,
                 p.reported_ward_count, w.postal_code, w.area_km2::text AS area_km2, w.reported_population,
                 d.citation AS source_citation
          FROM administrative_units u
@@ -114,6 +114,6 @@ pub(super) async fn detail(
         let unit = unit(&row)?;
         let profile = if unit.level == 1 { Profile::Province { reported_ward_count: row.try_get("reported_ward_count")? } }
         else { Profile::Ward { postal_code: row.try_get("postal_code")?, area_km2: row.try_get("area_km2")?, reported_population: row.try_get("reported_population")?, source_citation: row.try_get("source_citation")? } };
-        Ok(Detail { unit, source_url: row.try_get("source_url")?, profile })
+        Ok(Detail { unit, profile })
     }).fetch_optional(pool).await
 }

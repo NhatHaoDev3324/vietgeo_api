@@ -2,10 +2,11 @@ use sqlx::PgPool;
 
 use crate::{
     api::{
+        ApiState,
         query::{Page, PageRequest, Search, parse_search, validate_code, validation},
         snapshot::{SnapshotData, resolve},
     },
-    cache::{Cache, Lifetime},
+    cache::Lifetime,
     response::ApiError,
 };
 
@@ -53,8 +54,7 @@ fn lifetime(filter: &Filter<'_>, page: PageRequest) -> Option<Lifetime> {
 }
 
 pub(super) async fn list(
-    pool: &PgPool,
-    cache: &Cache,
+    state: &ApiState,
     query: &ListQuery,
 ) -> Result<SnapshotData<Page<Unit>>, ApiError> {
     if query.level.is_some_and(|level| !matches!(level, 1 | 2)) {
@@ -73,7 +73,7 @@ pub(super) async fn list(
         search: parse_search(query.q.as_deref())?,
         sort: sort(query.sort.as_deref())?,
     };
-    let snapshot = resolve(pool, query.dataset_version.as_deref()).await?;
+    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
     let key = lifetime(&filter, page).map(|ttl| {
         snapshot.cache_key(
             "units",
@@ -89,26 +89,26 @@ pub(super) async fn list(
         )
     });
     let load = async {
-        check_type(pool, filter.type_key).await?;
-        let items = repository::list(pool, snapshot.id, &filter, page).await?;
+        check_type(&state.pool, filter.type_key).await?;
+        let items = repository::list(&state.pool, snapshot.id, &filter, page).await?;
         Ok::<_, ApiError>(page.finish(items))
     };
-    let data = cache.load(key, load).await?;
+    let data = state.cache.load(key, load).await?;
     Ok(snapshot.attach(data))
 }
 
 pub(super) async fn detail(
-    pool: &PgPool,
-    cache: &Cache,
+    state: &ApiState,
     code: &str,
     version: Option<&str>,
 ) -> Result<SnapshotData<Detail>, ApiError> {
     let level = validate_code(code, "code")?;
-    let snapshot = resolve(pool, version).await?;
+    let snapshot = resolve(state, version).await?;
     let key = snapshot.cache_key("unit", code, Lifetime::Unit);
-    let data = cache
+    let data = state
+        .cache
         .load(Some(key), async {
-            repository::detail(pool, snapshot.id, level, code)
+            repository::detail(&state.pool, snapshot.id, level, code)
                 .await?
                 .ok_or_else(ApiError::not_found)
         })
@@ -117,8 +117,7 @@ pub(super) async fn detail(
 }
 
 pub(super) async fn children(
-    pool: &PgPool,
-    cache: &Cache,
+    state: &ApiState,
     code: &str,
     query: &ChildrenQuery,
 ) -> Result<SnapshotData<Page<Unit>>, ApiError> {
@@ -131,7 +130,7 @@ pub(super) async fn children(
         search: parse_search(query.q.as_deref())?,
         sort: sort(query.sort.as_deref())?,
     };
-    let snapshot = resolve(pool, query.dataset_version.as_deref()).await?;
+    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
     let key = lifetime(&filter, page).map(|ttl| {
         snapshot.cache_key(
             "children",
@@ -140,17 +139,17 @@ pub(super) async fn children(
         )
     });
     let load = async {
-        check_type(pool, filter.type_key).await?;
-        if !repository::unit_exists(pool, snapshot.id, level, code).await? {
+        check_type(&state.pool, filter.type_key).await?;
+        if !repository::unit_exists(&state.pool, snapshot.id, level, code).await? {
             return Err(ApiError::not_found());
         }
         let items = if level == 1 {
-            repository::list(pool, snapshot.id, &filter, page).await?
+            repository::list(&state.pool, snapshot.id, &filter, page).await?
         } else {
             Vec::new()
         };
         Ok(page.finish(items))
     };
-    let data = cache.load(key, load).await?;
+    let data = state.cache.load(key, load).await?;
     Ok(snapshot.attach(data))
 }

@@ -49,7 +49,10 @@ async fn serve(config: ServerConfig) -> Result<(), &'static str> {
 
     let cache = Cache::new(config.cache)?;
     cache.prime().await;
-    let app = middleware::apply(api::router(pool.clone(), cache), &config.http);
+    let app = middleware::apply(
+        api::router(pool.clone(), cache, config.active_snapshot_ttl),
+        &config.http,
+    );
     let listener = TcpListener::bind((config.env.app_host.as_str(), config.env.app_port))
         .await
         .map_err(|_| "failed to bind HTTP listener")?;

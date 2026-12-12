@@ -10,6 +10,7 @@ pub(crate) struct ServerConfig {
     pub env: Env,
     pub pool: PoolConfig,
     pub cache: CacheConfig,
+    pub active_snapshot_ttl: Duration,
     pub log: LogConfig,
     pub http: HttpConfig,
 }
@@ -50,6 +51,7 @@ pub(crate) struct HttpConfig {
     pub cors_origins: Vec<HeaderValue>,
     pub request_timeout: Duration,
     pub max_body_bytes: usize,
+    pub max_in_flight: usize,
 }
 
 impl ServerConfig {
@@ -59,6 +61,9 @@ impl ServerConfig {
             env: Env::from_values(&values)?,
             pool: PoolConfig::load(&values)?,
             cache: CacheConfig::load(&values)?,
+            active_snapshot_ttl: Duration::from_millis(
+                values.limit("ACTIVE_SNAPSHOT_TTL_MS", 0, 0, 5_000)?.into(),
+            ),
             log: LogConfig::load(&values)?,
             http: HttpConfig::load(&values)?,
         })
@@ -200,6 +205,7 @@ impl HttpConfig {
                     .into(),
             ),
             max_body_bytes: values.limit("HTTP_MAX_BODY_BYTES", 16_384, 1, 1_048_576)? as usize,
+            max_in_flight: values.limit("HTTP_MAX_IN_FLIGHT", 128, 1, 4_096)? as usize,
         })
     }
 }

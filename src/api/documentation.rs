@@ -15,6 +15,7 @@ use utoipa_swagger_ui::{Config, serve};
 use crate::response::ApiError;
 
 const OPENAPI: &str = include_str!("../../docs/api/openapi.yaml");
+const THIRD_PARTY_NOTICES: &str = include_str!("../../THIRD_PARTY_NOTICES");
 const DOCS_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>
@@ -50,6 +51,15 @@ pub(super) fn routes() -> Router<()> {
         .route(
             "/openapi.yaml",
             get(|| async { ([(header::CONTENT_TYPE, "application/yaml")], OPENAPI) }),
+        )
+        .route(
+            "/third-party-notices.txt",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    THIRD_PARTY_NOTICES,
+                )
+            }),
         )
         .route("/docs", get(docs))
         .route("/docs/", get(docs))

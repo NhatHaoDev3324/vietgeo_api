@@ -1,10 +1,10 @@
-use sqlx::PgPool;
-
 use crate::{
     api::{
-        query::{Page, PageRequest, parse_search, validate_code, validation},
+        ApiState,
+        query::{Page, PageRequest, Search, parse_search, validate_code, validation},
         snapshot::{SnapshotData, resolve},
     },
+    cache::Lifetime,
     response::ApiError,
 };
 
@@ -23,19 +23,34 @@ fn code<'a>(
 }
 
 pub(super) async fn legacy(
-    pool: &PgPool,
+    state: &ApiState,
     query: &LegacyQuery,
 ) -> Result<SnapshotData<Page<LegacyUnit>>, ApiError> {
     let code = code(query.code.as_deref(), "code")?;
     let search = parse_search(query.q.as_deref())?;
     let page = PageRequest::new(query.limit, query.offset)?;
-    let snapshot = resolve(pool, query.dataset_version.as_deref()).await?;
-    let rows = repository::legacy(pool, snapshot.id, code, search.as_ref(), page).await?;
-    Ok(snapshot.attach(page.finish(rows)))
+    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
+    let key = (page.offset() <= 200 && !matches!(search, Some(Search::Name(_)))).then(|| {
+        let lifetime = if code.is_some() || search.is_some() {
+            Lifetime::Lookup
+        } else {
+            Lifetime::List
+        };
+        snapshot.cache_key("legacy", (code, &search, page), lifetime)
+    });
+    let data = state
+        .cache
+        .load(key, async {
+            let rows =
+                repository::legacy(&state.pool, snapshot.id, code, search.as_ref(), page).await?;
+            Ok::<_, ApiError>(page.finish(rows))
+        })
+        .await?;
+    Ok(snapshot.attach(data))
 }
 
 pub(super) async fn mappings(
-    pool: &PgPool,
+    state: &ApiState,
     query: &MappingQuery,
 ) -> Result<SnapshotData<Page<Mapping>>, ApiError> {
     let from = code(query.from_code.as_deref(), "from_code")?;
@@ -44,7 +59,15 @@ pub(super) async fn mappings(
         return Err(validation("from_code", "Provide from_code or to_code"));
     }
     let page = PageRequest::new(query.limit, query.offset)?;
-    let snapshot = resolve(pool, query.dataset_version.as_deref()).await?;
-    let rows = repository::mappings(pool, snapshot.id, from, to, page).await?;
-    Ok(snapshot.attach(page.finish(rows)))
+    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
+    let key = (page.offset() <= 200)
+        .then(|| snapshot.cache_key("mappings", (from, to, page), Lifetime::Lookup));
+    let data = state
+        .cache
+        .load(key, async {
+            let rows = repository::mappings(&state.pool, snapshot.id, from, to, page).await?;
+            Ok::<_, ApiError>(page.finish(rows))
+        })
+        .await?;
+    Ok(snapshot.attach(data))
 }

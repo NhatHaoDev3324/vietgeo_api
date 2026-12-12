@@ -12,7 +12,7 @@ pub(super) async fn list(
     State(state): State<ApiState>,
     ApiQuery(query): ApiQuery<ListQuery>,
 ) -> ApiResult<SnapshotData<Page<Unit>>> {
-    service::list(&state.pool, &state.cache, &query)
+    service::list(&state, &query)
         .await
         .map(ApiResponse::success)
 }
@@ -22,14 +22,9 @@ pub(super) async fn detail(
     ApiPath(code): ApiPath<String>,
     ApiQuery(query): ApiQuery<DetailQuery>,
 ) -> ApiResult<SnapshotData<Detail>> {
-    service::detail(
-        &state.pool,
-        &state.cache,
-        &code,
-        query.dataset_version.as_deref(),
-    )
-    .await
-    .map(ApiResponse::success)
+    service::detail(&state, &code, query.dataset_version.as_deref())
+        .await
+        .map(ApiResponse::success)
 }
 
 pub(super) async fn children(
@@ -37,7 +32,7 @@ pub(super) async fn children(
     ApiPath(code): ApiPath<String>,
     ApiQuery(query): ApiQuery<ChildrenQuery>,
 ) -> ApiResult<SnapshotData<Page<Unit>>> {
-    service::children(&state.pool, &state.cache, &code, &query)
+    service::children(&state, &code, &query)
         .await
         .map(ApiResponse::success)
 }

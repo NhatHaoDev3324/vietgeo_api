@@ -67,7 +67,7 @@ impl Server {
     async fn request(&mut self, method: &str, path: &str, status: u16) -> Value {
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\n\r\n", self.address);
         let connection = &mut self.connection;
-        let (code, content_type, body) = timeout(WAIT, async {
+        let (code, content_type, link, body) = timeout(WAIT, async {
             connection
                 .get_mut()
                 .write_all(request.as_bytes())
@@ -84,6 +84,7 @@ impl Server {
                 .and_then(|code| code.parse::<u16>().ok());
             let mut length = None;
             let mut content_type = None;
+            let mut link = None;
             loop {
                 line.clear();
                 let bytes = connection
@@ -100,6 +101,8 @@ impl Server {
                     }
                     if name.eq_ignore_ascii_case("content-type") {
                         content_type = Some(value.trim().to_owned());
+                    } else if name.eq_ignore_ascii_case("link") {
+                        link = Some(value.trim().to_owned());
                     }
                 }
             }
@@ -108,7 +111,7 @@ impl Server {
                 .read_exact(&mut body)
                 .await
                 .expect("read HTTP body");
-            (code, content_type, body)
+            (code, content_type, link, body)
         })
         .await
         .unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -119,6 +122,13 @@ impl Server {
             String::from_utf8_lossy(&body)
         );
         assert_eq!(content_type.as_deref(), Some("application/json"), "{path}");
+        if status == 200 && path.starts_with("/api/v1/") {
+            assert_eq!(
+                link.as_deref(),
+                Some("</third-party-notices.txt>; rel=\"describedby\""),
+                "{path}"
+            );
+        }
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["success"], status == 200, "{path}: {json}");
         json
@@ -247,14 +257,22 @@ impl CachedSnapshot {
             .unwrap();
         assert!((1..=120).contains(&ttl));
 
-        // An ACCESS EXCLUSIVE lock makes a fresh detail query time out; a
-        // response from the hot key still succeeds and must match byte-for-byte as JSON.
+        let legacy_path = "/legacy-units?code=00008";
+        let mapping_path = "/mappings?to_code=00008";
+        let legacy = server.get(legacy_path).await;
+        let mappings = server.get(mapping_path).await;
+        assert_eq!(legacy["items"][0]["name"], "Phường Liễu Giai");
+        assert!(!mappings["items"].as_array().unwrap().is_empty());
+
+        // Hot reads must return the same JSON even while fresh queries are blocked.
         sqlx::query("BEGIN").execute(&mut *db).await.unwrap();
         sqlx::query("LOCK TABLE administrative_units IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *db)
             .await
             .unwrap();
         assert_eq!(server.get(path).await, expected);
+        assert_eq!(server.get(legacy_path).await, legacy);
+        assert_eq!(server.get(mapping_path).await, mappings);
         server
             .error("/administrative-units/00025", 504, "REQUEST_TIMEOUT")
             .await;
@@ -264,7 +282,7 @@ impl CachedSnapshot {
             "00025"
         );
         println!(
-            "Redis: cold detail filled a TTL key; hot detail bypassed a blocked PostgreSQL query"
+            "Redis: detail filled a TTL key; cached detail, legacy and mappings bypassed blocked PostgreSQL queries"
         );
         Some(Self {
             server,
@@ -273,7 +291,7 @@ impl CachedSnapshot {
         })
     }
 
-    pub(super) async fn after_publish(mut self) {
+    pub(super) async fn after_publish(mut self, db: &mut sqlx::PgConnection) {
         let active = self.server.get("/administrative-units/00008").await;
         assert_eq!(active["dataset_version"], B);
         assert_eq!(active["profile"]["reported_population"], 93537);
@@ -291,6 +309,25 @@ impl CachedSnapshot {
         assert!(keys.iter().any(|key| key.contains(&format!(":{A}:unit:"))));
         assert!(keys.iter().any(|key| key.contains(&format!(":{B}:unit:"))));
         println!("Redis: running API switched to B immediately; pinned A remained readable");
+
+        let base = format!("/datasets/versions/{B}/changes?from={A}&limit=1");
+        let first = self.server.get(&base).await;
+        assert_eq!(first["items"][0]["code"], "01");
+        sqlx::query("BEGIN").execute(&mut *db).await.unwrap();
+        sqlx::query("LOCK TABLE administrative_mappings IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        let last = self.server.get(&format!("{base}&offset=2")).await;
+        assert_eq!(last["counts"], first["counts"]);
+        assert_eq!(last["mapping_counts"], first["mapping_counts"]);
+        assert_eq!(
+            last["items"],
+            json!([{"level":2,"code":"00008","kind":"changed"}])
+        );
+        assert_eq!(last["pagination"]["has_more"], false);
+        sqlx::query("ROLLBACK").execute(&mut *db).await.unwrap();
+        println!("Redis: a second comparison page reused the cached pair");
     }
 }
 
@@ -338,6 +375,7 @@ async fn check_units(server: &mut Server) {
     assert_eq!(parent["profile"]["reported_ward_count"], 125);
     assert_eq!(parent["parent_code"], Value::Null);
     let child = server.get("/administrative-units/00008").await;
+    assert!(child.get("source_url").is_none());
     assert_eq!(child["parent_code"], "01");
     assert_eq!(child["profile"]["area_km2"], "2.68");
     assert_eq!(child["profile"]["reported_population"], 93537);
@@ -477,7 +515,15 @@ async fn check_datasets(server: &mut Server) {
     let current = server.get("/datasets/current").await;
     assert_eq!(current["version"], B);
     assert_eq!(current["active"], true);
-    assert_eq!(current["license"], "CC BY 4.0");
+    assert_eq!(current["format_version"], "4");
+    for field in [
+        "source_repository_url",
+        "source_url",
+        "license",
+        "attribution",
+    ] {
+        assert!(current.get(field).is_none(), "obsolete field {field}");
+    }
     assert_eq!(current["built_on"], "2026-11-02");
     assert_eq!(current["law_coverage_through"], "2026-09-20");
     assert_eq!(current["effective_on"], Value::Null);
@@ -512,6 +558,28 @@ async fn check_datasets(server: &mut Server) {
         json!([{"level":2,"code":"00008","kind":"changed"}])
     );
     assert_eq!(last["pagination"]["has_more"], false);
+    let beyond = server.get(&format!("{base}&offset=4294967295")).await;
+    assert_eq!(beyond["counts"], changes["counts"]);
+    assert_eq!(beyond["items"], json!([]));
+    assert_eq!(beyond["pagination"]["has_more"], false);
+
+    let reverse = server
+        .get(&format!("/datasets/versions/{A}/changes?from={B}"))
+        .await;
+    assert_eq!(
+        reverse["counts"],
+        json!({"added":1,"changed":2,"absent":0,"unchanged":3352})
+    );
+    assert_eq!(reverse["mapping_counts"], json!({"added":10,"absent":0}));
+    assert_eq!(
+        reverse["items"],
+        json!([
+            {"level":1,"code":"01","kind":"changed"},
+            {"level":2,"code":"00004","kind":"added"},
+            {"level":2,"code":"00008","kind":"changed"}
+        ])
+    );
+
     let same = server
         .get(&format!("/datasets/versions/{A}/changes?from={A}"))
         .await;

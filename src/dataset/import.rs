@@ -1,4 +1,8 @@
-use super::{diff, input::load_dataset, models::*};
+use super::{
+    diff,
+    input::{PROVINCES, WARDS, load_dataset},
+    models::*,
+};
 use crate::{
     config::Env,
     database::{connect_session, repositories as repo},
@@ -197,9 +201,9 @@ async fn resolve_types(
             .and_then(|labels| labels.get(unit.type_key.as_str()))
             .ok_or_else(|| {
                 DatasetError::input(
-                    if level == 1 { "tinh.json" } else { "xa.json" },
+                    if level == 1 { PROVINCES } else { WARDS },
                     Some(unit.row),
-                    "loai",
+                    "type",
                     "type not registered for administrative level",
                 )
             })?;

@@ -5,11 +5,16 @@ info:
   description: |
     API chỉ đọc cho các snapshot đơn vị hành chính Việt Nam. API không nhập dữ liệu hoặc chạy migration qua HTTP.
     API history chỉ công bố quan sát và ánh xạ của nguồn, không xác nhận sự kiện pháp lý hay địa giới.
+    Phản hồi dữ liệu 200 có Link rel="describedby" đến thông báo nguồn và giấy phép tại /third-party-notices.txt.
     Mọi phản hồi có X-Request-ID do máy chủ sinh, kể cả khi request có header cùng tên.
+    Phản hồi lỗi có Cache-Control no-store. 429 và 503 SERVER_BUSY có Retry-After tính bằng giây.
     Đường dẫn không tồn tại trả 404; phương thức không được hỗ trợ trả 405.
     Các endpoint v1 từ chối query lạ hoặc trùng. Danh sách không khớp bộ lọc trả 200 với items rỗng.
 servers:
   - url: /
+externalDocs:
+  description: Thông báo thành phần bên thứ ba và giấy phép
+  url: /third-party-notices.txt
 tags:
   - name: Service
   - name: Administrative units
@@ -39,6 +44,25 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /third-party-notices.txt:
+    get:
+      tags: [Service]
+      operationId: getThirdPartyNotices
+      summary: Đọc thông báo nguồn và giấy phép dữ liệu
+      responses:
+        '200':
+          description: Thông báo bên thứ ba dưới dạng văn bản UTF-8.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            text/plain:
+              schema: { type: string }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /health:
     get:
@@ -97,7 +121,7 @@ paths:
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/NotReady' }
+        '503': { $ref: '#/components/responses/ReadinessUnavailable' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/administrative-units:
     get:
@@ -129,7 +153,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/administrative-units/{code}:
     get:
@@ -155,9 +179,8 @@ paths:
                           - $ref: '#/components/schemas/UnitFields'
                           - $ref: '#/components/schemas/SnapshotSelection'
                           - type: object
-                            required: [source_url, profile]
+                            required: [profile]
                             properties:
-                              source_url: { type: string }
                               profile:
                                 description: Hồ sơ cấp tỉnh khi level là 1, hồ sơ cấp xã khi level là 2.
                                 oneOf:
@@ -181,7 +204,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/administrative-units/{code}/children:
     get:
@@ -206,7 +229,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/legacy-units:
     get:
@@ -255,7 +278,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/mappings:
     get:
@@ -308,7 +331,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/datasets:
     get:
@@ -344,7 +367,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/DatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/datasets/current:
     get:
@@ -358,7 +381,7 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ActiveDatasetOrDatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/datasets/versions/{version}:
     get:
@@ -376,7 +399,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/DatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/datasets/versions/{version}/changes:
     get:
@@ -420,7 +443,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/DatabaseUnavailable' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
 components:
   headers:
@@ -608,39 +631,56 @@ components:
               - properties:
                   code: { const: INTERNAL_SERVER_ERROR }
                   message: { const: An internal error occurred }
-    DatabaseUnavailable:
-      description: Không thể sử dụng PostgreSQL.
+    ServerBusy:
+      description: Máy chủ hết slot xử lý; đợi theo Retry-After trước khi thử lại.
       headers:
         X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/DatabaseUnavailable' }
-    ActiveDatasetOrDatabaseUnavailable:
-      description: Chưa có snapshot active khi cần đọc bản active, hoặc không thể sử dụng PostgreSQL.
+          schema: { $ref: '#/components/schemas/ServerBusy' }
+    DatabaseOrServerBusy:
+      description: Không thể sử dụng PostgreSQL hoặc máy chủ hết slot xử lý.
       headers:
         X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
       content:
         application/json:
           schema:
             oneOf:
               - $ref: '#/components/schemas/DatabaseUnavailable'
+              - $ref: '#/components/schemas/ServerBusy'
+    ActiveDatasetDatabaseOrServerBusy:
+      description: Chưa có snapshot active, không thể sử dụng PostgreSQL hoặc máy chủ hết slot xử lý.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/DatabaseUnavailable'
+              - $ref: '#/components/schemas/ServerBusy'
               - allOf:
                   - $ref: '#/components/schemas/ErrorEnvelope'
                   - properties:
                       code: { const: DATASET_UNAVAILABLE }
                       message: { const: No dataset has been published }
-    NotReady:
-      description: Không sử dụng được PostgreSQL hoặc schema cần thiết, hay chưa có snapshot active.
+    ReadinessUnavailable:
+      description: Không thể kiểm tra readiness hoặc slot kiểm tra riêng đang bận.
       headers:
         X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
       content:
         application/json:
           schema:
-            allOf:
-              - $ref: '#/components/schemas/ErrorEnvelope'
-              - properties:
-                  code: { const: NOT_READY }
-                  message: { const: Service is not ready }
+            oneOf:
+              - $ref: '#/components/schemas/ServerBusy'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: NOT_READY }
+                      message: { const: Service is not ready }
     RequestTimeout:
       description: Xử lý request vượt thời hạn của máy chủ.
       headers:
@@ -690,6 +730,12 @@ components:
         - properties:
             code: { const: DATABASE_UNAVAILABLE }
             message: { const: Database is unavailable }
+    ServerBusy:
+      allOf:
+        - $ref: '#/components/schemas/ErrorEnvelope'
+        - properties:
+            code: { const: SERVER_BUSY }
+            message: { const: 'Server is busy; retry later' }
     Level:
       type: integer
       enum: [1, 2]
@@ -707,7 +753,7 @@ components:
       type: string
       pattern: '^(?!none$)[A-Za-z0-9._-]{1,96}$'
       description: 1–96 ký tự ASCII trong tập chữ cái, chữ số, dấu chấm, gạch dưới và gạch ngang. Giá trị none được dành riêng.
-      examples: [dcv-2026-11-02-v3]
+      examples: [vietgeo-2026-11-02]
     SearchText:
       type: string
       minLength: 1
@@ -856,10 +902,6 @@ components:
         - version
         - active
         - format_version
-        - source_repository_url
-        - source_url
-        - license
-        - attribution
         - sha256
         - built_on
         - law_coverage_through
@@ -871,10 +913,6 @@ components:
         version: { $ref: '#/components/schemas/VersionKey' }
         active: { type: boolean }
         format_version: { type: string }
-        source_repository_url: { type: string }
-        source_url: { type: string }
-        license: { type: string }
-        attribution: { type: string }
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         built_on: { type: string, format: date, description: Ngày dựng bộ dữ liệu. }
         law_coverage_through:

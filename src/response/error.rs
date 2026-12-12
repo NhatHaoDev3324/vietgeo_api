@@ -75,6 +75,10 @@ impl ApiError {
         Self::new(BusinessCode::RateLimited)
     }
 
+    pub(crate) fn server_busy() -> Self {
+        Self::new(BusinessCode::ServerBusy)
+    }
+
     pub(crate) fn request_timeout() -> Self {
         Self::new(BusinessCode::RequestTimeout)
     }

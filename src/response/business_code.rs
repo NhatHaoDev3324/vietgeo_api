@@ -18,6 +18,7 @@ pub(super) enum BusinessCode {
     UnsupportedMediaType,
     ValidationError,
     RateLimited,
+    ServerBusy,
     RequestTimeout,
     InternalServerError,
     DatabaseUnavailable,
@@ -50,6 +51,10 @@ impl BusinessCode {
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "Too many requests; retry later",
+            ),
+            Self::ServerBusy => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Server is busy; retry later",
             ),
             Self::RequestTimeout => (StatusCode::GATEWAY_TIMEOUT, "Request processing timed out"),
             Self::NotReady => (StatusCode::SERVICE_UNAVAILABLE, "Service is not ready"),
