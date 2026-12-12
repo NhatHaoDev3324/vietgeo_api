@@ -96,7 +96,6 @@ async fn request_policy(
     async move {
         let cors = Cors::for_request(&policy.cors_origins, &request);
         let head = request.method() == Method::HEAD;
-        let public_data = request.uri().path().starts_with("/api/v1/");
         let result = tokio::time::timeout(
             policy.request_timeout,
             dispatch(&policy, client, cors.preflight, request, next),
@@ -118,12 +117,6 @@ async fn request_policy(
         let headers = response.headers_mut();
         response_security_headers(headers);
         headers.insert(REQUEST_ID, request_id);
-        if public_data && status == StatusCode::OK {
-            headers.append(
-                header::LINK,
-                HeaderValue::from_static("</third-party-notices.txt>; rel=\"describedby\""),
-            );
-        }
         if status.is_client_error() || status.is_server_error() {
             headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         }
@@ -252,7 +245,7 @@ impl<'a> Cors<'a> {
             headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
             headers.insert(
                 header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                HeaderValue::from_static("x-request-id, retry-after, link"),
+                HeaderValue::from_static("x-request-id, retry-after"),
             );
             if allowed_preflight {
                 headers.insert(

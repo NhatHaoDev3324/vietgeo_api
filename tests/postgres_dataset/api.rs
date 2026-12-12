@@ -67,7 +67,7 @@ impl Server {
     async fn request(&mut self, method: &str, path: &str, status: u16) -> Value {
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\n\r\n", self.address);
         let connection = &mut self.connection;
-        let (code, content_type, link, body) = timeout(WAIT, async {
+        let (code, content_type, body) = timeout(WAIT, async {
             connection
                 .get_mut()
                 .write_all(request.as_bytes())
@@ -84,7 +84,6 @@ impl Server {
                 .and_then(|code| code.parse::<u16>().ok());
             let mut length = None;
             let mut content_type = None;
-            let mut link = None;
             loop {
                 line.clear();
                 let bytes = connection
@@ -101,8 +100,6 @@ impl Server {
                     }
                     if name.eq_ignore_ascii_case("content-type") {
                         content_type = Some(value.trim().to_owned());
-                    } else if name.eq_ignore_ascii_case("link") {
-                        link = Some(value.trim().to_owned());
                     }
                 }
             }
@@ -111,7 +108,7 @@ impl Server {
                 .read_exact(&mut body)
                 .await
                 .expect("read HTTP body");
-            (code, content_type, link, body)
+            (code, content_type, body)
         })
         .await
         .unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -122,13 +119,6 @@ impl Server {
             String::from_utf8_lossy(&body)
         );
         assert_eq!(content_type.as_deref(), Some("application/json"), "{path}");
-        if status == 200 && path.starts_with("/api/v1/") {
-            assert_eq!(
-                link.as_deref(),
-                Some("</third-party-notices.txt>; rel=\"describedby\""),
-                "{path}"
-            );
-        }
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["success"], status == 200, "{path}: {json}");
         json

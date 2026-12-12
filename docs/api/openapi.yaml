@@ -5,16 +5,13 @@ info:
   description: |
     API chỉ đọc cho các snapshot đơn vị hành chính Việt Nam. API không nhập dữ liệu hoặc chạy migration qua HTTP.
     API history chỉ công bố quan sát và ánh xạ của nguồn, không xác nhận sự kiện pháp lý hay địa giới.
-    Phản hồi dữ liệu 200 có Link rel="describedby" đến thông báo nguồn và giấy phép tại /third-party-notices.txt.
+    Nguồn và giấy phép dữ liệu được ghi trong README của dự án.
     Mọi phản hồi có X-Request-ID do máy chủ sinh, kể cả khi request có header cùng tên.
     Phản hồi lỗi có Cache-Control no-store. 429 và 503 SERVER_BUSY có Retry-After tính bằng giây.
     Đường dẫn không tồn tại trả 404; phương thức không được hỗ trợ trả 405.
     Các endpoint v1 từ chối query lạ hoặc trùng. Danh sách không khớp bộ lọc trả 200 với items rỗng.
 servers:
   - url: /
-externalDocs:
-  description: Thông báo thành phần bên thứ ba và giấy phép
-  url: /third-party-notices.txt
 tags:
   - name: Service
   - name: Administrative units
@@ -44,24 +41,6 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/ServerBusy' }
-        '504': { $ref: '#/components/responses/RequestTimeout' }
-  /third-party-notices.txt:
-    get:
-      tags: [Service]
-      operationId: getThirdPartyNotices
-      summary: Đọc thông báo nguồn và giấy phép dữ liệu
-      responses:
-        '200':
-          description: Thông báo bên thứ ba dưới dạng văn bản UTF-8.
-          headers:
-            X-Request-ID: { $ref: '#/components/headers/RequestId' }
-          content:
-            text/plain:
-              schema: { type: string }
-        '405': { $ref: '#/components/responses/MethodNotAllowed' }
-        '413': { $ref: '#/components/responses/PayloadTooLarge' }
-        '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/ServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
   /health:

@@ -61,7 +61,7 @@ cargo run --locked --bin import_dataset -- apply --data data --version vietgeo-2
 
 Nếu nâng cấp từ bản định dạng 3, chạy migration trước khi import và dùng version key mới như trên. Tệp đã chuẩn hóa có SHA-256 mới; không ghi đè version key hoặc checksum của snapshot đã công bố. Bản cũ vẫn truy cập được theo version.
 
-API không còn trả URL trang tra cứu ở chi tiết đơn vị hoặc `source_repository_url`, `source_url`, `license`, `attribution` ở metadata snapshot. Client có thể theo header `Link` để đọc thông báo nguồn và giấy phép. `source_citation` và `effective_source_url` vẫn được giữ vì là trích dẫn và bằng chứng pháp lý.
+API không còn trả URL trang tra cứu ở chi tiết đơn vị hoặc `source_repository_url`, `source_url`, `license`, `attribution` ở metadata snapshot. Nguồn và điều khoản sử dụng được ghi trong mục [Giấy phép dữ liệu](#giấy-phép-dữ-liệu). `source_citation` và `effective_source_url` vẫn được giữ vì là trích dẫn và bằng chứng pháp lý.
 
 Thay `<hash>` bằng `sha256` từ preview thành công. `plan` chỉ đọc: kiểm tra `unit_diffs`, `mapping_counts`, `warnings`. Dùng `base_version` làm `--expect-active` (`none` nếu chưa có). Với `source_changed`/`stale_base`, lập preview mới. Nếu mất kết nối quanh commit, chạy lại lệnh để đối chiếu audit. Replay bản đã nhập trả `skipped`, không đổi bản active.
 
@@ -76,7 +76,6 @@ Tất cả đều là `GET`; xem [hợp đồng v1](docs/api/v1.md) hoặc [Open
 | `/` | Tương thích client cũ |
 | `/health`, `/ready` | Liveness và readiness |
 | `/docs`, `/openapi.yaml` | Swagger UI và OpenAPI |
-| `/third-party-notices.txt` | Nguồn và giấy phép dữ liệu |
 | `/api/v1/administrative-units` | Liệt kê, lọc (`level=1` cho tỉnh, `level=2` cho xã), tìm theo mã/tên |
 | `/api/v1/administrative-units/{code}` | Chi tiết |
 | `/api/v1/administrative-units/{code}/children` | Danh sách trực thuộc |

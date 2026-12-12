@@ -15,16 +15,6 @@ use utoipa_swagger_ui::{Config, serve};
 use crate::response::ApiError;
 
 const OPENAPI: &str = include_str!("../../docs/api/openapi.yaml");
-const README: &str = include_str!("../../README.md");
-
-fn data_license() -> &'static str {
-    README
-        .split_once("## Giấy phép dữ liệu")
-        .and_then(|(_, section)| section.split_once("```text"))
-        .and_then(|(_, block)| block.split_once("```"))
-        .map(|(license, _)| license.trim())
-        .expect("README must contain the data license block")
-}
 const DOCS_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>
@@ -60,15 +50,6 @@ pub(super) fn routes() -> Router<()> {
         .route(
             "/openapi.yaml",
             get(|| async { ([(header::CONTENT_TYPE, "application/yaml")], OPENAPI) }),
-        )
-        .route(
-            "/third-party-notices.txt",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-                    data_license(),
-                )
-            }),
         )
         .route("/docs", get(docs))
         .route("/docs/", get(docs))
