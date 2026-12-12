@@ -185,6 +185,7 @@ pub(super) async fn published_snapshots(h: &Harness, db: &mut sqlx::PgConnection
         "ready"
     );
     check_units(&mut server).await;
+    check_divisions_v2(&mut server).await;
     check_history(&mut server, db).await;
     check_datasets(&mut server).await;
     let response = server
@@ -319,6 +320,67 @@ impl CachedSnapshot {
         sqlx::query("ROLLBACK").execute(&mut *db).await.unwrap();
         println!("Redis: a second comparison page reused the cached pair");
     }
+}
+
+async fn check_divisions_v2(server: &mut Server) {
+    let tree = server.request("GET", "/api/v2/", 200).await;
+    assert_eq!(tree["data"]["dataset_version"], B);
+    let provinces = tree["data"]["provinces"].as_array().unwrap();
+    let province_page = server.request("GET", "/api/v2/p/?limit=100", 200).await;
+    let province_items = province_page["data"]["items"].as_array().unwrap();
+    assert_eq!(provinces.len(), province_items.len());
+    for (branch, province) in provinces.iter().zip(province_items) {
+        assert_eq!(branch["code"], province["code"]);
+        assert_eq!(branch["level"], 1);
+        let wards = branch["wards"].as_array().unwrap();
+        assert!(
+            wards
+                .windows(2)
+                .all(|pair| pair[0]["code"].as_str() < pair[1]["code"].as_str())
+        );
+        assert!(
+            wards
+                .iter()
+                .all(|ward| ward["level"] == 2 && ward["parent_code"] == branch["code"])
+        );
+    }
+    let first = server.request("GET", "/api/v2/p/?limit=1", 200).await;
+    assert_eq!(first["data"]["items"][0]["code"], "01");
+    assert_eq!(first["data"]["pagination"]["has_more"], true);
+    let province = server.request("GET", "/api/v2/p/01", 200).await;
+    assert_eq!(province["data"]["profile"]["reported_ward_count"], 125);
+    let wards = server
+        .request("GET", "/api/v2/w/?parent_code=01&limit=1", 200)
+        .await;
+    assert_eq!(wards["data"]["items"][0], provinces[0]["wards"][0]);
+    let ward = server.request("GET", "/api/v2/w/00008", 200).await;
+    assert_eq!(ward["data"]["parent_code"], "01");
+    assert_eq!(ward["data"]["profile"]["area_km2"], "2.68");
+    assert!(
+        provinces[0]["wards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|unit| unit["code"] == "00008")
+    );
+
+    for (path, status, code) in [
+        ("/api/v2/p/00008", 422, "VALIDATION_ERROR"),
+        ("/api/v2/w/01", 422, "VALIDATION_ERROR"),
+        ("/api/v2/w/abcde", 422, "VALIDATION_ERROR"),
+        ("/api/v2/p/99", 404, "NOT_FOUND"),
+        ("/api/v2/w/00004", 404, "NOT_FOUND"),
+        ("/api/v2/w/?limit=0", 422, "VALIDATION_ERROR"),
+        ("/api/v2/p/?level=2", 422, "VALIDATION_ERROR"),
+        ("/api/v2/?limit=1", 400, "BAD_REQUEST"),
+        ("/api/v2/?dataset_version=unknown", 404, "NOT_FOUND"),
+    ] {
+        assert_eq!(server.request("GET", path, status).await["code"], code);
+    }
+    let historic = server
+        .request("GET", &format!("/api/v2/?dataset_version={A}"), 200)
+        .await;
+    assert_eq!(historic["data"]["dataset_version"], A);
 }
 
 async fn check_units(server: &mut Server) {

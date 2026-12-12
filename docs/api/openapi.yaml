@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: VietGeo API
-  version: '1.0.0'
+  version: '2.0.0'
   description: |
     API chỉ đọc cho các snapshot đơn vị hành chính Việt Nam. API không nhập dữ liệu hoặc chạy migration qua HTTP.
     API history chỉ công bố quan sát và ánh xạ của nguồn, không xác nhận sự kiện pháp lý hay địa giới.
@@ -9,7 +9,7 @@ info:
     Mọi phản hồi có X-Request-ID do máy chủ sinh, kể cả khi request có header cùng tên.
     Phản hồi lỗi có Cache-Control no-store. 429 và 503 SERVER_BUSY có Retry-After tính bằng giây.
     Đường dẫn không tồn tại trả 404; phương thức không được hỗ trợ trả 405.
-    Các endpoint v1 từ chối query lạ hoặc trùng. Danh sách không khớp bộ lọc trả 200 với items rỗng.
+    Các endpoint v1 và v2 từ chối query lạ hoặc trùng. Danh sách không khớp bộ lọc trả 200 với items rỗng.
 servers:
   - url: /
 tags:
@@ -102,6 +102,134 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/ReadinessUnavailable' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/:
+    get:
+      tags: [Administrative units]
+      operationId: getDivisionTreeV2
+      summary: Toàn bộ cây đơn vị hành chính
+      description: Không phân trang. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã.
+      parameters:
+        - $ref: '#/components/parameters/DatasetVersion'
+      responses:
+        '200':
+          description: Cây tỉnh/thành phố và xã/phường/đặc khu trực thuộc.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/SnapshotSelection'
+                          - required: [provinces]
+                            properties:
+                              provinces:
+                                type: array
+                                items:
+                                  allOf:
+                                    - $ref: '#/components/schemas/UnitFields'
+                                    - required: [wards]
+                                      properties:
+                                        level: { const: 1 }
+                                        wards:
+                                          type: array
+                                          items:
+                                            allOf:
+                                              - $ref: '#/components/schemas/UnitFields'
+                                              - properties:
+                                                  level: { const: 2 }
+                                            unevaluatedProperties: false
+                                  unevaluatedProperties: false
+                        unevaluatedProperties: false
+                unevaluatedProperties: false
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/p/:
+    get:
+      tags: [Administrative units]
+      operationId: listProvincesV2
+      summary: Danh sách tỉnh/thành phố
+      parameters:
+        - { name: level, in: query, schema: { type: integer, const: 1 } }
+        - $ref: '#/components/parameters/UnitType'
+        - $ref: '#/components/parameters/ParentCode'
+        - $ref: '#/components/parameters/UnitSearch'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/DatasetVersion'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses: &division_page_responses
+        '200': { $ref: '#/components/responses/UnitPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/p/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getProvinceV2
+      summary: Chi tiết tỉnh/thành phố
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ProvinceCode' }
+          example: '01'
+        - $ref: '#/components/parameters/DatasetVersion'
+      responses: &division_detail_responses
+        '200': { $ref: '#/paths/~1api~1v1~1administrative-units~1%7Bcode%7D/get/responses/200' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ActiveDatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/w/:
+    get:
+      tags: [Administrative units]
+      operationId: listWardsV2
+      summary: Danh sách xã/phường/đặc khu
+      parameters:
+        - { name: level, in: query, schema: { type: integer, const: 2 } }
+        - $ref: '#/components/parameters/UnitType'
+        - $ref: '#/components/parameters/ParentCode'
+        - $ref: '#/components/parameters/UnitSearch'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/DatasetVersion'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses: *division_page_responses
+  /api/v2/w/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getWardV2
+      summary: Chi tiết xã/phường/đặc khu
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9]{5}$' }
+          example: '00008'
+        - $ref: '#/components/parameters/DatasetVersion'
+      responses: *division_detail_responses
   /api/v1/administrative-units:
     get:
       tags: [Administrative units]
@@ -438,6 +566,11 @@ components:
       required: true
       schema: { type: integer, minimum: 1 }
   parameters:
+    ParentCode:
+      name: parent_code
+      in: query
+      description: Mã tỉnh cha. Chỉ đơn vị cấp xã có tỉnh cha.
+      schema: { $ref: '#/components/schemas/ProvinceCode' }
     CodePath:
       name: code
       in: path

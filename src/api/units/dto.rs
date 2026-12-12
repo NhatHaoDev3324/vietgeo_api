@@ -50,6 +50,18 @@ pub(super) struct Detail {
     pub profile: Profile,
 }
 
+#[derive(Serialize)]
+pub(super) struct DivisionTree {
+    pub provinces: Vec<ProvinceBranch>,
+}
+
+#[derive(Serialize)]
+pub(super) struct ProvinceBranch {
+    #[serde(flatten)]
+    pub unit: Unit,
+    pub wards: Vec<Unit>,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 pub(super) enum Profile {

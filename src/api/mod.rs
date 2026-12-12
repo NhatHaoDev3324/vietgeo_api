@@ -37,6 +37,7 @@ pub(crate) fn router(pool: PgPool, cache: Cache, active_snapshot_ttl: Duration) 
         )
         .merge(health::routes())
         .nest("/api/v1", v1)
+        .merge(units::v2_routes())
         .with_state(ApiState {
             pool,
             cache,

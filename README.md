@@ -50,6 +50,17 @@ bun run dataset:apply --version vietgeo-2026-11-02 --expect-active BASE_VERSION 
 
 Thay các giá trị giữ chỗ bằng kết quả preview theo phần bên dưới. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
 
+### Đồng bộ Postman local
+
+Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal. Không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
+
+```powershell
+bun run postman:sync
+bun run postman:watch
+```
+
+`postman:sync` chạy một lần; `postman:watch` đồng bộ ngay khi khởi động rồi theo dõi thay đổi của `docs/api/openapi.yaml` cho đến khi nhấn `Ctrl+C`. Chỉ dùng một tiến trình đồng bộ cho cùng folder. Thêm endpoint vào OpenAPI với tag `Administrative units` và `summary` tiếng Việt. Script chỉ thêm request còn thiếu theo phương thức và mẫu đường dẫn; không ghi đè hoặc xóa request đã lưu.
+
 ## Phát hành dữ liệu
 
 `data/` dùng định dạng VietGeo 4: `manifest.json` ghi phiên bản định dạng, ngày dựng, ngày bao phủ pháp lý, số dòng và kích thước tệp; `provinces.json`, `wards.json` và `mappings.json` chứa các mảng bản ghi. Importer chỉ đọc tệp cục bộ và PostgreSQL, không gọi website nguồn.
@@ -83,6 +94,18 @@ Tất cả đều là `GET`; xem [hợp đồng v1](docs/api/v1.md) hoặc [Open
 | `/api/v1/datasets`, `/api/v1/datasets/current` | Các snapshot và metadata active |
 | `/api/v1/datasets/versions/{version}` | Metadata theo version |
 | `/api/v1/datasets/versions/{version}/changes?from={base}` | Chênh lệch hai snapshot |
+
+### API v2
+
+| Endpoint GET | Chức năng |
+| --- | --- |
+| `/api/v2/` | Toàn bộ cây tỉnh/thành phố và các xã/phường/đặc khu trực thuộc |
+| `/api/v2/p/` | Danh sách tỉnh/thành phố có phân trang |
+| `/api/v2/p/{code}` | Chi tiết tỉnh/thành phố theo mã 2 chữ số |
+| `/api/v2/w/` | Danh sách xã/phường/đặc khu có phân trang |
+| `/api/v2/w/{code}` | Chi tiết xã/phường/đặc khu theo mã 5 chữ số |
+
+Xem [ví dụ request và response v2](docs/api/v2.md). Các endpoint v1 không đổi.
 
 ## Cấu hình và vận hành
 

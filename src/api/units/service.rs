@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    dto::{ChildrenQuery, Detail, ListQuery, Unit},
+    dto::{ChildrenQuery, Detail, DivisionTree, ListQuery, ProvinceBranch, Unit},
     model::{Filter, Sort},
     repository,
 };
@@ -51,6 +51,58 @@ fn lifetime(filter: &Filter<'_>, page: PageRequest) -> Option<Lifetime> {
         None if filter.level == Some(1) => Some(Lifetime::Unit),
         None => Some(Lifetime::List),
     }
+}
+
+pub(super) async fn tree(
+    state: &ApiState,
+    version: Option<&str>,
+) -> Result<SnapshotData<DivisionTree>, ApiError> {
+    let snapshot = resolve(state, version).await?;
+    let mut provinces: Vec<ProvinceBranch> = Vec::new();
+    for unit in repository::tree_rows(&state.pool, snapshot.id).await? {
+        if unit.level == 1 {
+            provinces.push(ProvinceBranch {
+                unit,
+                wards: Vec::new(),
+            });
+        } else {
+            // The composite parent FK and query order put each ward after its province.
+            let province = provinces.last_mut().expect("province precedes its wards");
+            province.wards.push(unit);
+        }
+    }
+    Ok(snapshot.attach(DivisionTree { provinces }))
+}
+
+pub(super) async fn list_at_level(
+    state: &ApiState,
+    mut query: ListQuery,
+    level: i16,
+) -> Result<SnapshotData<Page<Unit>>, ApiError> {
+    if query.level.is_some_and(|value| value != level) {
+        return Err(validation("level", "Level must match the endpoint"));
+    }
+    query.level = Some(level);
+    list(state, &query).await
+}
+
+pub(super) async fn detail_at_level(
+    state: &ApiState,
+    code: &str,
+    version: Option<&str>,
+    level: i16,
+) -> Result<SnapshotData<Detail>, ApiError> {
+    if validate_code(code, "code")? != level {
+        return Err(validation(
+            "code",
+            if level == 1 {
+                "Use a 2-digit province code"
+            } else {
+                "Use a 5-digit ward code"
+            },
+        ));
+    }
+    load_detail(state, code, version, level).await
 }
 
 pub(super) async fn list(
@@ -103,6 +155,15 @@ pub(super) async fn detail(
     version: Option<&str>,
 ) -> Result<SnapshotData<Detail>, ApiError> {
     let level = validate_code(code, "code")?;
+    load_detail(state, code, version, level).await
+}
+
+async fn load_detail(
+    state: &ApiState,
+    code: &str,
+    version: Option<&str>,
+    level: i16,
+) -> Result<SnapshotData<Detail>, ApiError> {
     let snapshot = resolve(state, version).await?;
     let key = snapshot.cache_key("unit", code, Lifetime::Unit);
     let data = state

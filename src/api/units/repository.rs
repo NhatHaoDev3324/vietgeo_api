@@ -38,6 +38,19 @@ pub(super) async fn unit_exists(
         .bind(version).bind(level).bind(code).fetch_one(pool).await
 }
 
+pub(super) async fn tree_rows(pool: &PgPool, version: i64) -> Result<Vec<Unit>, sqlx::Error> {
+    sqlx::query(
+        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code
+         FROM administrative_units u LEFT JOIN administrative_units parent ON parent.id = u.parent_id
+         WHERE u.catalog = 'current' AND u.dataset_version_id = $1
+         ORDER BY COALESCE(parent.code, u.code), u.level, u.code",
+    )
+    .bind(version)
+    .try_map(|row| unit(&row))
+    .fetch_all(pool)
+    .await
+}
+
 pub(super) async fn list(
     pool: &PgPool,
     version: i64,
