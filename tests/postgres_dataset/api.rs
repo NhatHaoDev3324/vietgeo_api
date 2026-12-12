@@ -326,8 +326,9 @@ async fn check_divisions_v2(server: &mut Server) {
     let tree = server.request("GET", "/api/v2/", 200).await;
     assert_eq!(tree["data"]["dataset_version"], B);
     let provinces = tree["data"]["provinces"].as_array().unwrap();
-    let province_page = server.request("GET", "/api/v2/p/?limit=100", 200).await;
-    let province_items = province_page["data"]["items"].as_array().unwrap();
+    let province_list = server.request("GET", "/api/v2/p/", 200).await;
+    assert!(province_list["data"].get("pagination").is_none());
+    let province_items = province_list["data"]["items"].as_array().unwrap();
     assert_eq!(provinces.len(), province_items.len());
     for (branch, province) in provinces.iter().zip(province_items) {
         assert_eq!(branch["code"], province["code"]);
@@ -344,15 +345,21 @@ async fn check_divisions_v2(server: &mut Server) {
                 .all(|ward| ward["level"] == 2 && ward["parent_code"] == branch["code"])
         );
     }
-    let first = server.request("GET", "/api/v2/p/?limit=1", 200).await;
-    assert_eq!(first["data"]["items"][0]["code"], "01");
-    assert_eq!(first["data"]["pagination"]["has_more"], true);
+    let ward_list = server.request("GET", "/api/v2/w/", 200).await;
+    assert!(ward_list["data"].get("pagination").is_none());
+    let ward_items = ward_list["data"]["items"].as_array().unwrap();
+    let mut expected: Vec<_> = provinces
+        .iter()
+        .flat_map(|province| province["wards"].as_array().unwrap())
+        .collect();
+    expected.sort_unstable_by_key(|ward| ward["code"].as_str().unwrap());
+    assert_eq!(ward_items.iter().collect::<Vec<_>>(), expected);
     let province = server.request("GET", "/api/v2/p/01", 200).await;
     assert_eq!(province["data"]["profile"]["reported_ward_count"], 125);
     let wards = server
-        .request("GET", "/api/v2/w/?parent_code=01&limit=1", 200)
+        .request("GET", "/api/v2/w/?parent_code=01", 200)
         .await;
-    assert_eq!(wards["data"]["items"][0], provinces[0]["wards"][0]);
+    assert_eq!(wards["data"]["items"], provinces[0]["wards"]);
     let ward = server.request("GET", "/api/v2/w/00008", 200).await;
     assert_eq!(ward["data"]["parent_code"], "01");
     assert_eq!(ward["data"]["profile"]["area_km2"], "2.68");
@@ -370,7 +377,8 @@ async fn check_divisions_v2(server: &mut Server) {
         ("/api/v2/w/abcde", 422, "VALIDATION_ERROR"),
         ("/api/v2/p/99", 404, "NOT_FOUND"),
         ("/api/v2/w/00004", 404, "NOT_FOUND"),
-        ("/api/v2/w/?limit=0", 422, "VALIDATION_ERROR"),
+        ("/api/v2/w/?limit=1", 400, "BAD_REQUEST"),
+        ("/api/v2/p/?offset=1", 400, "BAD_REQUEST"),
         ("/api/v2/p/?level=2", 422, "VALIDATION_ERROR"),
         ("/api/v2/?limit=1", 400, "BAD_REQUEST"),
         ("/api/v2/?dataset_version=unknown", 404, "NOT_FOUND"),

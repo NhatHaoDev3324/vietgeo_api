@@ -16,6 +16,23 @@ pub(super) struct ListQuery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct UnpaginatedListQuery {
+    pub level: Option<i16>,
+    pub parent_code: Option<String>,
+    #[serde(rename = "type")]
+    pub type_key: Option<String>,
+    pub q: Option<String>,
+    pub sort: Option<String>,
+    pub dataset_version: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct UnitList {
+    pub items: Vec<Unit>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct DetailQuery {
     pub dataset_version: Option<String>,
 }

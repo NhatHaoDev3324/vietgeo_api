@@ -100,9 +100,9 @@ Tất cả đều là `GET`; xem [hợp đồng v1](docs/api/v1.md) hoặc [Open
 | Endpoint GET | Chức năng |
 | --- | --- |
 | `/api/v2/` | Toàn bộ cây tỉnh/thành phố và các xã/phường/đặc khu trực thuộc |
-| `/api/v2/p/` | Danh sách tỉnh/thành phố có phân trang |
+| `/api/v2/p/` | Toàn bộ tỉnh/thành phố khớp bộ lọc |
 | `/api/v2/p/{code}` | Chi tiết tỉnh/thành phố theo mã 2 chữ số |
-| `/api/v2/w/` | Danh sách xã/phường/đặc khu có phân trang |
+| `/api/v2/w/` | Toàn bộ xã/phường/đặc khu khớp bộ lọc |
 | `/api/v2/w/{code}` | Chi tiết xã/phường/đặc khu theo mã 5 chữ số |
 
 Xem [ví dụ request và response v2](docs/api/v2.md). Các endpoint v1 không đổi.

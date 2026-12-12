@@ -166,10 +166,8 @@ paths:
         - $ref: '#/components/parameters/UnitSearch'
         - $ref: '#/components/parameters/Sort'
         - $ref: '#/components/parameters/DatasetVersion'
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses: &division_page_responses
-        '200': { $ref: '#/components/responses/UnitPage' }
+      responses: &division_list_responses
+        '200': { $ref: '#/components/responses/UnitList' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
@@ -214,9 +212,7 @@ paths:
         - $ref: '#/components/parameters/UnitSearch'
         - $ref: '#/components/parameters/Sort'
         - $ref: '#/components/parameters/DatasetVersion'
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses: *division_page_responses
+      responses: *division_list_responses
   /api/v2/w/{code}:
     get:
       tags: [Administrative units]
@@ -622,6 +618,28 @@ components:
       description: code sắp theo (level, code); name sắp theo tên không phân biệt hoa/thường rồi (level, code), không dùng thứ tự từ điển tiếng Việt.
       schema: { type: string, enum: [code, name], default: code }
   responses:
+    UnitList:
+      description: Toàn bộ đơn vị khớp bộ lọc trong snapshot đã chọn, không phân trang.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessEnvelope'
+              - properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/SnapshotSelection'
+                      - required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/UnitFields'
+                              unevaluatedProperties: false
+                    unevaluatedProperties: false
+            unevaluatedProperties: false
     UnitPage:
       description: Trang đơn vị hiện hành trong snapshot đã chọn.
       headers:

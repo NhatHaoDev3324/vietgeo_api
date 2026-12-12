@@ -3,7 +3,10 @@ use axum::extract::State;
 use crate::response::{ApiPath, ApiQuery, ApiResponse, ApiResult};
 
 use super::{
-    dto::{ChildrenQuery, Detail, DetailQuery, DivisionTree, ListQuery, Unit},
+    dto::{
+        ChildrenQuery, Detail, DetailQuery, DivisionTree, ListQuery, Unit, UnitList,
+        UnpaginatedListQuery,
+    },
     service,
 };
 use crate::api::{ApiState, query::Page, snapshot::SnapshotData};
@@ -21,9 +24,9 @@ macro_rules! level_handlers {
     ($list:ident, $detail:ident, $level:literal) => {
         pub(super) async fn $list(
             State(state): State<ApiState>,
-            ApiQuery(query): ApiQuery<ListQuery>,
-        ) -> ApiResult<SnapshotData<Page<Unit>>> {
-            service::list_at_level(&state, query, $level)
+            ApiQuery(query): ApiQuery<UnpaginatedListQuery>,
+        ) -> ApiResult<SnapshotData<UnitList>> {
+            service::list_at_level(&state, &query, $level)
                 .await
                 .map(ApiResponse::success)
         }

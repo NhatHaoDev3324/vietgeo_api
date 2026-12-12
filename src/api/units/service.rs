@@ -11,7 +11,10 @@ use crate::{
 };
 
 use super::{
-    dto::{ChildrenQuery, Detail, DivisionTree, ListQuery, ProvinceBranch, Unit},
+    dto::{
+        ChildrenQuery, Detail, DivisionTree, ListQuery, ProvinceBranch, Unit, UnitList,
+        UnpaginatedListQuery,
+    },
     model::{Filter, Sort},
     repository,
 };
@@ -74,16 +77,34 @@ pub(super) async fn tree(
     Ok(snapshot.attach(DivisionTree { provinces }))
 }
 
+fn parent_code(code: Option<&str>) -> Result<Option<&str>, ApiError> {
+    if let Some(code) = code
+        && validate_code(code, "parent_code")? != 1
+    {
+        return Err(validation("parent_code", "Use a 2-digit province code"));
+    }
+    Ok(code)
+}
+
 pub(super) async fn list_at_level(
     state: &ApiState,
-    mut query: ListQuery,
+    query: &UnpaginatedListQuery,
     level: i16,
-) -> Result<SnapshotData<Page<Unit>>, ApiError> {
+) -> Result<SnapshotData<UnitList>, ApiError> {
     if query.level.is_some_and(|value| value != level) {
         return Err(validation("level", "Level must match the endpoint"));
     }
-    query.level = Some(level);
-    list(state, &query).await
+    let filter = Filter {
+        level: Some(level),
+        parent_code: parent_code(query.parent_code.as_deref())?,
+        type_key: query.type_key.as_deref(),
+        search: parse_search(query.q.as_deref())?,
+        sort: sort(query.sort.as_deref())?,
+    };
+    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
+    check_type(&state.pool, filter.type_key).await?;
+    let items = repository::list(&state.pool, snapshot.id, &filter, None).await?;
+    Ok(snapshot.attach(UnitList { items }))
 }
 
 pub(super) async fn detail_at_level(
@@ -112,15 +133,11 @@ pub(super) async fn list(
     if query.level.is_some_and(|level| !matches!(level, 1 | 2)) {
         return Err(validation("level", "Use level 1 or 2"));
     }
-    if let Some(code) = &query.parent_code
-        && validate_code(code, "parent_code")? != 1
-    {
-        return Err(validation("parent_code", "Use a 2-digit province code"));
-    }
+    let parent_code = parent_code(query.parent_code.as_deref())?;
     let page = PageRequest::new(query.limit, query.offset)?;
     let filter = Filter {
         level: query.level,
-        parent_code: query.parent_code.as_deref(),
+        parent_code,
         type_key: query.type_key.as_deref(),
         search: parse_search(query.q.as_deref())?,
         sort: sort(query.sort.as_deref())?,
@@ -142,7 +159,7 @@ pub(super) async fn list(
     });
     let load = async {
         check_type(&state.pool, filter.type_key).await?;
-        let items = repository::list(&state.pool, snapshot.id, &filter, page).await?;
+        let items = repository::list(&state.pool, snapshot.id, &filter, Some(page)).await?;
         Ok::<_, ApiError>(page.finish(items))
     };
     let data = state.cache.load(key, load).await?;
@@ -205,7 +222,7 @@ pub(super) async fn children(
             return Err(ApiError::not_found());
         }
         let items = if level == 1 {
-            repository::list(&state.pool, snapshot.id, &filter, page).await?
+            repository::list(&state.pool, snapshot.id, &filter, Some(page)).await?
         } else {
             Vec::new()
         };

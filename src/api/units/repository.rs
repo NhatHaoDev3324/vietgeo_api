@@ -55,7 +55,7 @@ pub(super) async fn list(
     pool: &PgPool,
     version: i64,
     filter: &Filter<'_>,
-    page: PageRequest,
+    page: Option<PageRequest>,
 ) -> Result<Vec<Unit>, sqlx::Error> {
     let mut query = QueryBuilder::<Postgres>::new(
         "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code
@@ -95,11 +95,14 @@ pub(super) async fn list(
         push_folded_name(&mut query, "u.name");
         query.push(", ");
     }
-    query
-        .push("u.level, u.code LIMIT ")
-        .push_bind(page.limit_plus_one())
-        .push(" OFFSET ")
-        .push_bind(page.offset());
+    query.push("u.level, u.code");
+    if let Some(page) = page {
+        query
+            .push(" LIMIT ")
+            .push_bind(page.limit_plus_one())
+            .push(" OFFSET ")
+            .push_bind(page.offset());
+    }
     query
         .build()
         .try_map(|row| unit(&row))
