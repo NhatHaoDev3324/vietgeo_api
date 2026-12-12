@@ -8,8 +8,9 @@ pub(super) enum Sort {
     Name,
 }
 
+#[derive(Serialize)]
 pub(super) struct Filter<'a> {
-    pub level: Option<i16>,
+    pub level: i16,
     pub parent_code: Option<&'a str>,
     pub type_key: Option<&'a str>,
     pub search: Option<Search<'a>>,

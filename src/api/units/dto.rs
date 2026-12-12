@@ -9,44 +9,15 @@ pub(super) struct ListQuery {
     pub type_key: Option<String>,
     pub q: Option<String>,
     pub sort: Option<String>,
-    pub dataset_version: Option<String>,
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct UnpaginatedListQuery {
-    pub level: Option<i16>,
-    pub parent_code: Option<String>,
-    #[serde(rename = "type")]
-    pub type_key: Option<String>,
-    pub q: Option<String>,
-    pub sort: Option<String>,
-    pub dataset_version: Option<String>,
-}
+pub(super) struct NoQuery {}
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(super) struct UnitList {
     pub items: Vec<Unit>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct DetailQuery {
-    pub dataset_version: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ChildrenQuery {
-    #[serde(rename = "type")]
-    pub type_key: Option<String>,
-    pub q: Option<String>,
-    pub sort: Option<String>,
-    pub dataset_version: Option<String>,
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -68,12 +39,31 @@ pub(super) struct Detail {
 }
 
 #[derive(Serialize)]
-pub(super) struct DivisionTree {
-    pub provinces: Vec<ProvinceBranch>,
+pub(super) struct HistoricalTree {
+    pub provinces: Vec<HistoricalProvince>,
 }
 
 #[derive(Serialize)]
-pub(super) struct ProvinceBranch {
+pub(super) struct HistoricalProvince {
+    #[serde(flatten)]
+    pub unit: Unit,
+    pub districts: Vec<DistrictBranch>,
+}
+
+#[derive(Serialize)]
+pub(super) struct DistrictBranch {
+    #[serde(flatten)]
+    pub unit: Unit,
+    pub wards: Vec<Unit>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CurrentTree {
+    pub provinces: Vec<CurrentProvince>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CurrentProvince {
     #[serde(flatten)]
     pub unit: Unit,
     pub wards: Vec<Unit>,

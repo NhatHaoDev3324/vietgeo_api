@@ -1,76 +1,67 @@
 use axum::extract::State;
 
-use crate::response::{ApiPath, ApiQuery, ApiResponse, ApiResult};
+use crate::{
+    api::{ApiState, snapshot::SnapshotData},
+    response::{ApiPath, ApiQuery, ApiResponse, ApiResult},
+};
 
 use super::{
-    dto::{
-        ChildrenQuery, Detail, DetailQuery, DivisionTree, ListQuery, Unit, UnitList,
-        UnpaginatedListQuery,
-    },
+    dto::{CurrentTree, Detail, HistoricalTree, ListQuery, NoQuery, Unit, UnitList},
     service,
 };
-use crate::api::{ApiState, query::Page, snapshot::SnapshotData};
 
-pub(super) async fn tree(
+pub(super) async fn historical_tree(
     State(state): State<ApiState>,
-    ApiQuery(query): ApiQuery<DetailQuery>,
-) -> ApiResult<SnapshotData<DivisionTree>> {
-    service::tree(&state, query.dataset_version.as_deref())
+    ApiQuery(_): ApiQuery<NoQuery>,
+) -> ApiResult<HistoricalTree> {
+    service::historical_tree(&state)
         .await
         .map(ApiResponse::success)
 }
 
-macro_rules! level_handlers {
-    ($list:ident, $detail:ident, $level:literal) => {
-        pub(super) async fn $list(
-            State(state): State<ApiState>,
-            ApiQuery(query): ApiQuery<UnpaginatedListQuery>,
-        ) -> ApiResult<SnapshotData<UnitList>> {
-            service::list_at_level(&state, &query, $level)
-                .await
-                .map(ApiResponse::success)
-        }
-
-        pub(super) async fn $detail(
-            State(state): State<ApiState>,
-            ApiPath(code): ApiPath<String>,
-            ApiQuery(query): ApiQuery<DetailQuery>,
-        ) -> ApiResult<SnapshotData<Detail>> {
-            service::detail_at_level(&state, &code, query.dataset_version.as_deref(), $level)
-                .await
-                .map(ApiResponse::success)
-        }
-    };
-}
-
-level_handlers!(provinces, province, 1);
-level_handlers!(wards, ward, 2);
-
-pub(super) async fn list(
+pub(super) async fn historical_list<const LEVEL: i16>(
     State(state): State<ApiState>,
     ApiQuery(query): ApiQuery<ListQuery>,
-) -> ApiResult<SnapshotData<Page<Unit>>> {
-    service::list(&state, &query)
+) -> ApiResult<UnitList> {
+    service::historical_list(&state, &query, LEVEL)
         .await
         .map(ApiResponse::success)
 }
 
-pub(super) async fn detail(
+pub(super) async fn historical_detail<const LEVEL: i16>(
     State(state): State<ApiState>,
     ApiPath(code): ApiPath<String>,
-    ApiQuery(query): ApiQuery<DetailQuery>,
+    ApiQuery(_): ApiQuery<NoQuery>,
+) -> ApiResult<Unit> {
+    service::historical_detail(&state, &code, LEVEL)
+        .await
+        .map(ApiResponse::success)
+}
+
+pub(super) async fn current_tree(
+    State(state): State<ApiState>,
+    ApiQuery(_): ApiQuery<NoQuery>,
+) -> ApiResult<SnapshotData<CurrentTree>> {
+    service::current_tree(&state)
+        .await
+        .map(ApiResponse::success)
+}
+
+pub(super) async fn current_list<const LEVEL: i16>(
+    State(state): State<ApiState>,
+    ApiQuery(query): ApiQuery<ListQuery>,
+) -> ApiResult<SnapshotData<UnitList>> {
+    service::current_list(&state, &query, LEVEL)
+        .await
+        .map(ApiResponse::success)
+}
+
+pub(super) async fn current_detail<const LEVEL: i16>(
+    State(state): State<ApiState>,
+    ApiPath(code): ApiPath<String>,
+    ApiQuery(_): ApiQuery<NoQuery>,
 ) -> ApiResult<SnapshotData<Detail>> {
-    service::detail(&state, &code, query.dataset_version.as_deref())
-        .await
-        .map(ApiResponse::success)
-}
-
-pub(super) async fn children(
-    State(state): State<ApiState>,
-    ApiPath(code): ApiPath<String>,
-    ApiQuery(query): ApiQuery<ChildrenQuery>,
-) -> ApiResult<SnapshotData<Page<Unit>>> {
-    service::children(&state, &code, &query)
+    service::current_detail(&state, &code, LEVEL)
         .await
         .map(ApiResponse::success)
 }

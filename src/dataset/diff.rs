@@ -1,14 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
-
-use super::models::{ClaimIdentity, Counts, CurrentUnit, MappingKey, UnitDiff};
-
-#[derive(Deserialize, Serialize)]
-pub(crate) struct ClaimCounts {
-    pub added: usize,
-    pub absent: usize,
-}
+use super::models::{Counts, CurrentUnit, UnitDiff};
 
 pub(super) fn units(previous: &[CurrentUnit], next: &[CurrentUnit]) -> (Counts, Vec<UnitDiff>) {
     let mut previous: HashMap<_, _> = previous
@@ -49,16 +41,4 @@ pub(super) fn units(previous: &[CurrentUnit], next: &[CurrentUnit]) -> (Counts, 
         (left.level, left.code.as_str()).cmp(&(right.level, right.code.as_str()))
     });
     (counts, diffs)
-}
-
-pub(super) fn claims<'a>(
-    previous: &'a [MappingKey],
-    next: impl Iterator<Item = ClaimIdentity<'a>>,
-) -> ClaimCounts {
-    let mut previous: HashSet<_> = previous.iter().map(MappingKey::identity).collect();
-    let added = next.filter(|key| !previous.remove(key)).count();
-    ClaimCounts {
-        added,
-        absent: previous.len(),
-    }
 }

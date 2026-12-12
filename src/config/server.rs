@@ -30,7 +30,6 @@ pub(crate) struct CacheConfig {
     pub unit_ttl: u64,
     pub list_ttl: u64,
     pub lookup_ttl: u64,
-    pub metadata_ttl: u64,
 }
 
 pub(crate) struct LogConfig {
@@ -129,7 +128,6 @@ impl CacheConfig {
             unit_ttl: ttl("REDIS_UNIT_TTL_SECONDS", 3_600)?,
             list_ttl: ttl("REDIS_LIST_TTL_SECONDS", 1_800)?,
             lookup_ttl: ttl("REDIS_LOOKUP_TTL_SECONDS", 300)?,
-            metadata_ttl: ttl("REDIS_METADATA_TTL_SECONDS", 300)?,
         })
     }
 }

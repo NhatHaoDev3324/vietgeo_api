@@ -12,10 +12,9 @@ use std::{
 
 const META: &str = "manifest.json";
 pub(super) const PROVINCES: &str = "provinces.json";
-const MAPPINGS: &str = "mappings.json";
 pub(super) const WARDS: &str = "wards.json";
-const FILES: [&str; 4] = [META, PROVINCES, MAPPINGS, WARDS];
-const FORMAT_VERSION: &str = "4";
+const FILES: [&str; 3] = [META, PROVINCES, WARDS];
+const FORMAT_VERSION: &str = "5";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,7 +29,6 @@ struct Manifest {
 #[serde(deny_unknown_fields)]
 struct ManifestFiles {
     provinces: FileMetadata,
-    mappings: FileMetadata,
     wards: FileMetadata,
 }
 
@@ -73,21 +71,6 @@ enum Population {
     Text(String),
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MappingRow {
-    from_code: String,
-    from_name: String,
-    from_district_name: String,
-    from_province_name: String,
-    to_code: String,
-    to_name: String,
-    parent_code: String,
-    parent_full_name: String,
-    scope_text: String,
-    from_catalog_name: String,
-}
-
 #[derive(Clone, Copy)]
 struct Location(&'static str, Option<usize>);
 
@@ -104,28 +87,17 @@ impl Location {
         }
     }
 
-    fn trimmed(self, mut value: String, field: &str) -> Result<String, DatasetError> {
+    fn required(self, mut value: String, field: &str) -> Result<String, DatasetError> {
         if value.contains('\0') {
             return Err(self.invalid(field, "text contains a NUL character"));
         }
         value.truncate(value.trim_end().len());
+        if value.is_empty() {
+            return Err(self.invalid(field, "text is required"));
+        }
         let start = value.len() - value.trim_start().len();
         value.drain(..start);
         Ok(value)
-    }
-
-    fn required(self, value: String, field: &str) -> Result<String, DatasetError> {
-        let value = self.trimmed(value, field)?;
-        if value.is_empty() {
-            Err(self.invalid(field, "text is required"))
-        } else {
-            Ok(value)
-        }
-    }
-
-    fn optional(self, value: String, field: &str) -> Result<Option<String>, DatasetError> {
-        let value = self.trimmed(value, field)?;
-        Ok((!value.is_empty()).then_some(value))
     }
 }
 
@@ -133,15 +105,6 @@ pub(super) fn iso_date(value: &str) -> Option<NaiveDate> {
     let (year, rest) = value.split_once('-')?;
     let (month, day) = rest.split_once('-')?;
     if year.len() != 4 || month.len() != 2 || day.len() != 2 {
-        return None;
-    }
-    date(year, month, day)
-}
-
-fn dmy(value: &str) -> Option<NaiveDate> {
-    let (day, rest) = value.split_once('/')?;
-    let (month, year) = rest.split_once('/')?;
-    if year.len() != 4 || day.len() > 2 || month.len() > 2 {
         return None;
     }
     date(year, month, day)
@@ -167,7 +130,6 @@ fn decode<'a, T: Deserialize<'a>>(file: &'static str, bytes: &'a [u8]) -> Result
         "law_coverage_through",
         "files",
         "provinces",
-        "mappings",
         "wards",
         "rows",
         "bytes",
@@ -182,14 +144,6 @@ fn decode<'a, T: Deserialize<'a>>(file: &'static str, bytes: &'a [u8]) -> Result
         "area_km2",
         "reported_population",
         "source_citation",
-        "from_code",
-        "from_name",
-        "from_district_name",
-        "from_province_name",
-        "to_code",
-        "to_name",
-        "scope_text",
-        "from_catalog_name",
     ];
     let mut deserializer = serde_json::Deserializer::from_slice(bytes);
     let parsed = serde_path_to_error::deserialize(&mut deserializer).map_err(|error| {
@@ -210,7 +164,7 @@ fn decode<'a, T: Deserialize<'a>>(file: &'static str, bytes: &'a [u8]) -> Result
         {
             field = missing;
         }
-        Location(file, row).invalid(field, "JSON does not match the VietGeo format-4 schema")
+        Location(file, row).invalid(field, "JSON does not match the VietGeo format-5 schema")
     })?;
     deserializer
         .end()
@@ -238,7 +192,7 @@ pub fn load_dataset(root: &Path) -> Result<NormalizedDataset, DatasetError> {
     let mut raw = Vec::with_capacity(FILES.len());
     let mut files = Vec::with_capacity(FILES.len());
     let mut digest = Sha256::new();
-    digest.update(b"vietgeo-dataset-format-4\0");
+    digest.update(b"vietgeo-dataset-format-5\0");
     for path in FILES {
         let bytes = fs::read(root.join(path))
             .map_err(|_| Location(path, None).invalid("", "cannot read canonical file"))?;
@@ -270,7 +224,7 @@ fn normalize(
     let manifest: Manifest = decode(META, &raw[0])?;
     let loc = Location(META, None);
     if manifest.format_version != FORMAT_VERSION {
-        return Err(loc.invalid("format_version", "expected VietGeo dataset format 4"));
+        return Err(loc.invalid("format_version", "expected VietGeo dataset format 5"));
     }
     let built_on = iso_date(&manifest.built_on)
         .ok_or_else(|| loc.invalid("built_on", "expected a calendar date in YYYY-MM-DD format"))?;
@@ -284,16 +238,14 @@ fn normalize(
         return Err(loc.invalid("law_coverage_through", "coverage date follows build date"));
     }
     let provinces: Vec<ProvinceRow> = decode_rows(PROVINCES, &raw[1], &manifest.files.provinces)?;
-    let mappings: Vec<MappingRow> = decode_rows(MAPPINGS, &raw[2], &manifest.files.mappings)?;
-    let wards: Vec<WardRow<'_>> = decode_rows(WARDS, &raw[3], &manifest.files.wards)?;
+    let wards: Vec<WardRow<'_>> = decode_rows(WARDS, &raw[2], &manifest.files.wards)?;
     if provinces.is_empty() || wards.is_empty() {
         return Err(loc.invalid("files", "current province and ward lists must not be empty"));
     }
-    for (file, count) in files[1..].iter_mut().zip([
-        manifest.files.provinces.rows,
-        manifest.files.mappings.rows,
-        manifest.files.wards.rows,
-    ]) {
+    for (file, count) in files[1..]
+        .iter_mut()
+        .zip([manifest.files.provinces.rows, manifest.files.wards.rows])
+    {
         file.rows = Some(count);
     }
     let mut warnings = Vec::new();
@@ -302,19 +254,31 @@ fn normalize(
         .enumerate()
         .map(|(i, row)| province(i + 1, row))
         .collect::<Result<_, _>>()?;
-    let provinces = index(&current, PROVINCES, "code")?;
+    let mut provinces = HashMap::with_capacity(current.len());
+    for unit in &current {
+        if provinces.insert(unit.code.as_str(), unit).is_some() {
+            return Err(
+                Location(PROVINCES, Some(unit.row)).invalid("code", "duplicate current unit code")
+            );
+        }
+    }
     let mut ward_units: Vec<_> = wards
         .into_iter()
         .enumerate()
-        .map(|(i, row)| ward(i + 1, row, &provinces, &mut warnings))
+        .map(|(index, source)| ward(index + 1, source, &provinces, &mut warnings))
         .collect::<Result<_, _>>()?;
-    let ward_index = index(&ward_units, WARDS, "code")?;
+    let mut ward_codes = HashSet::with_capacity(ward_units.len());
     let mut ward_counts: HashMap<&str, i32> = HashMap::with_capacity(provinces.len());
     for unit in &ward_units {
+        if !ward_codes.insert(unit.code.as_str()) {
+            return Err(
+                Location(WARDS, Some(unit.row)).invalid("code", "duplicate current unit code")
+            );
+        }
         let Profile::Ward { parent_code, .. } = &unit.profile else {
             unreachable!()
         };
-        *ward_counts.entry(parent_code).or_default() += 1;
+        *ward_counts.entry(parent_code.as_str()).or_default() += 1;
     }
     for unit in &current {
         if unit.profile
@@ -326,7 +290,6 @@ fn normalize(
                 .invalid("reported_ward_count", "reported count does not match wards"));
         }
     }
-    let (legacy, mappings) = claims(mappings, &provinces, &ward_index, &mut warnings)?;
     current.append(&mut ward_units);
     Ok(NormalizedDataset {
         format_version: manifest.format_version,
@@ -335,26 +298,8 @@ fn normalize(
         sha256,
         files,
         current,
-        legacy,
-        mappings,
         warnings,
     })
-}
-
-fn index<'a>(
-    units: &'a [CurrentUnit],
-    file: &'static str,
-    field: &'static str,
-) -> Result<HashMap<&'a str, &'a CurrentUnit>, DatasetError> {
-    let mut index = HashMap::with_capacity(units.len());
-    for unit in units {
-        if index.insert(unit.code.as_str(), unit).is_some() {
-            return Err(
-                Location(file, Some(unit.row)).invalid(field, "duplicate current unit code")
-            );
-        }
-    }
-    Ok(index)
 }
 
 fn province(row: usize, source: ProvinceRow) -> Result<CurrentUnit, DatasetError> {
@@ -455,117 +400,4 @@ fn ward(
             citation: loc.required(source.source_citation, "source_citation")?,
         },
     })
-}
-
-fn claims(
-    rows: Vec<MappingRow>,
-    provinces: &HashMap<&str, &CurrentUnit>,
-    wards: &HashMap<&str, &CurrentUnit>,
-    warnings: &mut Vec<Warning>,
-) -> Result<(HashMap<LegacyKey, LegacyLabels>, Vec<MappingClaim>), DatasetError> {
-    let mut legacy = HashMap::new();
-    let mut claims = Vec::with_capacity(rows.len());
-    for (i, source) in rows.into_iter().enumerate() {
-        let row = i + 1;
-        let loc = Location(MAPPINGS, Some(row));
-        loc.digits(&source.to_code, 5, "to_code")?;
-        loc.digits(&source.parent_code, 2, "parent_code")?;
-        let target = wards
-            .get(source.to_code.as_str())
-            .ok_or_else(|| loc.invalid("to_code", "target ward does not exist"))?;
-        let Profile::Ward { parent_code, .. } = &target.profile else {
-            unreachable!()
-        };
-        if source.parent_code != *parent_code {
-            return Err(loc.invalid("parent_code", "target province code does not match ward"));
-        }
-        if source.parent_full_name.trim()
-            != provinces[parent_code.as_str()]
-                .full_name
-                .as_deref()
-                .unwrap()
-        {
-            return Err(loc.invalid("parent_full_name", "target province name does not match"));
-        }
-        if source.to_name.trim() != target.name {
-            return Err(loc.invalid("to_name", "target ward name does not match"));
-        }
-        let until = source.scope_text.strip_prefix("đến ").and_then(|value| {
-            let parsed = dmy(value);
-            if parsed.is_none() {
-                warnings.push(Warning {
-                    code: "unparsed_source_date",
-                    file: MAPPINGS,
-                    row,
-                });
-            }
-            parsed
-        });
-        let scope = loc.trimmed(source.scope_text, "scope_text")?;
-        let labels = LegacyLabels {
-            name: loc.required(source.from_name, "from_name")?,
-            district: loc.optional(source.from_district_name, "from_district_name")?,
-            province: loc.optional(source.from_province_name, "from_province_name")?,
-            alias: loc.optional(source.from_catalog_name, "from_catalog_name")?,
-        };
-        let origin = if source.from_code.is_empty() {
-            warnings.push(Warning {
-                code: "unresolved_origin",
-                file: MAPPINGS,
-                row,
-            });
-            Origin::Unresolved(labels)
-        } else {
-            loc.digits(&source.from_code, 5, "from_code")?;
-            let key = LegacyKey {
-                code: source.from_code,
-                until,
-            };
-            match legacy.get(&key) {
-                Some(previous) if previous != &labels => {
-                    return Err(
-                        loc.invalid("from_code", "legacy observation has inconsistent labels")
-                    );
-                }
-                Some(_) => {}
-                None => {
-                    legacy.insert(
-                        LegacyKey {
-                            code: key.code.clone(),
-                            until,
-                        },
-                        labels,
-                    );
-                }
-            }
-            Origin::Resolved(key)
-        };
-        claims.push(MappingClaim {
-            row: row as i32,
-            level: 2,
-            origin,
-            to_code: source.to_code,
-            scope,
-            until,
-        });
-    }
-    let mut seen = HashSet::with_capacity(claims.len());
-    let mut pairs = HashSet::new();
-    for claim in &claims {
-        let (level, from, labels, to, scope, _) = claim.identity(&legacy);
-        if !seen.insert((level, from, labels, to, scope)) {
-            return Err(Location(MAPPINGS, Some(claim.row as usize))
-                .invalid("scope_text", "duplicate mapping claim"));
-        }
-        if let Some(from) = from
-            && !pairs.insert((from, to))
-        {
-            warnings.push(Warning {
-                code: "multiple_scope_claims",
-                file: MAPPINGS,
-                row: claim.row as usize,
-            });
-        }
-    }
-    Ok((legacy, claims))
 }

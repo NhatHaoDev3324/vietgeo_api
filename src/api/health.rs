@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::response::{ApiError, ApiResponse, ApiResult};
 
-use super::{ApiState, snapshot::repository};
+use super::ApiState;
 
 pub(super) fn routes() -> Router<ApiState> {
     Router::new()
@@ -31,9 +31,19 @@ async fn health() -> ApiResponse<Status> {
 }
 
 async fn ready(State(state): State<ApiState>) -> ApiResult<Status> {
-    match tokio::time::timeout(Duration::from_secs(1), repository::find(&state.pool, None)).await {
-        Ok(Ok(Some(_))) => Ok(status("ready")),
-        Ok(Ok(None)) => Err(ApiError::not_ready()),
+    // Both catalogs are populated atomically. Their lowest-level rows also
+    // prove that the parent levels exist via the foreign keys.
+    let catalogs_ready = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM dataset_state s
+            JOIN administrative_units u ON u.dataset_version_id = s.active_dataset_version_id
+            WHERE s.singleton AND u.level = 2
+         ) AND EXISTS (SELECT 1 FROM public.pre_merge_units WHERE level = 3)",
+    )
+    .fetch_one(&state.pool);
+    match tokio::time::timeout(Duration::from_secs(1), catalogs_ready).await {
+        Ok(Ok(true)) => Ok(status("ready")),
+        Ok(Ok(false)) => Err(ApiError::not_ready()),
         Ok(Err(error)) => {
             let _ = ApiError::from(error);
             Err(ApiError::not_ready())

@@ -258,19 +258,10 @@ async fn compare(
     input: &NormalizedDataset,
     report: &mut ImportReport,
 ) -> Result<(), DatasetError> {
-    let (units, mappings) = match base {
+    let units = match base {
         Some(base) => repo::snapshot(conn, base.id).await?,
-        None => (Vec::new(), Vec::new()),
+        None => Vec::new(),
     };
     (report.counts, report.unit_diffs) = diff::units(&units, &input.current);
-    let claims = diff::claims(
-        &mappings,
-        input
-            .mappings
-            .iter()
-            .map(|claim| claim.identity(&input.legacy)),
-    );
-    report.mapping_counts.added = claims.added;
-    report.mapping_counts.absent = claims.absent;
     Ok(())
 }

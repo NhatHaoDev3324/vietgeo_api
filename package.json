@@ -5,12 +5,14 @@
     "dev": "cargo run --locked",
     "start": "cargo run --release --locked",
     "ready": "bun scripts/read-api.js /ready",
-    "dataset:current": "bun scripts/read-api.js /api/v1/datasets/current",
     "check": "cargo check --locked --all-targets",
     "test": "cargo test --locked",
     "migrate": "cargo run --locked --bin migrate_database -- migrations",
     "dataset:plan": "cargo run --locked --bin import_dataset -- plan --data data",
     "dataset:apply": "cargo run --locked --bin import_dataset -- apply --data data",
+    "dataset:import-v1": "cargo run --locked --bin catalog_data -- import-v1 data/v1",
+    "dataset:import-all": "bun scripts/import-all.js",
+    "dataset:export": "cargo run --locked --bin catalog_data -- export data",
     "postman:sync": "bun scripts/sync-postman.js",
     "postman:watch": "bun scripts/sync-postman.js --watch"
   }

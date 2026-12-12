@@ -1,7 +1,6 @@
 use crate::dataset::models::{
-    CurrentUnit, DatasetError, ImportOptions, LegacyKey, NormalizedDataset, Origin, Profile,
+    CurrentUnit, DatasetError, ImportOptions, NormalizedDataset, Profile,
 };
-use chrono::NaiveDate;
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use std::collections::{HashMap, HashSet};
 
@@ -50,10 +49,8 @@ pub(crate) async fn insert_snapshot(
         .current
         .split_at(input.current.partition_point(|unit| unit.level() == 1));
     let province_ids = insert_provinces(conn, id, provinces).await?;
-    let ward_ids = insert_wards(conn, id, wards, &province_ids).await?;
-    let legacy_ids = insert_legacy(conn, id, input).await?;
-    insert_mappings(conn, id, input, &legacy_ids, &ward_ids).await?;
-    verify(conn, id, input, provinces, wards.len()).await?;
+    insert_wards(conn, id, wards, &province_ids).await?;
+    verify(conn, id, provinces, wards.len()).await?;
     Ok(id)
 }
 
@@ -69,12 +66,12 @@ async fn insert_provinces(
     let mut ids = HashMap::with_capacity(provinces.len());
     for batch in provinces.chunks(BATCH) {
         let mut units = QueryBuilder::<Postgres>::new(
-            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name, full_name, type_key) ",
+            "INSERT INTO administrative_units (dataset_version_id, level, code, name, full_name, type_key) ",
         );
         units
             .push_values(batch, |mut row, unit| {
                 row.push_bind(id)
-                    .push("'current', 1")
+                    .push("1")
                     .push_bind(&unit.code)
                     .push_bind(&unit.name)
                     .push_bind(unit.full_name.as_deref())
@@ -155,12 +152,11 @@ async fn insert_wards(
     id: i64,
     wards: &[CurrentUnit],
     provinces: &UnitIds,
-) -> Result<UnitIds, DatasetError> {
+) -> Result<(), DatasetError> {
     let documents = citation_ids(conn, wards).await?;
-    let mut ids = HashMap::with_capacity(wards.len());
     for batch in wards.chunks(BATCH) {
         let mut units = QueryBuilder::<Postgres>::new(
-            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name, type_key, parent_id) ",
+            "INSERT INTO administrative_units (dataset_version_id, level, code, name, type_key, parent_id) ",
         );
         units
             .push_values(batch, |mut row, unit| {
@@ -168,19 +164,19 @@ async fn insert_wards(
                     unreachable!()
                 };
                 row.push_bind(id)
-                    .push("'current', 2")
+                    .push("2")
                     .push_bind(&unit.code)
                     .push_bind(&unit.name)
                     .push_bind(&unit.type_key)
                     .push_bind(provinces[parent_code]);
             })
             .push(" RETURNING code, id");
-        ids.extend(
-            units
-                .build_query_as::<(String, i64)>()
-                .fetch_all(&mut *conn)
-                .await?,
-        );
+        let ids: UnitIds = units
+            .build_query_as::<(String, i64)>()
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect();
         if batch.iter().any(|unit| !ids.contains_key(&unit.code)) {
             return Err(integrity("inserted ward codes differ from the snapshot"));
         }
@@ -214,127 +210,34 @@ async fn insert_wards(
         });
         profiles.build().execute(&mut *conn).await?;
     }
-    Ok(ids)
-}
-
-async fn insert_legacy(
-    conn: &mut PgConnection,
-    id: i64,
-    input: &NormalizedDataset,
-) -> Result<HashMap<LegacyKey, i64>, DatasetError> {
-    let mut ids = HashMap::with_capacity(input.legacy.len());
-    let mut entries = input.legacy.iter().peekable();
-    while entries.peek().is_some() {
-        let mut units = QueryBuilder::<Postgres>::new(
-            "INSERT INTO administrative_units (dataset_version_id, catalog, level, code, name,
-                old_district_name, old_province_name, old_catalog_name, source_until_on) ",
-        );
-        units
-            .push_values(entries.by_ref().take(BATCH), |mut row, (key, labels)| {
-                row.push_bind(id)
-                    .push("'legacy', 2")
-                    .push_bind(&key.code)
-                    .push_bind(&labels.name)
-                    .push_bind(labels.district.as_deref())
-                    .push_bind(labels.province.as_deref())
-                    .push_bind(labels.alias.as_deref())
-                    .push_bind(key.until);
-            })
-            .push(" RETURNING code, source_until_on, id");
-        let returned = units
-            .build_query_as::<(String, Option<NaiveDate>, i64)>()
-            .fetch_all(&mut *conn)
-            .await?;
-        ids.extend(
-            returned
-                .into_iter()
-                .map(|(code, until, id)| (LegacyKey { code, until }, id)),
-        );
-    }
-    if input.legacy.keys().any(|key| !ids.contains_key(key)) {
-        return Err(integrity(
-            "inserted legacy codes or date hints differ from the snapshot",
-        ));
-    }
-    Ok(ids)
-}
-
-async fn insert_mappings(
-    conn: &mut PgConnection,
-    id: i64,
-    input: &NormalizedDataset,
-    legacy: &HashMap<LegacyKey, i64>,
-    wards: &UnitIds,
-) -> Result<(), DatasetError> {
-    for batch in input.mappings.chunks(BATCH) {
-        let mut mappings = QueryBuilder::<Postgres>::new(
-            "INSERT INTO administrative_mappings (dataset_version_id, source_row_number, level, from_unit_id,
-                to_unit_id, scope_text, source_until_on, unresolved_name, unresolved_district_name,
-                unresolved_province_name, unresolved_catalog_name) ",
-        );
-        mappings.push_values(batch, |mut row, claim| {
-            let (from, labels) = match &claim.origin {
-                Origin::Resolved(key) => (Some(legacy[key]), None),
-                Origin::Unresolved(labels) => (None, Some(labels)),
-            };
-            row.push_bind(id)
-                .push_bind(claim.row)
-                .push_bind(claim.level)
-                .push_bind(from)
-                .push_bind(wards[&claim.to_code])
-                .push_bind(&claim.scope)
-                .push_bind(claim.until)
-                .push_bind(labels.map(|labels| labels.name.as_str()))
-                .push_bind(labels.and_then(|labels| labels.district.as_deref()))
-                .push_bind(labels.and_then(|labels| labels.province.as_deref()))
-                .push_bind(labels.and_then(|labels| labels.alias.as_deref()));
-        });
-        mappings.build().execute(&mut *conn).await?;
-    }
     Ok(())
 }
 
 async fn verify(
     conn: &mut PgConnection,
     id: i64,
-    input: &NormalizedDataset,
     provinces: &[CurrentUnit],
     wards: usize,
 ) -> Result<(), DatasetError> {
-    let actual: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+    let actual: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT
-            (SELECT count(*) FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 1),
-            (SELECT count(*) FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 2),
-            (SELECT count(*) FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'legacy' AND level = 2),
-            (SELECT count(*) FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'legacy' AND level = 1),
+            (SELECT count(*) FROM administrative_units WHERE dataset_version_id = $1 AND level = 1),
+            (SELECT count(*) FROM administrative_units WHERE dataset_version_id = $1 AND level = 2),
             (SELECT count(*) FROM province_profiles WHERE dataset_version_id = $1),
-            (SELECT count(*) FROM ward_profiles WHERE dataset_version_id = $1),
-            (SELECT count(*) FROM administrative_mappings WHERE dataset_version_id = $1),
-            (SELECT count(*) FROM administrative_mappings WHERE dataset_version_id = $1 AND from_unit_id IS NULL),
-            (SELECT count(*) FROM administrative_mappings m LEFT JOIN administrative_units target
-                ON target.id = m.to_unit_id AND target.dataset_version_id = m.dataset_version_id
-                    AND target.catalog = 'current' AND target.level = m.level
-             WHERE m.dataset_version_id = $1 AND target.id IS NULL)",
-    ).bind(id).fetch_one(&mut *conn).await?;
-    let unresolved = input
-        .mappings
-        .iter()
-        .filter(|claim| matches!(claim.origin, Origin::Unresolved(_)))
-        .count();
+            (SELECT count(*) FROM ward_profiles WHERE dataset_version_id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
     let expected = (
         provinces.len() as i64,
         wards as i64,
-        input.legacy.len() as i64,
-        0,
         provinces.len() as i64,
         wards as i64,
-        input.mappings.len() as i64,
-        unresolved as i64,
-        0,
     );
     if actual != expected {
         return Err(integrity(
-            "stored unit, profile or claim totals differ from the snapshot",
+            "stored unit or profile totals differ from the snapshot",
         ));
     }
 
@@ -343,7 +246,7 @@ async fn verify(
          FROM province_profiles p
          JOIN administrative_units province ON province.id = p.unit_id
          LEFT JOIN administrative_units ward ON ward.dataset_version_id = p.dataset_version_id
-             AND ward.parent_id = p.unit_id AND ward.catalog = 'current' AND ward.level = 2
+             AND ward.parent_id = p.unit_id
          WHERE p.dataset_version_id = $1
          GROUP BY province.code, p.reported_ward_count",
     )

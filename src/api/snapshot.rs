@@ -1,4 +1,4 @@
-pub(super) mod repository;
+mod repository;
 
 use std::{
     future::Future,
@@ -14,7 +14,7 @@ use crate::{
     response::ApiError,
 };
 
-use super::{ApiState, query::validate_version};
+use super::ApiState;
 
 pub(super) struct Snapshot {
     pub id: i64,
@@ -107,25 +107,13 @@ impl ActiveSnapshot {
     }
 }
 
-pub(super) async fn resolve(
-    state: &ApiState,
-    version: Option<&str>,
-) -> Result<Arc<Snapshot>, ApiError> {
-    if let Some(version) = version {
-        validate_version(version, "dataset_version")?;
-    }
-    let load = repository::find(&state.pool, version);
-    let snapshot = match (version, &state.active_snapshot) {
-        (None, Some(active)) => active.get(load).await?,
-        _ => load.await?.map(Arc::new),
+pub(super) async fn resolve(state: &ApiState) -> Result<Arc<Snapshot>, ApiError> {
+    let load = repository::find_active(&state.pool);
+    let snapshot = match &state.active_snapshot {
+        Some(active) => active.get(load).await?,
+        None => load.await?.map(Arc::new),
     };
-    snapshot.ok_or_else(|| {
-        if version.is_some() {
-            ApiError::not_found()
-        } else {
-            ApiError::dataset_unavailable()
-        }
-    })
+    snapshot.ok_or_else(ApiError::dataset_unavailable)
 }
 
 #[cfg(test)]

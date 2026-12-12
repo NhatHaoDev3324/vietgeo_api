@@ -1,4 +1,4 @@
-use crate::dataset::models::{CurrentUnit, LegacyKey, LegacyLabels, MappingKey, Profile};
+use crate::dataset::models::{CurrentUnit, Profile};
 use chrono::NaiveDate;
 
 pub(crate) mod audit;
@@ -69,8 +69,8 @@ pub(crate) async fn types(
 pub(crate) async fn snapshot(
     conn: &mut PgConnection,
     id: i64,
-) -> Result<(Vec<CurrentUnit>, Vec<MappingKey>), sqlx::Error> {
-    let units = sqlx::query(
+) -> Result<Vec<CurrentUnit>, sqlx::Error> {
+    sqlx::query(
         "SELECT u.level, u.code, u.name, u.full_name, u.type_key,
                 p.reported_ward_count AS ward_count, parent.code AS parent_code,
                 w.postal_code, w.area_km2 AS area, w.reported_population AS population,
@@ -80,7 +80,7 @@ pub(crate) async fn snapshot(
          LEFT JOIN ward_profiles AS w ON w.unit_id = u.id
          LEFT JOIN administrative_units AS parent ON parent.id = u.parent_id
          LEFT JOIN legal_documents AS d ON d.id = w.legal_document_id
-         WHERE u.dataset_version_id = $1 AND u.catalog = 'current'",
+         WHERE u.dataset_version_id = $1",
     )
     .bind(id)
     .try_map(|row: PgRow| {
@@ -107,46 +107,6 @@ pub(crate) async fn snapshot(
             row: 0,
         })
     })
-    .fetch_all(&mut *conn)
-    .await?;
-
-    let mappings = sqlx::query(
-        "SELECT m.level, origin.code AS from_code, origin.source_until_on AS from_until,
-                COALESCE(origin.name, m.unresolved_name) AS old_name,
-                COALESCE(origin.old_district_name, m.unresolved_district_name) AS old_district,
-                COALESCE(origin.old_province_name, m.unresolved_province_name) AS old_province,
-                COALESCE(origin.old_catalog_name, m.unresolved_catalog_name) AS old_alias,
-                target.code AS to_code, m.scope_text AS scope, m.source_until_on AS claim_until
-         FROM administrative_mappings AS m
-         LEFT JOIN administrative_units AS origin ON origin.id = m.from_unit_id
-         JOIN administrative_units AS target ON target.id = m.to_unit_id
-         WHERE m.dataset_version_id = $1",
-    )
-    .bind(id)
-    .try_map(|row: PgRow| {
-        let from = match row.try_get("from_code")? {
-            Some(code) => Some(LegacyKey {
-                code,
-                until: row.try_get("from_until")?,
-            }),
-            None => None,
-        };
-        Ok(MappingKey {
-            level: row.try_get("level")?,
-            from,
-            labels: LegacyLabels {
-                name: row.try_get("old_name")?,
-                district: row.try_get("old_district")?,
-                province: row.try_get("old_province")?,
-                alias: row.try_get("old_alias")?,
-            },
-            to_code: row.try_get("to_code")?,
-            scope: row.try_get("scope")?,
-            until: row.try_get("claim_until")?,
-        })
-    })
     .fetch_all(conn)
-    .await?;
-
-    Ok((units, mappings))
+    .await
 }

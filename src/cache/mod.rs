@@ -17,7 +17,7 @@ pub(crate) struct Cache(Option<Arc<Enabled>>);
 struct Enabled {
     redis: redis::Redis,
     namespace: String,
-    lifetimes: [u64; 4],
+    lifetimes: [u64; 3],
     fill: [Mutex<()>; STRIPES],
 }
 
@@ -26,7 +26,6 @@ pub(crate) enum Lifetime {
     Unit,
     List,
     Lookup,
-    Metadata,
 }
 
 pub(crate) struct Key<'a, T> {
@@ -46,12 +45,7 @@ impl Cache {
         Ok(Self(Some(Arc::new(Enabled {
             redis: redis::Redis::new(url, config.connect_timeout, config.command_timeout)?,
             namespace: config.namespace,
-            lifetimes: [
-                config.unit_ttl,
-                config.list_ttl,
-                config.lookup_ttl,
-                config.metadata_ttl,
-            ],
+            lifetimes: [config.unit_ttl, config.list_ttl, config.lookup_ttl],
             fill: std::array::from_fn(|_| Mutex::new(())),
         }))))
     }

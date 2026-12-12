@@ -1,9 +1,7 @@
-use sqlx::PgPool;
-
 use crate::{
     api::{
         ApiState,
-        query::{Page, PageRequest, Search, parse_search, validate_code, validation},
+        query::{Search, is_code, parse_search, validation},
         snapshot::{SnapshotData, resolve},
     },
     cache::Lifetime,
@@ -12,222 +10,200 @@ use crate::{
 
 use super::{
     dto::{
-        ChildrenQuery, Detail, DivisionTree, ListQuery, ProvinceBranch, Unit, UnitList,
-        UnpaginatedListQuery,
+        CurrentProvince, CurrentTree, Detail, DistrictBranch, HistoricalProvince, HistoricalTree,
+        ListQuery, Unit, UnitList,
     },
     model::{Filter, Sort},
     repository,
 };
 
-fn sort(value: Option<&str>) -> Result<Sort, ApiError> {
-    match value {
-        None | Some("code") => Ok(Sort::Code),
-        Some("name") => Ok(Sort::Name),
-        _ => Err(validation("sort", "Use code or name")),
+#[derive(Clone, Copy)]
+enum Catalog {
+    Historical,
+    Current,
+}
+
+impl Catalog {
+    fn includes_districts(self) -> bool {
+        matches!(self, Self::Historical)
+    }
+
+    fn has_type(self, key: &str) -> bool {
+        match key {
+            "province" | "central_city" | "ward" | "commune" => true,
+            "district" | "urban_district" | "town" | "provincial_city" | "municipal_city"
+            | "township" => self.includes_districts(),
+            "special_zone" => !self.includes_districts(),
+            _ => false,
+        }
+    }
+
+    fn filter(self, query: &ListQuery, level: i16) -> Result<Filter<'_>, ApiError> {
+        let historical = self.includes_districts();
+        let ward_level = if historical { 3 } else { 2 };
+        let parent_code = query.parent_code.as_deref();
+        if let Some(code) = parent_code {
+            if level != ward_level {
+                return Err(ApiError::bad_request());
+            }
+            if !(is_code(code, 2) || historical && is_code(code, 3)) {
+                return Err(validation(
+                    "parent_code",
+                    if historical {
+                        "Use a 2-digit province code or a 3-digit district code"
+                    } else {
+                        "Use a 2-digit province code"
+                    },
+                ));
+            }
+        }
+        // Historical district/ward lists also accept the compatibility level 1.
+        if query
+            .level
+            .is_some_and(|value| value != level && !(historical && value == 1))
+        {
+            return Err(validation("level", "Level must match the endpoint"));
+        }
+        let type_key = query.type_key.as_deref();
+        if type_key.is_some_and(|key| !self.has_type(key)) {
+            return Err(validation(
+                "type",
+                "Use a type key from the administrative catalog",
+            ));
+        }
+        let sort = match query.sort.as_deref() {
+            None | Some("code") => Sort::Code,
+            Some("name") => Sort::Name,
+            _ => return Err(validation("sort", "Use code or name")),
+        };
+        Ok(Filter {
+            level,
+            parent_code,
+            type_key,
+            search: parse_search(query.q.as_deref(), historical)?,
+            sort,
+        })
+    }
+
+    fn validate_detail_code(self, code: &str, level: i16) -> Result<(), ApiError> {
+        let (width, message) = match level {
+            1 => (2, "Use a 2-digit province code"),
+            2 if self.includes_districts() => (3, "Use a 3-digit district code"),
+            _ => (5, "Use a 5-digit ward code"),
+        };
+        if !is_code(code, width) {
+            return Err(validation("code", message));
+        }
+        Ok(())
     }
 }
 
-async fn check_type(pool: &PgPool, key: Option<&str>) -> Result<(), ApiError> {
-    if let Some(key) = key
-        && (key.is_empty()
-            || key.len() > 96
-            || key.chars().any(char::is_control)
-            || !repository::has_type(pool, key).await?)
-    {
-        return Err(validation(
-            "type",
-            "Use a type key from the administrative catalog",
-        ));
+pub(super) async fn historical_tree(state: &ApiState) -> Result<HistoricalTree, ApiError> {
+    let mut provinces: Vec<HistoricalProvince> = Vec::new();
+    for unit in repository::historical_tree_rows(&state.pool).await? {
+        match unit.level {
+            1 => provinces.push(HistoricalProvince {
+                unit,
+                districts: Vec::new(),
+            }),
+            2 => provinces
+                .last_mut()
+                .expect("province precedes its districts")
+                .districts
+                .push(DistrictBranch {
+                    unit,
+                    wards: Vec::new(),
+                }),
+            // Parent foreign keys and the sort order put each branch before its children.
+            _ => provinces
+                .last_mut()
+                .and_then(|province| province.districts.last_mut())
+                .expect("district precedes its wards")
+                .wards
+                .push(unit),
+        }
     }
-    Ok(())
+    Ok(HistoricalTree { provinces })
 }
 
-// Bound cache admission. Name substrings and deep pages have high cardinality
-// and little reuse; leave them to PostgreSQL instead of displacing the catalog.
-fn lifetime(filter: &Filter<'_>, page: PageRequest) -> Option<Lifetime> {
-    if page.offset() > 200 {
-        return None;
-    }
-    match filter.search {
-        Some(Search::Name(_)) => None,
-        Some(Search::Code(_)) => Some(Lifetime::Lookup),
-        None if filter.level == Some(1) => Some(Lifetime::Unit),
-        None => Some(Lifetime::List),
-    }
-}
-
-pub(super) async fn tree(
+pub(super) async fn historical_list(
     state: &ApiState,
-    version: Option<&str>,
-) -> Result<SnapshotData<DivisionTree>, ApiError> {
-    let snapshot = resolve(state, version).await?;
-    let mut provinces: Vec<ProvinceBranch> = Vec::new();
-    for unit in repository::tree_rows(&state.pool, snapshot.id).await? {
+    query: &ListQuery,
+    level: i16,
+) -> Result<UnitList, ApiError> {
+    let filter = Catalog::Historical.filter(query, level)?;
+    let items = repository::historical_list(&state.pool, &filter).await?;
+    Ok(UnitList { items })
+}
+
+pub(super) async fn historical_detail(
+    state: &ApiState,
+    code: &str,
+    level: i16,
+) -> Result<Unit, ApiError> {
+    Catalog::Historical.validate_detail_code(code, level)?;
+    repository::historical_detail(&state.pool, level, code)
+        .await?
+        .ok_or_else(ApiError::not_found)
+}
+
+pub(super) async fn current_tree(state: &ApiState) -> Result<SnapshotData<CurrentTree>, ApiError> {
+    let snapshot = resolve(state).await?;
+    let mut provinces: Vec<CurrentProvince> = Vec::new();
+    for unit in repository::current_tree_rows(&state.pool, snapshot.id).await? {
         if unit.level == 1 {
-            provinces.push(ProvinceBranch {
+            provinces.push(CurrentProvince {
                 unit,
                 wards: Vec::new(),
             });
         } else {
-            // The composite parent FK and query order put each ward after its province.
             let province = provinces.last_mut().expect("province precedes its wards");
             province.wards.push(unit);
         }
     }
-    Ok(snapshot.attach(DivisionTree { provinces }))
+    Ok(snapshot.attach(CurrentTree { provinces }))
 }
 
-fn parent_code(code: Option<&str>) -> Result<Option<&str>, ApiError> {
-    if let Some(code) = code
-        && validate_code(code, "parent_code")? != 1
-    {
-        return Err(validation("parent_code", "Use a 2-digit province code"));
-    }
-    Ok(code)
-}
-
-pub(super) async fn list_at_level(
-    state: &ApiState,
-    query: &UnpaginatedListQuery,
-    level: i16,
-) -> Result<SnapshotData<UnitList>, ApiError> {
-    if query.level.is_some_and(|value| value != level) {
-        return Err(validation("level", "Level must match the endpoint"));
-    }
-    let filter = Filter {
-        level: Some(level),
-        parent_code: parent_code(query.parent_code.as_deref())?,
-        type_key: query.type_key.as_deref(),
-        search: parse_search(query.q.as_deref())?,
-        sort: sort(query.sort.as_deref())?,
-    };
-    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
-    check_type(&state.pool, filter.type_key).await?;
-    let items = repository::list(&state.pool, snapshot.id, &filter, None).await?;
-    Ok(snapshot.attach(UnitList { items }))
-}
-
-pub(super) async fn detail_at_level(
-    state: &ApiState,
-    code: &str,
-    version: Option<&str>,
-    level: i16,
-) -> Result<SnapshotData<Detail>, ApiError> {
-    if validate_code(code, "code")? != level {
-        return Err(validation(
-            "code",
-            if level == 1 {
-                "Use a 2-digit province code"
-            } else {
-                "Use a 5-digit ward code"
-            },
-        ));
-    }
-    load_detail(state, code, version, level).await
-}
-
-pub(super) async fn list(
+pub(super) async fn current_list(
     state: &ApiState,
     query: &ListQuery,
-) -> Result<SnapshotData<Page<Unit>>, ApiError> {
-    if query.level.is_some_and(|level| !matches!(level, 1 | 2)) {
-        return Err(validation("level", "Use level 1 or 2"));
-    }
-    let parent_code = parent_code(query.parent_code.as_deref())?;
-    let page = PageRequest::new(query.limit, query.offset)?;
-    let filter = Filter {
-        level: query.level,
-        parent_code,
-        type_key: query.type_key.as_deref(),
-        search: parse_search(query.q.as_deref())?,
-        sort: sort(query.sort.as_deref())?,
-    };
-    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
-    let key = lifetime(&filter, page).map(|ttl| {
-        snapshot.cache_key(
-            "units",
-            (
-                filter.level,
-                filter.parent_code,
-                filter.type_key,
-                &filter.search,
-                filter.sort,
-                page,
-            ),
-            ttl,
-        )
-    });
-    let load = async {
-        check_type(&state.pool, filter.type_key).await?;
-        let items = repository::list(&state.pool, snapshot.id, &filter, Some(page)).await?;
-        Ok::<_, ApiError>(page.finish(items))
-    };
-    let data = state.cache.load(key, load).await?;
-    Ok(snapshot.attach(data))
-}
-
-pub(super) async fn detail(
-    state: &ApiState,
-    code: &str,
-    version: Option<&str>,
-) -> Result<SnapshotData<Detail>, ApiError> {
-    let level = validate_code(code, "code")?;
-    load_detail(state, code, version, level).await
-}
-
-async fn load_detail(
-    state: &ApiState,
-    code: &str,
-    version: Option<&str>,
     level: i16,
-) -> Result<SnapshotData<Detail>, ApiError> {
-    let snapshot = resolve(state, version).await?;
-    let key = snapshot.cache_key("unit", code, Lifetime::Unit);
+) -> Result<SnapshotData<UnitList>, ApiError> {
+    let filter = Catalog::Current.filter(query, level)?;
+    let snapshot = resolve(state).await?;
+    // Substring searches have high cardinality and little reuse.
+    let lifetime = match filter.search {
+        Some(Search::Name(_)) => None,
+        Some(Search::Code(_)) => Some(Lifetime::Lookup),
+        None if level == 1 => Some(Lifetime::Unit),
+        None => Some(Lifetime::List),
+    };
+    let key = lifetime.map(|ttl| snapshot.cache_key("unit-list", &filter, ttl));
     let data = state
         .cache
-        .load(Some(key), async {
-            repository::detail(&state.pool, snapshot.id, level, code)
-                .await?
-                .ok_or_else(ApiError::not_found)
+        .load(key, async {
+            let items = repository::current_list(&state.pool, snapshot.id, &filter).await?;
+            Ok::<_, ApiError>(UnitList { items })
         })
         .await?;
     Ok(snapshot.attach(data))
 }
 
-pub(super) async fn children(
+pub(super) async fn current_detail(
     state: &ApiState,
     code: &str,
-    query: &ChildrenQuery,
-) -> Result<SnapshotData<Page<Unit>>, ApiError> {
-    let level = validate_code(code, "code")?;
-    let page = PageRequest::new(query.limit, query.offset)?;
-    let filter = Filter {
-        level: Some(2),
-        parent_code: Some(code),
-        type_key: query.type_key.as_deref(),
-        search: parse_search(query.q.as_deref())?,
-        sort: sort(query.sort.as_deref())?,
-    };
-    let snapshot = resolve(state, query.dataset_version.as_deref()).await?;
-    let key = lifetime(&filter, page).map(|ttl| {
-        snapshot.cache_key(
-            "children",
-            (code, filter.type_key, &filter.search, filter.sort, page),
-            ttl,
-        )
-    });
-    let load = async {
-        check_type(&state.pool, filter.type_key).await?;
-        if !repository::unit_exists(&state.pool, snapshot.id, level, code).await? {
-            return Err(ApiError::not_found());
-        }
-        let items = if level == 1 {
-            repository::list(&state.pool, snapshot.id, &filter, Some(page)).await?
-        } else {
-            Vec::new()
-        };
-        Ok(page.finish(items))
-    };
-    let data = state.cache.load(key, load).await?;
+    level: i16,
+) -> Result<SnapshotData<Detail>, ApiError> {
+    Catalog::Current.validate_detail_code(code, level)?;
+    let snapshot = resolve(state).await?;
+    let key = snapshot.cache_key("unit", code, Lifetime::Unit);
+    let data = state
+        .cache
+        .load(Some(key), async {
+            repository::current_detail(&state.pool, snapshot.id, level, code)
+                .await?
+                .ok_or_else(ApiError::not_found)
+        })
+        .await?;
     Ok(snapshot.attach(data))
 }

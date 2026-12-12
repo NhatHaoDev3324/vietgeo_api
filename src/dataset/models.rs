@@ -1,7 +1,7 @@
 use bigdecimal::BigDecimal;
 use chrono::NaiveDate;
 use serde::Serialize;
-use std::{collections::HashMap, fmt, path::PathBuf};
+use std::{fmt, path::PathBuf};
 
 pub struct NormalizedDataset {
     pub(crate) format_version: String,
@@ -10,8 +10,6 @@ pub struct NormalizedDataset {
     pub(crate) sha256: [u8; 32],
     pub(crate) files: Vec<DatasetFile>,
     pub(crate) current: Vec<CurrentUnit>,
-    pub(crate) legacy: HashMap<LegacyKey, LegacyLabels>,
-    pub(crate) mappings: Vec<MappingClaim>,
     pub(crate) warnings: Vec<Warning>,
 }
 
@@ -59,85 +57,6 @@ pub(crate) enum Profile {
         population: Option<i64>,
         citation: String,
     },
-}
-
-#[derive(Hash, PartialEq, Eq)]
-pub(crate) struct LegacyKey {
-    pub code: String,
-    pub until: Option<NaiveDate>,
-}
-
-#[derive(Hash, PartialEq, Eq)]
-pub(crate) struct LegacyLabels {
-    pub name: String,
-    pub district: Option<String>,
-    pub province: Option<String>,
-    pub alias: Option<String>,
-}
-
-pub(crate) struct MappingClaim {
-    pub row: i32,
-    pub level: i16,
-    pub origin: Origin,
-    pub to_code: String,
-    pub scope: String,
-    pub until: Option<NaiveDate>,
-}
-
-pub(crate) enum Origin {
-    Resolved(LegacyKey),
-    Unresolved(LegacyLabels),
-}
-
-pub(crate) struct MappingKey {
-    pub level: i16,
-    pub from: Option<LegacyKey>,
-    pub labels: LegacyLabels,
-    pub to_code: String,
-    pub scope: String,
-    pub until: Option<NaiveDate>,
-}
-
-pub(super) type ClaimIdentity<'a> = (
-    i16,
-    Option<&'a LegacyKey>,
-    &'a LegacyLabels,
-    &'a str,
-    &'a str,
-    Option<NaiveDate>,
-);
-
-impl MappingKey {
-    pub(crate) fn identity(&self) -> ClaimIdentity<'_> {
-        (
-            self.level,
-            self.from.as_ref(),
-            &self.labels,
-            &self.to_code,
-            &self.scope,
-            self.until,
-        )
-    }
-}
-
-impl MappingClaim {
-    pub(crate) fn identity<'a>(
-        &'a self,
-        legacy: &'a HashMap<LegacyKey, LegacyLabels>,
-    ) -> ClaimIdentity<'a> {
-        let (from, labels) = match &self.origin {
-            Origin::Resolved(key) => (Some(key), &legacy[key]),
-            Origin::Unresolved(labels) => (None, labels),
-        };
-        (
-            self.level,
-            from,
-            labels,
-            &self.to_code,
-            &self.scope,
-            self.until,
-        )
-    }
 }
 
 #[derive(Serialize)]
@@ -262,14 +181,6 @@ pub(crate) struct Counts {
     pub unchanged: i32,
 }
 
-#[derive(Default, Serialize)]
-pub(crate) struct MappingCounts {
-    pub added: usize,
-    pub absent: usize,
-    pub resolved: usize,
-    pub unresolved: usize,
-}
-
 #[derive(Serialize)]
 pub struct UnitDiff {
     pub level: i16,
@@ -293,7 +204,6 @@ pub struct ImportReport {
     pub(crate) sha256: Option<String>,
     pub(crate) counts: Counts,
     pub(crate) unit_diffs: Vec<UnitDiff>,
-    pub(crate) mapping_counts: MappingCounts,
     pub(crate) warnings: Vec<Warning>,
     pub(crate) metadata: Option<ReportMetadata>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -309,7 +219,6 @@ impl ImportReport {
             sha256: None,
             counts: Counts::default(),
             unit_diffs: Vec::new(),
-            mapping_counts: MappingCounts::default(),
             warnings: Vec::new(),
             metadata: None,
             error: None,
@@ -327,12 +236,6 @@ impl ImportReport {
             effective_on: effective.map(|value| value.on.to_string()),
             effective_source_url: effective.map(|value| value.source.clone()),
         });
-        self.mapping_counts.resolved = data
-            .mappings
-            .iter()
-            .filter(|claim| matches!(claim.origin, Origin::Resolved(_)))
-            .count();
-        self.mapping_counts.unresolved = data.mappings.len() - self.mapping_counts.resolved;
     }
 
     pub(crate) fn fail(&mut self, error: DatasetError) {

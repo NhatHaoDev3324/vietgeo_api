@@ -1,7 +1,5 @@
-mod datasets;
 mod documentation;
 mod health;
-mod history;
 mod query;
 mod search_sql;
 mod snapshot;
@@ -25,18 +23,13 @@ struct ApiState {
 }
 
 pub(crate) fn router(pool: PgPool, cache: Cache, active_snapshot_ttl: Duration) -> Router {
-    let v1 = Router::new()
-        .merge(units::routes())
-        .merge(history::routes())
-        .merge(datasets::routes());
-
     Router::new()
         .route(
             "/",
             get(|| async { ApiResponse::success("Hello Rust Backend!") }),
         )
         .merge(health::routes())
-        .nest("/api/v1", v1)
+        .merge(units::v1_routes())
         .merge(units::v2_routes())
         .with_state(ApiState {
             pool,

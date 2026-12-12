@@ -16,22 +16,20 @@ mod api;
 
 const MIGRATE: &str = env!("CARGO_BIN_EXE_migrate_database");
 const IMPORT: &str = env!("CARGO_BIN_EXE_import_dataset");
+const CATALOG: &str = env!("CARGO_BIN_EXE_catalog_data");
 const API: &str = env!("CARGO_BIN_EXE_vietgeo_api");
 const A: &str = "vietgeo-2026-11-02";
 const B: &str = "verify-b";
-const A_SHA: &str = "59d60686f59a259ebde7088548ee5ac166d99b729a25e420845d0806419ef34f";
+const A_SHA: &str = "39ee4afbb4830598e224c7126ef28d8d89df17e25f257af315b30f8c10d42857";
+const B_AREA: &str = "1.2345678901234567890123456789";
 const WRONG_SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-const FILES: [&str; 4] = [
-    "manifest.json",
-    "provinces.json",
-    "mappings.json",
-    "wards.json",
-];
-const MIGRATIONS: [&str; 4] = [
+const FILES: [&str; 3] = ["manifest.json", "provinces.json", "wards.json"];
+const MIGRATIONS: [&str; 5] = [
     "0001_create_dataset_registry.sql",
     "0002_create_administrative_units.sql",
     "0003_create_administrative_history.sql",
     "0004_retire_dataset_source_metadata.sql",
+    "0005_split_administrative_catalogs.sql",
 ];
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -102,6 +100,12 @@ impl Harness {
         let output = run(command).await;
         expect_exit(&output, code, "migrate_database");
         output
+    }
+
+    async fn catalog(&self, action: &str, data: &Path) {
+        let mut command = self.command(CATALOG);
+        command.arg(action).arg(data);
+        expect_exit(&run(command).await, 0, action);
     }
 
     async fn import(
@@ -237,10 +241,7 @@ async fn inventory(db: &mut PgConnection) -> Value {
             'units', (SELECT count(*) FROM administrative_units),
             'provinces', (SELECT count(*) FROM province_profiles),
             'wards', (SELECT count(*) FROM ward_profiles),
-            'mappings', (SELECT count(*) FROM administrative_mappings),
-            'citations', (SELECT count(*) FROM legal_documents),
-            'events', (SELECT count(*) FROM administrative_change_events),
-            'edges', (SELECT count(*) FROM administrative_change_edges))",
+            'citations', (SELECT count(*) FROM legal_documents))",
     )
     .fetch_one(db)
     .await
@@ -251,14 +252,10 @@ async fn snapshot(db: &mut PgConnection, key: &str) -> Value {
     sqlx::query_scalar(
         "SELECT jsonb_build_object(
             'current_provinces', (SELECT count(*) FROM administrative_units
-                                  WHERE dataset_version_id = v.id AND catalog = 'current' AND level = 1),
+                                  WHERE dataset_version_id = v.id AND level = 1),
             'current_wards', (SELECT count(*) FROM administrative_units
-                              WHERE dataset_version_id = v.id AND catalog = 'current' AND level = 2),
-            'legacy_wards', (SELECT count(*) FROM administrative_units
-                             WHERE dataset_version_id = v.id AND catalog = 'legacy' AND level = 2),
-            'mappings', (SELECT count(*) FROM administrative_mappings WHERE dataset_version_id = v.id),
-            'unresolved', (SELECT count(*) FROM administrative_mappings
-                           WHERE dataset_version_id = v.id AND from_unit_id IS NULL),
+                              WHERE dataset_version_id = v.id AND level = 2),
+            'format_version', v.format_version,
             'files', (SELECT count(*) FROM dataset_files WHERE dataset_version_id = v.id),
             'hash', encode(v.content_sha256, 'hex'), 'effective_on', v.effective_on,
             'effective_source_url', v.effective_source_url)
@@ -270,9 +267,9 @@ async fn snapshot(db: &mut PgConnection, key: &str) -> Value {
     .unwrap()
 }
 
-fn expected_snapshot(wards: i64, legacy: i64, mappings: i64, hash: &str) -> Value {
-    json!({"current_provinces": 34, "current_wards": wards, "legacy_wards": legacy,
-        "mappings": mappings, "unresolved": 32, "files": 4, "hash": hash,
+fn expected_snapshot(wards: i64, hash: &str) -> Value {
+    json!({"current_provinces": 34, "current_wards": wards,
+        "format_version": "5", "files": 3, "hash": hash,
         "effective_on": null, "effective_source_url": null})
 }
 
@@ -289,20 +286,56 @@ async fn tracking(db: &mut PgConnection) -> Vec<TrackingRow> {
 }
 
 async fn check_migrations(h: &Harness, db: &mut PgConnection, dir: &Path) {
+    let copy = h.scratch.join("migrations");
+    fs::create_dir(&copy).unwrap();
+    for file in &MIGRATIONS[..4] {
+        fs::copy(dir.join(file), copy.join(file)).unwrap();
+    }
+    h.migrate(&copy, 0).await;
+    let before_upgrade = tracking(db).await;
+    sqlx::query(
+        "WITH citation AS (INSERT INTO legal_documents (citation) VALUES ('migration guard') RETURNING id)
+         INSERT INTO administrative_change_events (kind, effective_on, legal_document_id, evidence_url)
+         SELECT 'rename', DATE '2025-06-30', id, 'https://example.com/migration-guard' FROM citation",
+    )
+    .execute(&mut *db)
+    .await
+    .unwrap();
+    let guarded = h.migrate(dir, 1).await;
+    assert!(
+        String::from_utf8_lossy(&guarded.stderr).contains("migration 5: PostgreSQL SQLSTATE 55000")
+    );
+    assert_eq!(tracking(db).await, before_upgrade);
+    let preserved: i64 = sqlx::query_scalar("SELECT count(*) FROM administrative_change_events")
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+    assert_eq!(preserved, 1);
+    sqlx::raw_sql(
+        "DELETE FROM administrative_change_events WHERE evidence_url = 'https://example.com/migration-guard';
+         DELETE FROM legal_documents WHERE citation = 'migration guard';",
+    )
+    .execute(&mut *db)
+    .await
+    .unwrap();
+
     tokio::join!(h.migrate(dir, 0), h.migrate(dir, 0));
     let first = tracking(db).await;
     assert_eq!(
         first.iter().map(|r| (r.0, r.1, r.2)).collect::<Vec<_>>(),
-        [(1, true, 48), (2, true, 48), (3, true, 48), (4, true, 48)]
+        [
+            (1, true, 48),
+            (2, true, 48),
+            (3, true, 48),
+            (4, true, 48),
+            (5, true, 48)
+        ]
     );
+    assert_eq!(&first[..4], before_upgrade.as_slice());
     h.migrate(dir, 0).await;
     assert_eq!(tracking(db).await, first);
 
-    let copy = h.scratch.join("migrations");
-    fs::create_dir(&copy).unwrap();
-    for file in MIGRATIONS {
-        fs::copy(dir.join(file), copy.join(file)).unwrap();
-    }
+    fs::copy(dir.join(MIGRATIONS[4]), copy.join(MIGRATIONS[4])).unwrap();
     let mut changed = b"-- checksum verification probe\n".to_vec();
     changed.extend(fs::read(dir.join(MIGRATIONS[0])).unwrap());
     fs::write(copy.join(MIGRATIONS[0]), changed).unwrap();
@@ -316,13 +349,13 @@ async fn check_migrations(h: &Harness, db: &mut PgConnection, dir: &Path) {
 
     fs::copy(dir.join(MIGRATIONS[0]), copy.join(MIGRATIONS[0])).unwrap();
     fs::write(
-        copy.join("0005_verify_failure.sql"),
+        copy.join("0006_verify_failure.sql"),
         "CREATE TABLE vetgeo_verify_probe (id int); SELECT 1/0;\n",
     )
     .unwrap();
     let failed = h.migrate(&copy, 1).await;
     assert!(
-        String::from_utf8_lossy(&failed.stderr).contains("migration 5: PostgreSQL SQLSTATE 22012")
+        String::from_utf8_lossy(&failed.stderr).contains("migration 6: PostgreSQL SQLSTATE 22012")
     );
     let probe_rolled_back: bool =
         sqlx::query_scalar("SELECT to_regclass('vetgeo_verify_probe') IS NULL")
@@ -334,35 +367,32 @@ async fn check_migrations(h: &Harness, db: &mut PgConnection, dir: &Path) {
     h.migrate(dir, 0).await;
     assert_eq!(tracking(db).await, first);
     println!(
-        "1. Migrations {:?}: parallel apply, exact replay, checksum rejection, DDL rollback (22012)",
+        "1. Migrations {:?}: protected event data, parallel apply, exact replay, checksum rejection, DDL rollback (22012)",
         first.iter().map(|r| r.0).collect::<Vec<_>>()
     );
 }
 
 async fn check_snapshot_a(db: &mut PgConnection) -> Value {
     let actual = snapshot(db, A).await;
-    assert_eq!(actual, expected_snapshot(3321, 10031, 10618, A_SHA));
+    assert_eq!(actual, expected_snapshot(3321, A_SHA));
     let anomalies: (i64, i64, i64, i64, i64) = sqlx::query_as(
         "WITH units AS (
             SELECT u.* FROM administrative_units u JOIN dataset_versions v ON v.id = u.dataset_version_id
             WHERE v.version_key = $1
          ), wards_by_parent AS (
-            SELECT parent_id, count(*) AS n FROM units WHERE catalog = 'current' AND level = 2 GROUP BY parent_id
+            SELECT parent_id, count(*) AS n FROM units WHERE level = 2 GROUP BY parent_id
          ) SELECT
-            (SELECT count(*) FROM (SELECT level, code FROM units WHERE catalog = 'current'
+            (SELECT count(*) FROM (SELECT level, code FROM units
                                   GROUP BY level, code HAVING count(*) > 1) duplicates),
             (SELECT count(*) FROM units WHERE btrim(name) = ''
                  OR (level = 1 AND code !~ '^[0-9]{2}$') OR (level = 2 AND code !~ '^[0-9]{5}$')),
-            (SELECT count(*) FROM units child LEFT JOIN units p
-                 ON p.id = child.parent_id AND p.catalog = 'current' AND p.level = 1
-                 WHERE child.catalog = 'current' AND child.level = 2 AND p.id IS NULL),
-            (SELECT count(*) FROM administrative_mappings m JOIN dataset_versions v ON v.id = m.dataset_version_id
-                 LEFT JOIN units f ON f.id = m.from_unit_id AND f.catalog = 'legacy' AND f.level = m.level
-                 LEFT JOIN units t ON t.id = m.to_unit_id AND t.catalog = 'current' AND t.level = m.level
-                 WHERE v.version_key = $1 AND (t.id IS NULL OR (m.from_unit_id IS NOT NULL AND f.id IS NULL))),
+            (SELECT count(*) FROM units child LEFT JOIN units p ON p.id = child.parent_id AND p.level = 1
+                 WHERE child.level = 2 AND p.id IS NULL),
+            (SELECT count(*) FROM units u LEFT JOIN ward_profiles w ON w.unit_id = u.id
+                 WHERE u.level = 2 AND w.unit_id IS NULL),
             (SELECT count(*) FROM units u LEFT JOIN province_profiles p ON p.unit_id = u.id
                  LEFT JOIN wards_by_parent w ON w.parent_id = u.id
-                 WHERE u.catalog = 'current' AND u.level = 1 AND p.reported_ward_count IS DISTINCT FROM COALESCE(w.n, 0))",
+                 WHERE u.level = 1 AND p.reported_ward_count IS DISTINCT FROM COALESCE(w.n, 0))",
     )
     .bind(A)
     .fetch_one(&mut *db)
@@ -371,49 +401,6 @@ async fn check_snapshot_a(db: &mut PgConnection) -> Value {
     assert_eq!(anomalies, (0, 0, 0, 0, 0));
     assert_eq!(population(db, A, "20333").await, None);
 
-    let split: Vec<String> = sqlx::query_scalar(
-        "SELECT t.code FROM administrative_mappings m JOIN dataset_versions v ON v.id = m.dataset_version_id
-         JOIN administrative_units f ON f.id = m.from_unit_id
-         JOIN administrative_units t ON t.id = m.to_unit_id
-         WHERE v.version_key = $1 AND f.code = '00007' ORDER BY t.code",
-    ).bind(A).fetch_all(&mut *db).await.unwrap();
-    assert_eq!(split, ["00008", "00025"]);
-    let same_code: Vec<(bool, String, String)> = sqlx::query_as(
-        "SELECT f.id <> t.id, f.name, t.name FROM administrative_mappings m
-         JOIN dataset_versions v ON v.id = m.dataset_version_id
-         JOIN administrative_units f ON f.id = m.from_unit_id
-         JOIN administrative_units t ON t.id = m.to_unit_id
-         WHERE v.version_key = $1 AND f.code = '00008' AND t.code = '00008'",
-    )
-    .bind(A)
-    .fetch_all(&mut *db)
-    .await
-    .unwrap();
-    assert_eq!(
-        same_code,
-        [(
-            true,
-            "Phường Liễu Giai".to_owned(),
-            "Phường Ngọc Hà".to_owned()
-        )]
-    );
-    let dated: Vec<(String, Option<String>, i64)> = sqlx::query_as(
-        "SELECT m.scope_text, m.source_until_on::text, count(*) FROM administrative_mappings m
-         JOIN dataset_versions v ON v.id = m.dataset_version_id
-         WHERE v.version_key = $1 AND m.from_unit_id IS NULL AND m.scope_text IN ('đến 30/4/2026', 'đến 20/9/2026')
-         GROUP BY m.scope_text, m.source_until_on ORDER BY m.source_until_on",
-    ).bind(A).fetch_all(&mut *db).await.unwrap();
-    assert_eq!(
-        dated,
-        [
-            ("đến 30/4/2026".to_owned(), Some("2026-04-30".to_owned()), 9),
-            (
-                "đến 20/9/2026".to_owned(),
-                Some("2026-09-20".to_owned()),
-                10
-            ),
-        ]
-    );
     actual
 }
 
@@ -429,7 +416,7 @@ async fn preview_and_publish_a(h: &Harness, db: &mut PgConnection, data: &Path) 
     assert_eq!(
         empty,
         json!({"active": null, "states": 1, "versions": 0, "files": 0, "units": 0,
-        "provinces": 0, "wards": 0, "mappings": 0, "citations": 0, "events": 0, "edges": 0})
+        "provinces": 0, "wards": 0, "citations": 0})
     );
     assert_eq!(run_count(db).await, 0);
     let plan = h.import("plan", data, A, &[], 0).await;
@@ -438,22 +425,11 @@ async fn preview_and_publish_a(h: &Harness, db: &mut PgConnection, data: &Path) 
     assert_eq!(plan["sha256"], A_SHA);
     assert_eq!(plan["counts"], counts(3355, 0, 0, 0));
     assert_eq!(
-        plan["mapping_counts"],
-        json!({"added": 10618, "absent": 0, "resolved": 10586, "unresolved": 32})
-    );
-    assert_eq!(
         plan["metadata"],
         json!({"built_on": "2026-11-02", "law_coverage_through": "2026-09-20",
         "effective_on": null, "effective_source_url": null})
     );
     let warnings = plan["warnings"].as_array().unwrap();
-    assert_eq!(
-        warnings
-            .iter()
-            .filter(|w| w["code"] == "unresolved_origin")
-            .count(),
-        32
-    );
     assert!(
         warnings
             .contains(&json!({"code": "missing_population", "file": "wards.json", "row": 1867}))
@@ -470,7 +446,6 @@ async fn preview_and_publish_a(h: &Harness, db: &mut PgConnection, data: &Path) 
         "sha256",
         "counts",
         "unit_diffs",
-        "mapping_counts",
         "metadata",
         "warnings",
     ] {
@@ -484,13 +459,13 @@ async fn preview_and_publish_a(h: &Harness, db: &mut PgConnection, data: &Path) 
     let actual = inventory(db).await;
     assert_eq!(
         actual,
-        json!({"active": A, "states": 1, "versions": 1, "files": 4, "units": 13386,
-        "provinces": 34, "wards": 3321, "mappings": 10618, "citations": 34, "events": 0, "edges": 0})
+        json!({"active": A, "states": 1, "versions": 1, "files": 3, "units": 3355,
+        "provinces": 34, "wards": 3321, "citations": 34})
     );
     let snapshot_a = check_snapshot_a(db).await;
     println!(
-        "2. Read-only preview and published A: {snapshot_a}; citations={}, legal events={}",
-        actual["citations"], actual["events"]
+        "2. Read-only preview and published A: {snapshot_a}; citations={}",
+        actual["citations"]
     );
     (actual, snapshot_a)
 }
@@ -527,9 +502,9 @@ fn rewrite(dir: &Path, file: &str, edit: impl FnOnce(&mut Value)) {
     }
 }
 
-fn fingerprint(dir: &Path) -> (String, [[u8; 32]; 4]) {
+fn fingerprint(dir: &Path) -> (String, [[u8; 32]; 3]) {
     let mut aggregate = Sha256::new();
-    aggregate.update(b"vietgeo-dataset-format-4\0");
+    aggregate.update(b"vietgeo-dataset-format-5\0");
     let digests = FILES.map(|file| {
         let bytes = fs::read(dir.join(file)).unwrap();
         let digest: [u8; 32] = Sha256::digest(&bytes).into();
@@ -559,17 +534,17 @@ async fn replay_and_invalid_inputs(
         ("numeric-code", "wards.json", Some("code"), Some(1)),
         ("duplicate-code", "wards.json", Some("code"), Some(2)),
         ("missing-parent", "wards.json", Some("parent_code"), Some(1)),
-        ("missing-target", "mappings.json", Some("to_code"), Some(1)),
         ("blank-name", "provinces.json", Some("name"), Some(1)),
         ("missing-file", "wards.json", None, None),
         ("wrong-bytes", "wards.json", Some("bytes"), None),
         ("wrong-rows", "wards.json", Some("rows"), None),
         (
-            "duplicate-claim",
-            "mappings.json",
-            Some("scope_text"),
-            Some(10619),
+            "wrong-format",
+            "manifest.json",
+            Some("format_version"),
+            None,
         ),
+        ("retired-metadata", "manifest.json", Some("files"), None),
     ];
     for (version, file, field, row) in cases {
         let fixture = copy_fixture(data, &h.scratch, version);
@@ -583,6 +558,13 @@ async fn replay_and_invalid_inputs(
                 *value = json!(value.as_u64().unwrap() + 1);
             });
             fingerprint(&fixture).0
+        } else if file == "manifest.json" {
+            rewrite(&fixture, file, |doc| match version {
+                "wrong-format" => doc["format_version"] = json!("4"),
+                "retired-metadata" => doc["files"]["mappings"] = json!({"rows": 0, "bytes": 0}),
+                _ => unreachable!(),
+            });
+            fingerprint(&fixture).0
         } else {
             rewrite(&fixture, file, |doc| {
                 let rows = rows(doc);
@@ -590,9 +572,7 @@ async fn replay_and_invalid_inputs(
                     "numeric-code" => rows[0]["code"] = json!(4),
                     "duplicate-code" => rows[1]["code"] = rows[0]["code"].clone(),
                     "missing-parent" => rows[0]["parent_code"] = json!("00"),
-                    "missing-target" => rows[0]["to_code"] = json!("99999"),
                     "blank-name" => rows[0]["name"] = json!(" \t "),
-                    "duplicate-claim" => rows.push(rows[0].clone()),
                     _ => unreachable!(),
                 }
             });
@@ -693,9 +673,8 @@ async fn rollback_and_publish_b(
         rows.retain(|r| r["code"] != "00004");
         let ward = rows.iter_mut().find(|r| r["code"] == "00008").unwrap();
         ward["reported_population"] = json!(93537);
-    });
-    rewrite(&fixture, "mappings.json", |doc| {
-        rows(doc).retain(|r| r["to_code"] != "00004")
+        let ward = rows.iter_mut().find(|r| r["code"] == "00025").unwrap();
+        ward["area_km2"] = serde_json::from_str(B_AREA).unwrap();
     });
     let (sha, file_hashes) = fingerprint(&fixture);
     let runs_before_plan = run_count(db).await;
@@ -703,18 +682,15 @@ async fn rollback_and_publish_b(
     assert_eq!(plan["status"], "planned");
     assert_eq!(plan["sha256"], sha);
     assert_eq!(plan["base_version"], A);
-    assert_eq!(plan["counts"], counts(0, 2, 1, 3352));
+    assert_eq!(plan["counts"], counts(0, 3, 1, 3351));
     assert_eq!(
         plan["unit_diffs"],
         json!([
             {"level": 1, "code": "01", "kind": "changed"},
             {"level": 2, "code": "00004", "kind": "absent"},
             {"level": 2, "code": "00008", "kind": "changed"},
+            {"level": 2, "code": "00025", "kind": "changed"},
         ])
-    );
-    assert_eq!(
-        plan["mapping_counts"],
-        json!({"added": 0, "absent": 10, "resolved": 10576, "unresolved": 32})
     );
     assert_eq!(run_count(db).await, runs_before_plan);
     assert_eq!(&inventory(db).await, before);
@@ -727,18 +703,18 @@ async fn rollback_and_publish_b(
     sqlx::raw_sql(
         "CREATE FUNCTION vetgeo_verify_forced_rollback() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN
-             IF NOT EXISTS (SELECT 1 FROM dataset_versions WHERE id = NEW.dataset_version_id) THEN
-                 RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'publish did not reach dataset insertion';
+             IF NOT EXISTS (SELECT 1 FROM ward_profiles WHERE dataset_version_id = NEW.active_dataset_version_id) THEN
+                 RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'publish did not reach profile insertion';
              END IF;
              RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'vetgeo_verify_forced_rollback';
          END;
          $$;
-         CREATE TRIGGER vetgeo_verify_forced_rollback BEFORE INSERT ON administrative_mappings
+         CREATE TRIGGER vetgeo_verify_forced_rollback AFTER UPDATE ON dataset_state
          FOR EACH ROW EXECUTE FUNCTION vetgeo_verify_forced_rollback();",
     ).execute(&mut *db).await.unwrap();
     let forced = h.apply(&fixture, B, A, &sha, Some("database_error")).await;
     sqlx::raw_sql(
-        "DROP TRIGGER vetgeo_verify_forced_rollback ON administrative_mappings;
+        "DROP TRIGGER vetgeo_verify_forced_rollback ON dataset_state;
          DROP FUNCTION vetgeo_verify_forced_rollback();",
     )
     .execute(&mut *db)
@@ -756,31 +732,34 @@ async fn rollback_and_publish_b(
 
     let success = h.apply(&fixture, B, A, &sha, None).await;
     assert_eq!(success["status"], "succeeded");
-    for field in [
-        "base_version",
-        "sha256",
-        "counts",
-        "unit_diffs",
-        "mapping_counts",
-    ] {
+    for field in ["base_version", "sha256", "counts", "unit_diffs"] {
         assert_eq!(success[field], plan[field]);
     }
     audit(db, &success, Some(B)).await;
     let actual = snapshot(db, B).await;
-    assert_eq!(actual, expected_snapshot(3320, 10029, 10608, &sha));
+    assert_eq!(actual, expected_snapshot(3320, &sha));
     assert_eq!(&snapshot(db, A).await, snapshot_a);
     let ward_preserved: Vec<String> = sqlx::query_scalar(
         "SELECT v.version_key FROM administrative_units u JOIN dataset_versions v ON v.id = u.dataset_version_id
-         WHERE u.catalog = 'current' AND u.level = 2 AND u.code = '00004' ORDER BY v.version_key",
+         WHERE u.level = 2 AND u.code = '00004' ORDER BY v.version_key",
     ).fetch_all(&mut *db).await.unwrap();
     assert_eq!(ward_preserved, [A]);
     assert_eq!(population(db, A, "00008").await, Some(93536));
     assert_eq!(population(db, B, "00008").await, Some(93537));
+    let area: String = sqlx::query_scalar(
+        "SELECT p.area_km2::text FROM ward_profiles p JOIN administrative_units u ON u.id = p.unit_id
+         JOIN dataset_versions v ON v.id = p.dataset_version_id WHERE v.version_key = $1 AND u.code = '00025'",
+    )
+    .bind(B)
+    .fetch_one(&mut *db)
+    .await
+    .unwrap();
+    assert_eq!(area, B_AREA);
     let published = inventory(db).await;
     assert_eq!(
         published,
-        json!({"active": B, "states": 1, "versions": 2, "files": 8, "units": 26769,
-        "provinces": 68, "wards": 6641, "mappings": 21226, "citations": 34, "events": 0, "edges": 0})
+        json!({"active": B, "states": 1, "versions": 2, "files": 6, "units": 6709,
+        "provinces": 68, "wards": 6641, "citations": 34})
     );
     let replay = h.apply(data, A, "none", A_SHA, None).await;
     expect_skip(&replay, B);
@@ -837,7 +816,7 @@ async fn check_unavailable_database(h: &Harness) {
     drop(occupied_api);
 }
 
-async fn mutex_and_api(
+async fn check_import_mutex(
     h: &Harness,
     db: &mut PgConnection,
     fixture: &Path,
@@ -887,11 +866,7 @@ async fn mutex_and_api(
         )
     );
     assert_eq!(&inventory(db).await, published);
-    api::published_snapshots(h, db).await;
-    check_unavailable_database(h).await;
-    println!(
-        "5. Lock contention created no run; recovery audited interrupted run; GET / returned 200 JSON; DB failure preceded bind and redacted URL"
-    );
+    println!("5. Lock contention created no run; recovery audited interrupted run");
 }
 
 async fn check_constraints(db: &mut PgConnection, published: &Value) {
@@ -907,16 +882,15 @@ async fn check_constraints(db: &mut PgConnection, published: &Value) {
         .unwrap();
     for (label, statement, state) in [
         ("cross-version parent", "UPDATE administrative_units SET parent_id = (
-            SELECT id FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 1 AND code = '01')
-         WHERE dataset_version_id = $2 AND catalog = 'current' AND level = 2 AND code = '00008'", "23503"),
-        ("cross-version mapping target", "UPDATE administrative_mappings SET to_unit_id = (
-            SELECT id FROM administrative_units WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 2 AND code = '00008')
-         WHERE dataset_version_id = $2 AND source_row_number = (
-            SELECT min(source_row_number) FROM administrative_mappings WHERE dataset_version_id = $2)", "23503"),
+            SELECT id FROM administrative_units WHERE dataset_version_id = $1 AND level = 1 AND code = '01')
+         WHERE dataset_version_id = $2 AND level = 2 AND code = '00008'", "23503"),
+        ("cross-version ward profile", "UPDATE ward_profiles SET dataset_version_id = $1
+         WHERE dataset_version_id = $2 AND unit_id = (
+            SELECT id FROM administrative_units WHERE dataset_version_id = $2 AND level = 2 AND code = '00008')", "23503"),
         ("duplicate current ward code", "UPDATE administrative_units SET code = '00025'
-         WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 2 AND code = '00008'", "23505"),
+         WHERE dataset_version_id = $1 AND level = 2 AND code = '00008'", "23505"),
         ("invalid current ward code", "UPDATE administrative_units SET code = '00'
-         WHERE dataset_version_id = $1 AND catalog = 'current' AND level = 2 AND code = '00008'", "23514"),
+         WHERE dataset_version_id = $1 AND level = 2 AND code = '00008'", "23514"),
     ] {
         let mut tx = db.begin().await.unwrap();
         let query = if state == "23503" { sqlx::query(statement).bind(a_id).bind(b_id) }
@@ -928,8 +902,38 @@ async fn check_constraints(db: &mut PgConnection, published: &Value) {
     }
     assert_eq!(&inventory(db).await, published);
     println!(
-        "6. Cross-snapshot parent/target checks returned 23503; duplicate/invalid codes returned 23505/23514; active and counts unchanged"
+        "6. Cross-snapshot parent/profile checks returned 23503; duplicate/invalid codes returned 23505/23514; active and counts unchanged"
     );
+}
+
+async fn check_export(h: &Harness) {
+    let export = h.scratch.join("export");
+    h.catalog("export", &export).await;
+    let manifest = read_json(&export.join("v2/manifest.json"));
+    assert_eq!(manifest["dataset_version"], B);
+    assert_eq!(manifest["counts"], json!({"provinces": 34, "wards": 3320}));
+
+    for (file, count) in [("provinces", 63), ("districts", 696), ("wards", 10035)] {
+        let units = read_json(&export.join(format!("v1/{file}.json")));
+        assert_eq!(units.as_array().unwrap().len(), count);
+        if file == "wards" {
+            let ward = units
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["code"] == "00004")
+                .unwrap();
+            assert_eq!(ward["parent_code"], "001");
+        }
+    }
+
+    let wards = read_json(&export.join("v2/wards.json"));
+    let wards = wards.as_array().unwrap();
+    assert_eq!(wards.len(), 3320);
+    assert!(!wards.iter().any(|ward| ward["code"] == "00004"));
+    let ward = wards.iter().find(|ward| ward["code"] == "00025").unwrap();
+    assert_eq!(ward["parent_code"], "01");
+    assert_eq!(ward["profile"]["area_km2"], B_AREA);
 }
 
 #[tokio::test]
@@ -942,15 +946,21 @@ async fn postgres_dataset_end_to_end() {
     let (h, mut db) = Harness::open(repo).await;
     check_migrations(&h, &mut db, &repo.join("migrations")).await;
     api::empty_registry(&h).await;
+    h.catalog("import-v1", &data.join("v1")).await;
+    h.catalog("import-v1", &data.join("v1")).await;
     let (published_a, snapshot_a) = preview_and_publish_a(&h, &mut db, &data).await;
+    api::published_snapshots(&h).await;
     replay_and_invalid_inputs(&h, &mut db, &data, &published_a).await;
     let cache = api::CachedSnapshot::warm(&h, &mut db).await;
     let (fixture, sha_b, published_b) =
         rollback_and_publish_b(&h, &mut db, &data, &published_a, &snapshot_a).await;
     if let Some(cache) = cache {
-        cache.after_publish(&mut db).await;
+        cache.after_publish().await;
     }
-    mutex_and_api(&h, &mut db, &fixture, &sha_b, &published_b).await;
+    api::after_publish(&h).await;
+    check_import_mutex(&h, &mut db, &fixture, &sha_b, &published_b).await;
+    check_unavailable_database(&h).await;
     check_constraints(&mut db, &published_b).await;
+    check_export(&h).await;
     assert_eq!(fingerprint(&data), before, "canonical input files changed");
 }

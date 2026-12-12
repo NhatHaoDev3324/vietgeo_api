@@ -8,21 +8,22 @@ use axum::{Router, routing::get};
 
 use super::ApiState;
 
-pub(super) fn v2_routes() -> Router<ApiState> {
+pub(super) fn v1_routes() -> Router<ApiState> {
     Router::new()
-        .route("/api/v2/", get(handler::tree))
-        .route("/api/v2/p/", get(handler::provinces))
-        .route("/api/v2/p/{code}", get(handler::province))
-        .route("/api/v2/w/", get(handler::wards))
-        .route("/api/v2/w/{code}", get(handler::ward))
+        .route("/api/v1/", get(handler::historical_tree))
+        .route("/api/v1/p/", get(handler::historical_list::<1>))
+        .route("/api/v1/p/{code}", get(handler::historical_detail::<1>))
+        .route("/api/v1/d/", get(handler::historical_list::<2>))
+        .route("/api/v1/d/{code}", get(handler::historical_detail::<2>))
+        .route("/api/v1/w/", get(handler::historical_list::<3>))
+        .route("/api/v1/w/{code}", get(handler::historical_detail::<3>))
 }
 
-pub(super) fn routes() -> Router<ApiState> {
+pub(super) fn v2_routes() -> Router<ApiState> {
     Router::new()
-        .route("/administrative-units", get(handler::list))
-        .route("/administrative-units/{code}", get(handler::detail))
-        .route(
-            "/administrative-units/{code}/children",
-            get(handler::children),
-        )
+        .route("/api/v2/", get(handler::current_tree))
+        .route("/api/v2/p/", get(handler::current_list::<1>))
+        .route("/api/v2/p/{code}", get(handler::current_detail::<1>))
+        .route("/api/v2/w/", get(handler::current_list::<2>))
+        .route("/api/v2/w/{code}", get(handler::current_detail::<2>))
 }
