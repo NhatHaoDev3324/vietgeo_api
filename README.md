@@ -1,6 +1,6 @@
 # VietGeo API
 
-REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh/xã, quan hệ trực thuộc, ánh xạ cũ–mới và so sánh snapshot đã công bố. Stack: Rust, Tokio, Axum, SQLx, PostgreSQL, Redis và `tracing`. Nguồn và điều khoản: [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+REST API đọc dữ liệu đơn vị hành chính Việt Nam: tra cứu tỉnh/xã, quan hệ trực thuộc, ánh xạ cũ–mới và so sánh snapshot đã công bố. Stack: Rust, Tokio, Axum, SQLx, PostgreSQL, Redis và `tracing`. Nguồn và điều khoản: [Giấy phép dữ liệu](#giấy-phép-dữ-liệu).
 
 ## Chạy trên máy phát triển
 
@@ -119,3 +119,47 @@ cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --noca
 ## Cấu trúc
 
 `src/api/` router, module đơn vị/lịch sử/dataset (handler, DTO, service và repository); `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/cache/` Redis; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` dataset VietGeo chuẩn hóa; `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).
+
+## Giấy phép dữ liệu
+
+```text
+Giấy phép và ghi nhận nguồn dữ liệu — VietGeo
+
+Dữ liệu mở đơn vị hành chính Việt Nam - Địa Chỉ Việt (diachiviet.com)
+https://diachiviet.com/du-lieu-mo/
+Bản phân phối: https://github.com/HuyChuong/vietnam-administrative-units
+
+Phần tổng hợp, chuẩn hoá và đối chiếu của Địa Chỉ Việt được cấp phép CC BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+VietGeo chuẩn hóa cấu trúc tệp và tên trường, bỏ URL trang tra cứu và metadata không phục vụ nghiệp vụ, rồi nhập dữ liệu hành chính vào PostgreSQL. Việc ghi nhận nguồn không ngụ ý nhà cung cấp chứng thực VietGeo.
+
+Văn bản quy phạm pháp luật và văn bản hành chính không thuộc đối tượng bảo hộ quyền tác giả (Điều 15 Luật Sở hữu trí tuệ).
+
+Bộ dữ liệu có dùng danh mục đơn vị hành chính trước 01/07/2025 từ dự án dưới đây, theo giấy phép MIT:
+
+----------------------------------------------------------------
+thanglequoc/vietnamese-provinces-database
+https://github.com/thanglequoc/vietnamese-provinces-database
+
+MIT License
+
+Copyright (c) 2021 Thang Le Quoc
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
