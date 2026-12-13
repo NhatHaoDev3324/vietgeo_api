@@ -5,48 +5,61 @@ use crate::api::{
     search_sql::{push_folded_name, push_name_match},
 };
 
-use super::{
-    dto::{Detail, Profile, Unit},
-    model::{Filter, Sort},
-};
+use super::model::{Filter, Sort, UnitRow};
 
-fn unit(row: &PgRow) -> Result<Unit, sqlx::Error> {
-    Ok(Unit {
-        level: row.try_get("level")?,
+const CURRENT_SELECT: &str = "SELECT u.code, u.name, u.full_name
+    FROM (VALUES (1)) anchor(n) LEFT JOIN administrative_units u ON u.level = ";
+// A null row signals an unavailable catalog, not a failed match. The check uses the
+// same statement snapshot and PostgreSQL only needs it when the join finds no match.
+const CURRENT_PRESENCE: &str =
+    " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM administrative_units)";
+
+fn unit(row: PgRow) -> Result<UnitRow, sqlx::Error> {
+    Ok(UnitRow {
         code: row.try_get("code")?,
         name: row.try_get("name")?,
         full_name: row.try_get("full_name")?,
-        type_key: row.try_get("type_key")?,
-        parent_code: row.try_get("parent_code")?,
     })
 }
 
-pub(super) async fn historical_tree_rows(pool: &PgPool) -> Result<Vec<Unit>, sqlx::Error> {
+fn tree_unit(row: PgRow) -> Result<(i16, UnitRow), sqlx::Error> {
+    Ok((row.try_get("level")?, unit(row)?))
+}
+
+fn current_unit(row: PgRow) -> Result<Option<UnitRow>, sqlx::Error> {
+    let Some(code) = row.try_get("code")? else {
+        return Ok(None);
+    };
+    Ok(Some(UnitRow {
+        code,
+        name: row.try_get("name")?,
+        full_name: row.try_get("full_name")?,
+    }))
+}
+
+pub(super) async fn historical_tree_rows(
+    pool: &PgPool,
+) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, u.parent_code
+        "SELECT u.level, u.code, u.name, u.full_name
          FROM public.pre_merge_units u
          LEFT JOIN public.pre_merge_units d ON u.level = 3 AND d.level = 2 AND d.code = u.parent_code
          ORDER BY CASE u.level WHEN 1 THEN u.code WHEN 2 THEN u.parent_code ELSE d.parent_code END,
                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END NULLS FIRST,
                   u.level, u.code",
     )
-    .try_map(|row| unit(&row))
+    .try_map(tree_unit)
     .fetch_all(pool)
     .await
 }
 
-pub(super) async fn current_tree_rows(
-    pool: &PgPool,
-    version: i64,
-) -> Result<Vec<Unit>, sqlx::Error> {
+pub(super) async fn current_tree_rows(pool: &PgPool) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code
+        "SELECT u.level, u.code, u.name, u.full_name
          FROM administrative_units u LEFT JOIN administrative_units parent ON parent.id = u.parent_id
-         WHERE u.dataset_version_id = $1
          ORDER BY COALESCE(parent.code, u.code), u.level, u.code",
     )
-    .bind(version)
-    .try_map(|row| unit(&row))
+    .try_map(tree_unit)
     .fetch_all(pool)
     .await
 }
@@ -54,10 +67,9 @@ pub(super) async fn current_tree_rows(
 pub(super) async fn historical_list(
     pool: &PgPool,
     filter: &Filter<'_>,
-) -> Result<Vec<Unit>, sqlx::Error> {
+) -> Result<Vec<UnitRow>, sqlx::Error> {
     let mut query = QueryBuilder::new(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, u.parent_code
-         FROM public.pre_merge_units u WHERE u.level = ",
+        "SELECT u.code, u.name, u.full_name FROM public.pre_merge_units u WHERE u.level = ",
     );
     query.push_bind(filter.level);
     if let Some(code) = filter.parent_code {
@@ -70,39 +82,35 @@ pub(super) async fn historical_list(
             query.push(" AND u.parent_code = ").push_bind(code);
         }
     }
-    fetch_list(pool, query, filter).await
+    push_filters(&mut query, filter, true);
+    push_sort(&mut query, filter.sort);
+    query.build().try_map(unit).fetch_all(pool).await
 }
 
 pub(super) async fn current_list(
     pool: &PgPool,
-    version: i64,
     filter: &Filter<'_>,
-) -> Result<Vec<Unit>, sqlx::Error> {
-    let mut query = QueryBuilder::new(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code
-         FROM administrative_units u LEFT JOIN administrative_units parent ON parent.id = u.parent_id
-         WHERE u.dataset_version_id = ",
-    );
-    query
-        .push_bind(version)
-        .push(" AND u.level = ")
-        .push_bind(filter.level);
+) -> Result<Vec<Option<UnitRow>>, sqlx::Error> {
+    let mut query = QueryBuilder::new(CURRENT_SELECT);
+    query.push_bind(filter.level);
     if let Some(code) = filter.parent_code {
         query
-            .push(" AND u.parent_id = (SELECT id FROM administrative_units WHERE level = 1 AND dataset_version_id = ")
-            .push_bind(version)
-            .push(" AND code = ")
+            .push(" AND u.parent_id = (SELECT id FROM administrative_units WHERE level = 1 AND code = ")
             .push_bind(code)
             .push(")");
     }
-    fetch_list(pool, query, filter).await
+    // For v2 wards, the full name contains the short name by construction.
+    push_filters(&mut query, filter, filter.level == 1);
+    query.push(CURRENT_PRESENCE);
+    push_sort(&mut query, filter.sort);
+    query.build().try_map(current_unit).fetch_all(pool).await
 }
 
-async fn fetch_list<'args>(
-    pool: &PgPool,
-    mut query: QueryBuilder<'args, Postgres>,
+fn push_filters<'args>(
+    query: &mut QueryBuilder<'args, Postgres>,
     filter: &'args Filter<'_>,
-) -> Result<Vec<Unit>, sqlx::Error> {
+    match_short_name: bool,
+) {
     if let Some(key) = filter.type_key {
         query.push(" AND u.type_key = ").push_bind(key);
     }
@@ -112,78 +120,55 @@ async fn fetch_list<'args>(
         }
         Some(Search::Name(name)) => {
             query.push(" AND (");
-            push_name_match(&mut query, "u.name", name);
-            query.push(" OR ");
-            push_name_match(&mut query, "u.full_name", name);
+            if match_short_name {
+                push_name_match(query, "u.name", name);
+                query.push(" OR ");
+            }
+            push_name_match(query, "u.full_name", name);
             query.push(")");
         }
         None => {}
     }
+}
+
+fn push_sort(query: &mut QueryBuilder<'_, Postgres>, sort: Sort) {
     query.push(" ORDER BY ");
-    if matches!(filter.sort, Sort::Name) {
-        push_folded_name(&mut query, "u.name");
+    if matches!(sort, Sort::Name) {
+        push_folded_name(query, "u.name");
         query.push(", ");
     }
     query.push("u.code");
-    query
-        .build()
-        .try_map(|row| unit(&row))
-        .fetch_all(pool)
-        .await
 }
 
 pub(super) async fn historical_detail(
     pool: &PgPool,
     level: i16,
     code: &str,
-) -> Result<Option<Unit>, sqlx::Error> {
+) -> Result<Option<UnitRow>, sqlx::Error> {
     sqlx::query(
-        "SELECT level, code, name, full_name, type_key, parent_code
-         FROM public.pre_merge_units WHERE level = $1 AND code = $2",
+        "SELECT code, name, full_name FROM public.pre_merge_units WHERE level = $1 AND code = $2",
     )
     .bind(level)
     .bind(code)
-    .try_map(|row| unit(&row))
+    .try_map(unit)
     .fetch_optional(pool)
     .await
 }
 
 pub(super) async fn current_detail(
     pool: &PgPool,
-    version: i64,
     level: i16,
     code: &str,
-) -> Result<Option<Detail>, sqlx::Error> {
-    sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, parent.code AS parent_code,
-                p.reported_ward_count, w.postal_code, w.area_km2::text AS area_km2, w.reported_population,
-                d.citation AS source_citation
-         FROM administrative_units u
-         LEFT JOIN administrative_units parent ON parent.id = u.parent_id
-         LEFT JOIN province_profiles p ON p.unit_id = u.id
-         LEFT JOIN ward_profiles w ON w.unit_id = u.id
-         LEFT JOIN legal_documents d ON d.id = w.legal_document_id
-         WHERE u.dataset_version_id = $1 AND u.level = $2 AND u.code = $3",
-    )
-    .bind(version)
-    .bind(level)
-    .bind(code)
-    .try_map(|row| {
-        let unit = unit(&row)?;
-        let profile = if unit.level == 1 {
-            Profile::Province {
-                reported_ward_count: row.try_get("reported_ward_count")?,
-            }
-        } else {
-            Profile::Ward {
-                postal_code: row.try_get("postal_code")?,
-                area_km2: row.try_get("area_km2")?,
-                reported_population: row.try_get("reported_population")?,
-                source_citation: row.try_get("source_citation")?,
-            }
-        };
-        Ok(Detail { unit, profile })
-    })
-    .fetch_optional(pool)
-    .await
+) -> Result<Option<Option<UnitRow>>, sqlx::Error> {
+    let mut query = QueryBuilder::new(CURRENT_SELECT);
+    query
+        .push_bind(level)
+        .push(" AND u.code = ")
+        .push_bind(code)
+        .push(CURRENT_PRESENCE);
+    query
+        .build()
+        .try_map(current_unit)
+        .fetch_optional(pool)
+        .await
 }

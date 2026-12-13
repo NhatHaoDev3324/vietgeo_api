@@ -1,17 +1,14 @@
 use crate::{
     api::{
         ApiState,
-        query::{Search, is_code, parse_search, validation},
-        snapshot::{SnapshotData, resolve},
+        query::{is_code, parse_search, validation},
     },
-    cache::Lifetime,
     response::ApiError,
 };
 
 use super::{
     dto::{
-        CurrentProvince, CurrentTree, Detail, DistrictBranch, HistoricalProvince, HistoricalTree,
-        ListQuery, Unit, UnitList,
+        CurrentProvince, CurrentUnit, DistrictBranch, HistoricalProvince, HistoricalUnit, ListQuery,
     },
     model::{Filter, Sort},
     repository,
@@ -98,12 +95,12 @@ impl Catalog {
     }
 }
 
-pub(super) async fn historical_tree(state: &ApiState) -> Result<HistoricalTree, ApiError> {
+pub(super) async fn historical_tree(state: &ApiState) -> Result<Vec<HistoricalProvince>, ApiError> {
     let mut provinces: Vec<HistoricalProvince> = Vec::new();
-    for unit in repository::historical_tree_rows(&state.pool).await? {
-        match unit.level {
+    for (level, unit) in repository::historical_tree_rows(&state.pool).await? {
+        match level {
             1 => provinces.push(HistoricalProvince {
-                unit,
+                unit: unit.into(),
                 districts: Vec::new(),
             }),
             2 => provinces
@@ -111,7 +108,7 @@ pub(super) async fn historical_tree(state: &ApiState) -> Result<HistoricalTree, 
                 .expect("province precedes its districts")
                 .districts
                 .push(DistrictBranch {
-                    unit,
+                    unit: unit.into(),
                     wards: Vec::new(),
                 }),
             // Parent foreign keys and the sort order put each branch before its children.
@@ -120,90 +117,75 @@ pub(super) async fn historical_tree(state: &ApiState) -> Result<HistoricalTree, 
                 .and_then(|province| province.districts.last_mut())
                 .expect("district precedes its wards")
                 .wards
-                .push(unit),
+                .push(unit.into()),
         }
     }
-    Ok(HistoricalTree { provinces })
+    Ok(provinces)
 }
 
 pub(super) async fn historical_list(
     state: &ApiState,
     query: &ListQuery,
     level: i16,
-) -> Result<UnitList, ApiError> {
+) -> Result<Vec<HistoricalUnit>, ApiError> {
     let filter = Catalog::Historical.filter(query, level)?;
     let items = repository::historical_list(&state.pool, &filter).await?;
-    Ok(UnitList { items })
+    Ok(items.into_iter().map(HistoricalUnit::from).collect())
 }
 
 pub(super) async fn historical_detail(
     state: &ApiState,
     code: &str,
     level: i16,
-) -> Result<Unit, ApiError> {
+) -> Result<HistoricalUnit, ApiError> {
     Catalog::Historical.validate_detail_code(code, level)?;
     repository::historical_detail(&state.pool, level, code)
         .await?
+        .map(HistoricalUnit::from)
         .ok_or_else(ApiError::not_found)
 }
 
-pub(super) async fn current_tree(state: &ApiState) -> Result<SnapshotData<CurrentTree>, ApiError> {
-    let snapshot = resolve(state).await?;
+pub(super) async fn current_tree(state: &ApiState) -> Result<Vec<CurrentProvince>, ApiError> {
     let mut provinces: Vec<CurrentProvince> = Vec::new();
-    for unit in repository::current_tree_rows(&state.pool, snapshot.id).await? {
-        if unit.level == 1 {
+    for (level, unit) in repository::current_tree_rows(&state.pool).await? {
+        if level == 1 {
             provinces.push(CurrentProvince {
-                unit,
+                unit: unit.into(),
                 wards: Vec::new(),
             });
         } else {
             let province = provinces.last_mut().expect("province precedes its wards");
-            province.wards.push(unit);
+            province.wards.push(unit.into());
         }
     }
-    Ok(snapshot.attach(CurrentTree { provinces }))
+    if provinces.is_empty() {
+        return Err(ApiError::dataset_unavailable());
+    }
+    Ok(provinces)
 }
 
 pub(super) async fn current_list(
     state: &ApiState,
     query: &ListQuery,
     level: i16,
-) -> Result<SnapshotData<UnitList>, ApiError> {
+) -> Result<Vec<CurrentUnit>, ApiError> {
     let filter = Catalog::Current.filter(query, level)?;
-    let snapshot = resolve(state).await?;
-    // Substring searches have high cardinality and little reuse.
-    let lifetime = match filter.search {
-        Some(Search::Name(_)) => None,
-        Some(Search::Code(_)) => Some(Lifetime::Lookup),
-        None if level == 1 => Some(Lifetime::Unit),
-        None => Some(Lifetime::List),
-    };
-    let key = lifetime.map(|ttl| snapshot.cache_key("unit-list", &filter, ttl));
-    let data = state
-        .cache
-        .load(key, async {
-            let items = repository::current_list(&state.pool, snapshot.id, &filter).await?;
-            Ok::<_, ApiError>(UnitList { items })
-        })
-        .await?;
-    Ok(snapshot.attach(data))
+    let items = repository::current_list(&state.pool, &filter).await?;
+    if matches!(items.as_slice(), [None]) {
+        return Err(ApiError::dataset_unavailable());
+    }
+    Ok(items.into_iter().flatten().map(CurrentUnit::from).collect())
 }
 
 pub(super) async fn current_detail(
     state: &ApiState,
     code: &str,
     level: i16,
-) -> Result<SnapshotData<Detail>, ApiError> {
+) -> Result<CurrentUnit, ApiError> {
     Catalog::Current.validate_detail_code(code, level)?;
-    let snapshot = resolve(state).await?;
-    let key = snapshot.cache_key("unit", code, Lifetime::Unit);
-    let data = state
-        .cache
-        .load(Some(key), async {
-            repository::current_detail(&state.pool, snapshot.id, level, code)
-                .await?
-                .ok_or_else(ApiError::not_found)
-        })
-        .await?;
-    Ok(snapshot.attach(data))
+    match repository::current_detail(&state.pool, level, code).await? {
+        Some(Some(unit)) => Ok(unit.into()),
+        Some(None) => Err(ApiError::dataset_unavailable()),
+        None => Err(ApiError::not_found()),
+    }
 }

@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Number, value::RawValue};
 use sqlx::{Connection, Postgres, Transaction, types::Json};
 use std::{
     env,
@@ -27,19 +27,24 @@ struct HistoricalUnit {
     parent_code: Option<String>,
 }
 
+fn read_rows<T: DeserializeOwned>(dir: &Path, file: &str) -> Result<Vec<T>> {
+    let path = dir.join(file);
+    let input = File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let rows: Vec<T> = serde_json::from_reader(BufReader::new(input))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if rows.is_empty() {
+        return Err(format!("{} cannot be empty", path.display()).into());
+    }
+    Ok(rows)
+}
+
 async fn import_v1(dir: &Path) -> Result<()> {
     let mut levels = Vec::with_capacity(V1_FILES.len());
     for (index, file) in V1_FILES.into_iter().enumerate() {
-        let path = dir.join(file);
-        let input = File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let rows: Vec<HistoricalUnit> = serde_json::from_reader(BufReader::new(input))
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let rows: Vec<HistoricalUnit> = read_rows(dir, file)?;
         let level = index as i16 + 1;
-        if rows.is_empty() || rows.iter().any(|unit| unit.level != level) {
-            return Err(format!(
-                "{file} must contain only level {level} units and cannot be empty"
-            )
-            .into());
+        if rows.iter().any(|unit| unit.level != level) {
+            return Err(format!("{file} must contain only level {level} units").into());
         }
         levels.push(rows);
     }
@@ -76,18 +81,112 @@ async fn import_v1(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Serialize)]
-struct Manifest {
-    dataset_version: String,
-    built_on: String,
-    law_coverage_through: String,
-    counts: Counts,
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentProvince {
+    code: String,
+    name: String,
+    full_name: String,
+    #[serde(rename = "type")]
+    type_key: String,
+    reported_ward_count: i32,
 }
 
-#[derive(Serialize)]
-struct Counts {
-    provinces: usize,
-    wards: usize,
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentWard {
+    code: String,
+    name: String,
+    full_name: String,
+    #[serde(rename = "type")]
+    type_key: String,
+    parent_code: String,
+    postal_code: String,
+    area_km2: Number,
+    #[serde(deserialize_with = "Option::deserialize")]
+    reported_population: Option<i64>,
+    source_citation: String,
+}
+
+async fn import_v2(dir: &Path) -> Result<()> {
+    let provinces: Vec<CurrentProvince> = read_rows(dir, "provinces.json")?;
+    let wards: Vec<CurrentWard> = read_rows(dir, "wards.json")?;
+    let mut conn = connect_session(&ENV.database).await?;
+    let mut tx = conn.begin().await?;
+    // All v2 rows change together. Lock concurrent refreshes out, not readers.
+    sqlx::query("LOCK TABLE administrative_units IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM administrative_units")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        r#"WITH input AS (
+               SELECT * FROM jsonb_to_recordset($1) AS province(
+                   code text, name text, full_name text, "type" text, reported_ward_count integer
+               )
+           ), provinces AS (
+               INSERT INTO administrative_units (level, code, name, full_name, type_key)
+               SELECT 1, code, name, full_name, "type" FROM input RETURNING id, code
+           )
+           INSERT INTO province_profiles (unit_id, reported_ward_count)
+           SELECT id, reported_ward_count FROM provinces JOIN input USING (code)"#,
+    )
+    .bind(Json(&provinces))
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("provinces.json: {error}"))?;
+    sqlx::query(
+        r#"WITH input AS (
+               SELECT * FROM jsonb_to_recordset($1) AS ward(
+                   code text, name text, full_name text, "type" text, parent_code text,
+                   postal_code text, area_km2 numeric, reported_population bigint, source_citation text
+               )
+           ), new_documents AS (
+               INSERT INTO legal_documents (citation)
+               SELECT DISTINCT source_citation FROM input
+               WHERE NOT EXISTS (SELECT FROM legal_documents d WHERE d.citation = input.source_citation)
+               RETURNING id, citation
+           ), documents AS (
+               SELECT id, citation FROM legal_documents UNION ALL SELECT id, citation FROM new_documents
+           ), wards AS (
+               INSERT INTO administrative_units (level, code, name, full_name, type_key, parent_id)
+               SELECT 2, input.code, input.name, input.full_name, input."type", parent.id
+               FROM input LEFT JOIN administrative_units parent ON parent.level = 1 AND parent.code = input.parent_code
+               RETURNING id, code
+           )
+           INSERT INTO ward_profiles (unit_id, postal_code, area_km2, reported_population, legal_document_id)
+           SELECT wards.id, postal_code, area_km2, reported_population, doc.id
+           FROM wards JOIN input USING (code) LEFT JOIN documents doc ON doc.citation = input.source_citation"#,
+    )
+    .bind(Json(&wards))
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("wards.json: {error}"))?;
+    let mismatch: Option<(String, i32, i64)> = sqlx::query_as(
+        "SELECT p.code, profile.reported_ward_count, count(w.id)
+         FROM administrative_units p JOIN province_profiles profile ON profile.unit_id = p.id
+         LEFT JOIN administrative_units w ON w.parent_id = p.id
+         GROUP BY p.code, profile.reported_ward_count
+         HAVING count(w.id) <> profile.reported_ward_count
+         ORDER BY p.code LIMIT 1",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((code, reported, actual)) = mismatch {
+        return Err(
+            format!("provinces.json: {code} reports {reported} wards but has {actual}").into(),
+        );
+    }
+    sqlx::query(
+        "DELETE FROM legal_documents d
+         WHERE NOT EXISTS (SELECT FROM ward_profiles w WHERE w.legal_document_id = d.id)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    println!("v2: {} provinces, {} wards", provinces.len(), wards.len());
+    Ok(())
 }
 
 async fn historical_rows(tx: &mut Transaction<'_, Postgres>, level: i16) -> Result<Vec<JsonRow>> {
@@ -102,30 +201,35 @@ async fn historical_rows(tx: &mut Transaction<'_, Postgres>, level: i16) -> Resu
     Ok(rows)
 }
 
-async fn current_rows(
-    tx: &mut Transaction<'_, Postgres>,
-    id: i64,
-    level: i16,
-) -> Result<Vec<JsonRow>> {
-    let rows = sqlx::query_scalar(
+async fn current_rows(tx: &mut Transaction<'_, Postgres>) -> Result<(Vec<JsonRow>, Vec<JsonRow>)> {
+    let provinces: Vec<JsonRow> = sqlx::query_scalar(
         "SELECT json_build_object(
-             'level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
-             'type', u.type_key, 'parent_code', parent.code,
-             'profile', CASE WHEN u.level = 1 THEN json_build_object('reported_ward_count', p.reported_ward_count)
-                 ELSE json_build_object('postal_code', w.postal_code, 'area_km2', w.area_km2::text,
-                     'reported_population', w.reported_population, 'source_citation', doc.citation) END)
-         FROM administrative_units u
-         LEFT JOIN administrative_units parent ON parent.id = u.parent_id
-         LEFT JOIN province_profiles p ON p.unit_id = u.id
-         LEFT JOIN ward_profiles w ON w.unit_id = u.id
-         LEFT JOIN legal_documents doc ON doc.id = w.legal_document_id
-         WHERE u.dataset_version_id = $1 AND u.level = $2 ORDER BY u.code",
+             'code', u.code, 'name', u.name, 'full_name', u.full_name, 'type', u.type_key,
+             'reported_ward_count', p.reported_ward_count)
+         FROM administrative_units u JOIN province_profiles p ON p.unit_id = u.id
+         ORDER BY u.code",
     )
-    .bind(id)
-    .bind(level)
     .fetch_all(&mut **tx)
     .await?;
-    Ok(rows)
+    let wards: Vec<JsonRow> = sqlx::query_scalar(
+        "SELECT json_build_object(
+             'code', u.code, 'name', u.name, 'full_name', u.full_name, 'type', u.type_key,
+             'parent_code', parent.code, 'postal_code', w.postal_code, 'area_km2', w.area_km2,
+             'reported_population', w.reported_population, 'source_citation', doc.citation)
+         FROM administrative_units u JOIN ward_profiles w ON w.unit_id = u.id
+         JOIN administrative_units parent ON parent.id = u.parent_id
+         JOIN legal_documents doc ON doc.id = w.legal_document_id
+         ORDER BY u.code",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let units: i64 = sqlx::query_scalar("SELECT count(*) FROM administrative_units")
+        .fetch_one(&mut **tx)
+        .await?;
+    if units != (provinces.len() + wards.len()) as i64 {
+        return Err("Cannot export the v2 catalog: province or ward profiles are missing".into());
+    }
+    Ok((provinces, wards))
 }
 
 fn write_atomic(
@@ -164,21 +268,10 @@ async fn export(root: &Path) -> Result<()> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let (id, dataset_version, built_on, law_coverage_through): (i64, String, String, String) =
-        sqlx::query_as(
-            "SELECT v.id, v.version_key, to_char(v.built_on, 'YYYY-MM-DD'),
-                    to_char(v.law_coverage_through, 'YYYY-MM-DD')
-             FROM dataset_state s JOIN dataset_versions v ON v.id = s.active_dataset_version_id
-             WHERE s.singleton",
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or("No v2 snapshot is active")?;
     let v1_provinces = historical_rows(&mut tx, 1).await?;
     let v1_districts = historical_rows(&mut tx, 2).await?;
     let v1_wards = historical_rows(&mut tx, 3).await?;
-    let v2_provinces = current_rows(&mut tx, id, 1).await?;
-    let v2_wards = current_rows(&mut tx, id, 2).await?;
+    let (v2_provinces, v2_wards) = current_rows(&mut tx).await?;
     tx.commit().await?;
 
     for (label, rows) in [
@@ -204,28 +297,13 @@ async fn export(root: &Path) -> Result<()> {
     }
     write_rows(&v2.join("provinces.json"), &v2_provinces)?;
     write_rows(&v2.join("wards.json"), &v2_wards)?;
-    let manifest = Manifest {
-        dataset_version,
-        built_on,
-        law_coverage_through,
-        counts: Counts {
-            provinces: v2_provinces.len(),
-            wards: v2_wards.len(),
-        },
-    };
-    write_atomic(&v2.join("manifest.json"), |out| {
-        serde_json::to_writer_pretty(&mut *out, &manifest)?;
-        writeln!(out)?;
-        Ok(())
-    })?;
     println!(
-        "Exported v1 ({}/{}/{}) and v2 {} ({}/{}) to {}",
+        "Exported v1 ({}/{}/{}) and v2 ({}/{}) to {}",
         v1_provinces.len(),
         v1_districts.len(),
         v1_wards.len(),
-        manifest.dataset_version,
-        manifest.counts.provinces,
-        manifest.counts.wards,
+        v2_provinces.len(),
+        v2_wards.len(),
         root.display()
     );
     Ok(())
@@ -242,9 +320,10 @@ async fn main() -> ExitCode {
         args.next(),
     ) {
         (Some("import-v1"), Some(dir), None) => import_v1(&dir).await,
+        (Some("import-v2"), Some(dir), None) => import_v2(&dir).await,
         (Some("export"), Some(dir), None) => export(&dir).await,
         _ => {
-            eprintln!("Usage: catalog_data import-v1 <v1-data-dir> | export <data-dir>");
+            eprintln!("Usage: catalog_data <import-v1|import-v2|export> <data-dir>");
             return ExitCode::from(2);
         }
     };

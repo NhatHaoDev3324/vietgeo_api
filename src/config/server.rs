@@ -9,8 +9,6 @@ use super::env::{Env, Values};
 pub(crate) struct ServerConfig {
     pub env: Env,
     pub pool: PoolConfig,
-    pub cache: CacheConfig,
-    pub active_snapshot_ttl: Duration,
     pub log: LogConfig,
     pub http: HttpConfig,
 }
@@ -20,16 +18,6 @@ pub(crate) struct PoolConfig {
     pub min_connections: u32,
     pub acquire_timeout: Duration,
     pub connect_timeout: Duration,
-}
-
-pub(crate) struct CacheConfig {
-    pub url: Option<String>,
-    pub namespace: String,
-    pub connect_timeout: Duration,
-    pub command_timeout: Duration,
-    pub unit_ttl: u64,
-    pub list_ttl: u64,
-    pub lookup_ttl: u64,
 }
 
 pub(crate) struct LogConfig {
@@ -59,10 +47,6 @@ impl ServerConfig {
         Ok(Self {
             env: Env::from_values(&values)?,
             pool: PoolConfig::load(&values)?,
-            cache: CacheConfig::load(&values)?,
-            active_snapshot_ttl: Duration::from_millis(
-                values.limit("ACTIVE_SNAPSHOT_TTL_MS", 0, 0, 5_000)?.into(),
-            ),
             log: LogConfig::load(&values)?,
             http: HttpConfig::load(&values)?,
         })
@@ -85,49 +69,6 @@ impl PoolConfig {
                     .limit("DATABASE_CONNECT_TIMEOUT_SECONDS", 5, 1, 60)?
                     .into(),
             ),
-        })
-    }
-}
-
-impl CacheConfig {
-    fn load(values: &Values) -> Result<Self, &'static str> {
-        let namespace = values
-            .get("REDIS_KEY_PREFIX")
-            .unwrap_or_else(|| "vietgeo".into());
-        if namespace.is_empty()
-            || namespace.len() > 48
-            || !namespace
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        {
-            return Err("REDIS_KEY_PREFIX");
-        }
-        let url = if values.parse("REDIS_CACHE_ENABLED", true)? {
-            let url = values
-                .get("REDIS_URL")
-                .unwrap_or_else(|| "redis://127.0.0.1:6379/0".into());
-            if !matches!(url.split_once("://"), Some(("redis" | "rediss", rest)) if !rest.is_empty())
-            {
-                return Err("REDIS_URL");
-            }
-            Some(url)
-        } else {
-            None
-        };
-        let ttl = |key, default| values.limit(key, default, 1, 86_400).map(u64::from);
-        let milliseconds = |key, default| {
-            values
-                .limit(key, default, 1, 5_000)
-                .map(|n| Duration::from_millis(n.into()))
-        };
-        Ok(Self {
-            url,
-            namespace,
-            connect_timeout: milliseconds("REDIS_CONNECT_TIMEOUT_MS", 250)?,
-            command_timeout: milliseconds("REDIS_COMMAND_TIMEOUT_MS", 100)?,
-            unit_ttl: ttl("REDIS_UNIT_TTL_SECONDS", 3_600)?,
-            list_ttl: ttl("REDIS_LIST_TTL_SECONDS", 1_800)?,
-            lookup_ttl: ttl("REDIS_LOOKUP_TTL_SECONDS", 300)?,
         })
     }
 }

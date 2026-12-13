@@ -1,5 +1,3 @@
-use serde::Serialize;
-
 use crate::response::{ApiError, ValidationErrors};
 
 const MAX_QUERY_LENGTH: usize = 120;
@@ -14,7 +12,6 @@ pub(super) fn is_code(text: &str, width: usize) -> bool {
     text.len() == width && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-#[derive(Serialize)]
 pub(super) enum Search<'a> {
     Code(&'a str),
     Name(String),

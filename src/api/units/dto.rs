@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::model::UnitRow;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ListQuery {
@@ -15,70 +17,69 @@ pub(super) struct ListQuery {
 #[serde(deny_unknown_fields)]
 pub(super) struct NoQuery {}
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct UnitList {
-    pub items: Vec<Unit>,
-}
-
-#[derive(Deserialize, Serialize)]
-pub(super) struct Unit {
-    pub level: i16,
+#[derive(Serialize)]
+pub(super) struct HistoricalUnit {
     pub code: String,
     pub name: String,
-    pub full_name: Option<String>,
-    #[serde(rename = "type")]
-    pub type_key: String,
-    pub parent_code: Option<String>,
+    pub full_name: String,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Detail {
-    #[serde(flatten)]
-    pub unit: Unit,
-    pub profile: Profile,
+impl From<UnitRow> for HistoricalUnit {
+    fn from(
+        UnitRow {
+            code,
+            name,
+            full_name,
+        }: UnitRow,
+    ) -> Self {
+        Self {
+            code,
+            name,
+            full_name,
+        }
+    }
 }
 
 #[derive(Serialize)]
-pub(super) struct HistoricalTree {
-    pub provinces: Vec<HistoricalProvince>,
+pub(super) struct CurrentUnit {
+    pub code: String,
+    pub name: String,
+    pub full_name: String,
+}
+
+impl From<UnitRow> for CurrentUnit {
+    fn from(
+        UnitRow {
+            code,
+            name,
+            full_name,
+        }: UnitRow,
+    ) -> Self {
+        Self {
+            code,
+            name,
+            full_name,
+        }
+    }
 }
 
 #[derive(Serialize)]
 pub(super) struct HistoricalProvince {
     #[serde(flatten)]
-    pub unit: Unit,
+    pub unit: HistoricalUnit,
     pub districts: Vec<DistrictBranch>,
 }
 
 #[derive(Serialize)]
 pub(super) struct DistrictBranch {
     #[serde(flatten)]
-    pub unit: Unit,
-    pub wards: Vec<Unit>,
-}
-
-#[derive(Serialize)]
-pub(super) struct CurrentTree {
-    pub provinces: Vec<CurrentProvince>,
+    pub unit: HistoricalUnit,
+    pub wards: Vec<HistoricalUnit>,
 }
 
 #[derive(Serialize)]
 pub(super) struct CurrentProvince {
     #[serde(flatten)]
-    pub unit: Unit,
-    pub wards: Vec<Unit>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-pub(super) enum Profile {
-    Province {
-        reported_ward_count: i32,
-    },
-    Ward {
-        postal_code: String,
-        area_km2: String,
-        reported_population: Option<i64>,
-        source_citation: String,
-    },
+    pub unit: CurrentUnit,
+    pub wards: Vec<CurrentUnit>,
 }

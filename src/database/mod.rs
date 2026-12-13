@@ -3,8 +3,6 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions, PgConnection, PgPool};
 use std::{fmt, time::Duration};
 
-pub(crate) mod repositories;
-
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]

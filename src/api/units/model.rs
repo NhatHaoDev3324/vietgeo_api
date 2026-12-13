@@ -1,14 +1,17 @@
-use serde::Serialize;
-
 use crate::api::query::Search;
 
-#[derive(Clone, Copy, Serialize)]
+pub(super) struct UnitRow {
+    pub code: String,
+    pub name: String,
+    pub full_name: String,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Sort {
     Code,
     Name,
 }
 
-#[derive(Serialize)]
 pub(super) struct Filter<'a> {
     pub level: i16,
     pub parent_code: Option<&'a str>,

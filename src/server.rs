@@ -2,7 +2,7 @@ use std::{io, net::SocketAddr, process::ExitCode};
 
 use tokio::net::TcpListener;
 
-use crate::{api, cache::Cache, config::ServerConfig, database::connect_pool, logging, middleware};
+use crate::{api, config::ServerConfig, database::connect_pool, logging, middleware};
 
 pub async fn run() -> ExitCode {
     let config = match ServerConfig::load() {
@@ -47,12 +47,7 @@ async fn serve(config: ServerConfig) -> Result<(), &'static str> {
         "PostgreSQL pool connected"
     );
 
-    let cache = Cache::new(config.cache)?;
-    cache.prime().await;
-    let app = middleware::apply(
-        api::router(pool.clone(), cache, config.active_snapshot_ttl),
-        &config.http,
-    );
+    let app = middleware::apply(api::router(pool.clone()), &config.http);
     let listener = TcpListener::bind((config.env.app_host.as_str(), config.env.app_port))
         .await
         .map_err(|_| "failed to bind HTTP listener")?;

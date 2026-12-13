@@ -34,11 +34,8 @@ async fn ready(State(state): State<ApiState>) -> ApiResult<Status> {
     // Both catalogs are populated atomically. Their lowest-level rows also
     // prove that the parent levels exist via the foreign keys.
     let catalogs_ready = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM dataset_state s
-            JOIN administrative_units u ON u.dataset_version_id = s.active_dataset_version_id
-            WHERE s.singleton AND u.level = 2
-         ) AND EXISTS (SELECT 1 FROM public.pre_merge_units WHERE level = 3)",
+        "SELECT EXISTS (SELECT 1 FROM administrative_units WHERE level = 2)
+            AND EXISTS (SELECT 1 FROM public.pre_merge_units WHERE level = 3)",
     )
     .fetch_one(&state.pool);
     match tokio::time::timeout(Duration::from_secs(1), catalogs_ready).await {
