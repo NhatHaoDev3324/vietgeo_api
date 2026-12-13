@@ -70,7 +70,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      APP_NAME: VietGeo API
+      APP_NAME: ${APP_NAME:-VietGeo API}
       APP_HOST: 0.0.0.0
       APP_PORT: "3000"
       DB_HOST: db
@@ -87,8 +87,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_MAX_SIZE_MB: ${LOG_MAX_SIZE_MB:-10}
       LOG_MAX_FILES: ${LOG_MAX_FILES:-10}
-      LOG_CONSOLE_ENABLED: "true"
-      LOG_FILE_ENABLED: "true"
+      LOG_CONSOLE_ENABLED: ${LOG_CONSOLE_ENABLED:-true}
+      LOG_FILE_ENABLED: ${LOG_FILE_ENABLED:-true}
       ACCESS_LOG_ENABLED: ${ACCESS_LOG_ENABLED:-true}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_REQUESTS_PER_SECOND: ${RATE_LIMIT_REQUESTS_PER_SECOND:-10}

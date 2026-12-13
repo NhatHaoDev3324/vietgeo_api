@@ -124,6 +124,8 @@ Trong `~/nhathaodev/vietgeo`, **giữ `docker-compose.yml` và `.env` hiện có
 | `MIGRATION_DATABASE_URL` | Kết nối trực tiếp cùng database, bằng role có quyền chạy migration. Nếu cần import lần đầu, role này cũng cần quyền ghi. |
 | `HTTP_BIND`, `HTTP_PORT` | Mặc định `127.0.0.1:3000`. Nếu truy cập từ máy khác mà không có proxy, dùng IP LAN và giới hạn firewall; HTTP trực tiếp không mã hóa. |
 
+Hai mẫu Compose truyền cấu hình pool PostgreSQL, cache RAM, log, rate limit, HTTP, CORS và trusted proxy từ file env vào service `api`. Riêng `APP_HOST=0.0.0.0`, `APP_PORT=3000` và `LOG_DIRECTORY=/app/logs` được cố định trong container để khớp mạng Docker, healthcheck và volume log; dùng `HTTP_PORT` để đổi cổng host. Mẫu có DB riêng dùng file mật khẩu thay cho hai URL. Không sao chép `REDIS_*` hay `ACTIVE_SNAPSHOT_TTL_MS` từ cấu hình cũ: phiên bản hiện tại không đọc chúng; dùng `CATALOG_CACHE_TTL_SECONDS` cho cache RAM.
+
 ### Thứ tự khởi động
 
 - **CI/CD:** [release.sh](deploy/release.sh) pull đúng image cho `migrate` và `api`, chạy `migrate_database migrations` tới khi thành công, rồi mới cập nhật `api` và chờ `/ready`. Migration lỗi thì pipeline dừng trước bước cập nhật API. Khi chạy mẫu bằng `docker compose up` thủ công, `depends_on: service_completed_successfully` cũng giữ thứ tự này.
