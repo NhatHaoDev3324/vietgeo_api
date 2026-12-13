@@ -9,7 +9,7 @@ use axum::{Router, routing::get};
 
 use super::ApiState;
 
-pub(super) use cache::CatalogCache;
+pub(crate) use cache::CatalogCache;
 
 pub(super) fn v1_routes() -> Router<ApiState> {
     Router::new()

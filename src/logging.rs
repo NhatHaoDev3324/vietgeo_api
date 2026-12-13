@@ -36,15 +36,19 @@ pub(crate) struct LogGuards {
     _health: LogHealth,
 }
 
-pub(crate) fn initialize(config: &LogConfig) -> Result<LogGuards, &'static str> {
-    let (subscriber, guards) = build_subscriber(config)?;
+pub(crate) fn initialize<T: Serialize + PartialEq + Send + 'static>(
+    config: &LogConfig,
+    cache_statistics: impl Fn() -> T + Send + 'static,
+) -> Result<LogGuards, &'static str> {
+    let (subscriber, guards) = build_subscriber(config, cache_statistics)?;
     tracing::subscriber::set_global_default(subscriber)
         .map_err(|_| "could not install the logging subscriber")?;
     Ok(guards)
 }
 
-fn build_subscriber(
+fn build_subscriber<T: Serialize + PartialEq + Send + 'static>(
     config: &LogConfig,
+    cache_statistics: impl Fn() -> T + Send + 'static,
 ) -> Result<(impl tracing::Subscriber + Send + Sync, LogGuards), &'static str> {
     let (file, file_guard) = config
         .file
@@ -60,6 +64,7 @@ fn build_subscriber(
         config.directory.join(HEALTH_NAME),
         console.as_ref().map(|writer| writer.counters.clone()),
         file.as_ref().map(|writer| writer.counters.clone()),
+        cache_statistics,
     )?;
     let enabled = config.console || config.file;
     let level = config.level;
@@ -218,11 +223,12 @@ fn queued(
 }
 
 #[derive(PartialEq, Serialize)]
-struct HealthSnapshot {
+struct HealthSnapshot<T> {
     pid: u32,
     stopping: bool,
     console: Option<Snapshot>,
     file: Option<Snapshot>,
+    cache: T,
 }
 
 struct LogHealth {
@@ -231,10 +237,11 @@ struct LogHealth {
 }
 
 impl LogHealth {
-    fn start(
+    fn start<T: Serialize + PartialEq + Send + 'static>(
         path: PathBuf,
         console: Option<Arc<Counters>>,
         file: Option<Arc<Counters>>,
+        cache_statistics: impl Fn() -> T + Send + 'static,
     ) -> Result<Self, &'static str> {
         let (stop, stopped) = mpsc::channel();
         let (finished, done) = mpsc::channel();
@@ -255,6 +262,7 @@ impl LogHealth {
                         stopping,
                         console: console.as_ref().map(|stats| stats.snapshot()),
                         file: file.as_ref().map(|stats| stats.snapshot()),
+                        cache: cache_statistics(),
                     };
                     if previous.as_ref() != Some(&current)
                         || last_publish.elapsed() >= Duration::from_secs(10)
@@ -498,7 +506,8 @@ mod tests {
         fs::create_dir(&active).unwrap();
         source.bytes = 0;
         let (mut writer, worker) = queued(source, 1).unwrap();
-        let health = LogHealth::start(report.clone(), None, Some(writer.counters.clone())).unwrap();
+        let health =
+            LogHealth::start(report.clone(), None, Some(writer.counters.clone()), || ()).unwrap();
         writer.write_all(b"file blocked\n").unwrap();
         let deadline = Instant::now() + SHUTDOWN_WAIT;
         while writer.counters.snapshot().lost == 0 && Instant::now() < deadline {
@@ -546,7 +555,7 @@ mod tests {
             file.seek(SeekFrom::Start(seed_len - 1)).unwrap();
             file.write_all(b"\n").unwrap();
         }
-        let (subscriber, guards) = build_subscriber(&config).unwrap();
+        let (subscriber, guards) = build_subscriber(&config, || ()).unwrap();
         assert!(!early_archive.exists());
         assert!(recent_archive.exists());
         tracing::subscriber::with_default(subscriber, || {
@@ -585,7 +594,7 @@ mod tests {
             console: false,
             file: true,
         };
-        let (subscriber, guards) = build_subscriber(&config).unwrap();
+        let (subscriber, guards) = build_subscriber(&config, || ()).unwrap();
         tracing::subscriber::with_default(subscriber, || {
             let request = tracing::info_span!(
                 target: REQUEST_TARGET, "request", request_id = "req-17"
@@ -622,7 +631,7 @@ mod tests {
         fs::create_dir(temp.path().join(LOG_NAME)).unwrap();
 
         assert_eq!(
-            build_subscriber(&config).err(),
+            build_subscriber(&config, || ()).err(),
             Some("could not open the active log file")
         );
     }

@@ -1,4 +1,4 @@
-use std::{io, net::SocketAddr, process::ExitCode};
+use std::{io, net::SocketAddr, process::ExitCode, sync::Arc};
 
 use tokio::net::TcpListener;
 
@@ -12,14 +12,16 @@ pub async fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let _logs = match logging::initialize(&config.log) {
+    let cache = Arc::new(api::CatalogCache::new(config.cache_ttl));
+    let cache_statistics = cache.clone();
+    let _logs = match logging::initialize(&config.log, move || cache_statistics.statistics()) {
         Ok(guards) => guards,
         Err(error) => {
             eprintln!("Logging startup failed: {error}");
             return ExitCode::FAILURE;
         }
     };
-    match serve(config).await {
+    match serve(config, cache).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "API stopped with an error");
@@ -28,7 +30,7 @@ pub async fn run() -> ExitCode {
     }
 }
 
-async fn serve(config: ServerConfig) -> Result<(), &'static str> {
+async fn serve(config: ServerConfig, cache: Arc<api::CatalogCache>) -> Result<(), &'static str> {
     let shutdown = Shutdown::register().map_err(|_| "failed to register shutdown signal")?;
     let pool = connect_pool(&config.env.database, &config.pool)
         .await
@@ -46,7 +48,7 @@ async fn serve(config: ServerConfig) -> Result<(), &'static str> {
         "PostgreSQL pool connected"
     );
 
-    let app = middleware::apply(api::router(pool.clone(), config.cache_ttl), &config.http);
+    let app = middleware::apply(api::router(pool.clone(), cache), &config.http);
     let listener = TcpListener::bind((config.env.app_host.as_str(), config.env.app_port))
         .await
         .map_err(|_| "failed to bind HTTP listener")?;

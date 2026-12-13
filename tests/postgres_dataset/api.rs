@@ -3,7 +3,9 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,
+    path::PathBuf,
     process::Stdio,
+    time::Duration,
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -17,6 +19,7 @@ pub(super) struct Server {
     child: Child,
     drain: JoinHandle<()>,
     client: Client,
+    statistics_path: PathBuf,
 }
 
 impl Server {
@@ -27,6 +30,7 @@ impl Server {
             .stderr(Stdio::piped())
             .env("LOG_CONSOLE_ENABLED", "true")
             .env("LOG_FILE_ENABLED", "false")
+            .env("LOG_DIRECTORY", h.scratch.path().join("api-logs"))
             .env("LOG_LEVEL", "info")
             .env("ACCESS_LOG_ENABLED", "false")
             .env("RATE_LIMIT_ENABLED", "false");
@@ -58,6 +62,11 @@ impl Server {
             child,
             drain,
             client: Client::connect(address).await,
+            statistics_path: h
+                .scratch
+                .path()
+                .join("api-logs")
+                .join("vietgeo-log-health.json"),
         }
     }
 
@@ -125,6 +134,31 @@ impl Server {
                 );
             }
         }
+        self.check_cache_statistics().await;
+    }
+
+    async fn check_cache_statistics(&self) {
+        timeout(WAIT, async {
+            loop {
+                if let Ok(bytes) = tokio::fs::read(&self.statistics_path).await {
+                    let statistics: Value = serde_json::from_slice(&bytes).unwrap();
+                    if statistics["pid"] == self.child.id().unwrap()
+                        && statistics["cache"]["hits"] == 4
+                        && statistics["cache"]["misses"] == 4
+                    {
+                        assert_eq!(statistics["cache"]["hit_rate_percent"], 50.0);
+                        for slot in statistics["cache"]["slots"].as_array().unwrap() {
+                            assert_eq!(slot["hits"], 1);
+                            assert_eq!(slot["misses"], 1);
+                        }
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("cache statistics should be published by the monitor");
     }
 
     pub(super) async fn check_catalogs(&mut self, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {

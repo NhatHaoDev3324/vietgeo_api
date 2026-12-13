@@ -131,6 +131,16 @@ Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, khô
 - **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
 - **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có một slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
 
+### Xem thống kê cache RAM
+
+Không dùng Redis Insight. Đọc mục `cache` của file giám sát (đường dẫn dưới đây dùng `LOG_DIRECTORY=logs` mặc định):
+
+```powershell
+(Get-Content .\logs\vietgeo-log-health.json -Raw | ConvertFrom-Json).cache | ConvertTo-Json -Depth 3
+```
+
+Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, `v1_wards`, `v2_tree`, `v2_wards`. File cập nhật khoảng một giây khi counter đổi; số liệu reset theo process khi restart. Tỷ lệ là `null` nếu chưa có lượt tra cache. Request đi thẳng DB hoặc cache bị tắt không tính vào tỷ lệ. Miss vẫn tính khi tải dữ liệu thất bại; xem [quy tắc đếm](docs/architecture/api.md#đường-đọc-và-hiệu-năng).
+
 ### Trước khi mở public
 
 Dùng [mẫu Nginx](deploy/nginx.conf) làm file cấu hình riêng cho một API loopback. Thay `server_name`, cổng upstream và đường dẫn chứng chỉ thật. Tạo `logs/` tại prefix của Nginx (Windows tạo cả `temp/` và dùng đường dẫn canonical); kiểm tra bằng `nginx -t -p /đường/dẫn/prefix/ -c /đường/dẫn/nginx.conf` trước khi nạp. Chỉ Nginx được công khai; đặt `TRUSTED_PROXY_CIDRS=127.0.0.1/32` nếu Nginx cùng host và kết nối origin bằng IPv4 loopback. Mẫu đặt lại `X-Forwarded-For`; nếu có thêm load balancer, xác định chuỗi proxy tin cậy trước khi áp quota theo IP.
