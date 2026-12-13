@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      image: ${{ steps.build.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Build and push Linux image
@@ -58,7 +58,7 @@ jobs:
           docker buildx build --platform linux/amd64 --push \
             --tag "$image:sha-$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/image.json" .
           digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/image.json")
-          printf 'image=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: publish
@@ -73,7 +73,8 @@ jobs:
       - name: Deploy by SSH
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_IMAGE: ${{ needs.publish.outputs.image }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          RELEASE_DIGEST: ${{ needs.publish.outputs.digest }}
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -89,7 +90,12 @@ jobs:
           : "${DEPLOY_HOST:?Set DEPLOY_HOST in the production environment}"
           : "${DEPLOY_SSH_KEY:?Set DEPLOY_SSH_KEY}"
           : "${DEPLOY_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}"
-          [[ "$RELEASE_IMAGE" =~ ^docker\.io/[a-z0-9_-]+/[a-z0-9._-]+@sha256:[a-f0-9]{64}$ ]]
+          if [[ ! "$DOCKERHUB_REPOSITORY" =~ ^[a-z0-9_-]+/[a-z0-9._-]+$ ]] ||
+             [[ ! "$RELEASE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo 'Expected a Docker Hub repository and a digest from the publish job.' >&2
+            exit 1
+          fi
+          release_image="docker.io/$DOCKERHUB_REPOSITORY@$RELEASE_DIGEST"
           umask 077
           ssh_dir=$(mktemp -d)
           trap 'rm -rf "$ssh_dir"' EXIT
@@ -99,4 +105,4 @@ jobs:
             -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             -i "$ssh_dir/key" -p "$DEPLOY_PORT" -l nhathao -- "$DEPLOY_HOST" \
-            "cd \"\$HOME/nhathaodev/vietgeo\" && /bin/sh -s -- '$RELEASE_IMAGE'" < deploy/release.sh
+            "cd \"\$HOME/nhathaodev/vietgeo\" && /bin/sh -s -- '$release_image'" < deploy/release.sh
