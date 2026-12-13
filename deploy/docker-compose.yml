@@ -58,5 +58,10 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
 
+networks:
+  default:
+    name: ${VIETGEO_NETWORK:-vietgeo_network}
+    driver: bridge
+
 volumes:
   api_logs:

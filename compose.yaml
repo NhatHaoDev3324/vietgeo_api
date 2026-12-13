@@ -135,6 +135,11 @@ services:
     healthcheck:
       disable: true
 
+networks:
+  default:
+    name: ${VIETGEO_NETWORK:-vietgeo_network}
+    driver: bridge
+
 volumes:
   postgres_data:
   api_logs:

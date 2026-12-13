@@ -79,6 +79,8 @@ docker compose --env-file .env.docker up -d --wait api
 
 Image có healthcheck `/ready`; chưa migration/nạp đủ hai danh mục thì API không healthy. Khi đã khởi tạo, dùng `docker compose --env-file .env.docker up -d --wait` để chạy lại mà không nạp lại dữ liệu.
 
+Compose tạo mạng bridge `vietgeo_network` cho toàn bộ stack; API, migration và importer tiếp tục kết nối PostgreSQL qua `db:5432`. Nếu chạy thêm một stack riêng trên cùng host, đặt `VIETGEO_NETWORK` thành tên khác để tránh trùng mạng.
+
 ### Log, cache và xuất dữ liệu trong container
 
 ```sh
@@ -116,6 +118,8 @@ Workflow [CI and deploy VietGeo](.github/workflows/deploy.yml) kiểm tra Rust t
 Trong `~/nhathaodev/vietgeo`, **giữ `docker-compose.yml` và `.env` hiện có**. Dùng [mẫu Compose deploy](deploy/docker-compose.yml) để bổ sung hai service `api` và `migrate` cùng tham chiếu `${VIETGEO_IMAGE}`; không thay nguyên file nếu đang có service PostgreSQL hoặc cấu hình cần giữ. Mẫu không tạo DB mới. PostgreSQL phải chạy và truy cập được từ hai container; nếu DB cùng Compose, URL dùng hostname service (ví dụ `db`), không dùng `localhost`. Khởi động DB trước khi chạy pipeline: script deploy không khởi động hoặc recreate DB.
 
 Đối chiếu [mẫu env VPS](deploy/.env.example) với `.env` trong `~/nhathaodev/vietgeo` và chỉ thêm các biến còn thiếu; **không ghi đè `.env` hiện có**. Nếu thiết lập thư mục mới chưa có `.env`, sao chép mẫu thành `.env`, điền giá trị thật và giới hạn quyền đọc (`chmod 600 .env`). Không đưa `.env` lên Git. Mẫu này dùng cho VPS, không thay `.env.docker.example` của Compose local.
+
+Compose VPS cũng mặc định dùng `vietgeo_network`. Nếu đổi tên mạng trên một stack đang chạy, tạo lại các container bằng cấu hình mới, giữ nguyên volume PostgreSQL. Chỉ xóa mạng cũ sau khi API healthy và không còn container kết nối.
 
 | Biến | Dùng cho |
 |---|---|
