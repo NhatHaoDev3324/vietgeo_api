@@ -27,8 +27,8 @@ Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 t�
 | `data/v1/provinces.json`, `data/v1/districts.json`, `data/v1/wards.json` | Khớp schema nhập v1; giữ nguyên trường, nội dung và quan hệ. |
 | `data/v2/provinces.json` | Nguồn chuẩn v2, 34 dòng; giữ tên, mã, loại và số wards báo cáo. |
 | `data/v2/wards.json` | Nguồn chuẩn v2, 3.321 dòng. Tách đúng một tiền tố đã kiểm tra theo loại: `Phường`, `Xã` hoặc `Đặc khu`; giữ nguyên toàn bộ tên nguồn trong `full_name`. |
-| `data/v2/manifest.json` | Chỉ ghi xuất xứ, giấy phép và ngày của nguồn; không tham gia nhập liệu. |
-| `data/provinces.json`, `data/wards.json`, `data/manifest.json` | Gộp vào nguồn chuẩn dưới `data/v2/`; bỏ bản sao và metadata định danh bản dữ liệu. |
+| `data/provinces.json`, `data/wards.json` | Gộp vào nguồn chuẩn dưới `data/v2/`; bỏ bản sao. |
+| `data/manifest.json`, `data/v2/manifest.json` | Đã bỏ; thông tin xuất xứ v2 được ghi ở mục trên. |
 | `package.json` | Manifest lệnh dự án, không chứa bản ghi địa giới; cập nhật lệnh nạp danh mục. |
 
 Tệp ward v2 giữ `type` và `parent_code` để nhập dữ liệu và thiết lập quan hệ. Bỏ `parent_full_name` vì 3.321/3.321 dòng khớp với tên tỉnh tham chiếu. `area_km2` là số JSON. Nguồn để trống dân số của `20333` (Đặc khu Hoàng Sa); lưu `null`, không gán `0` hay suy đoán. Giữ đủ mã bưu chính, diện tích, dân số nguồn và trích dẫn trong các hồ sơ PostgreSQL, dù không trả `profile` trong API.

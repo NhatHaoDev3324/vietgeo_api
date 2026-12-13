@@ -136,8 +136,6 @@ impl Server {
         check_filters(client, v1, v2).await;
         check_invalid_requests(client).await;
 
-        // Read every detail against the same source rows as both list shapes. Use
-        // concurrent persistent connections so thousands of requests stay bounded.
         let address = client.address;
         let ((), (), (), ()) = tokio::join!(
             check_details(address, &routes, 0),
@@ -296,8 +294,6 @@ fn code(unit: &Value) -> &str {
 fn assert_unit(actual: &Value, expected: &Value, children: Option<&str>) {
     let code = code(expected);
     let object = actual.as_object().expect("unit must be an object");
-    // Checking the full key count at every node rejects dataset_version, profile,
-    // level, type, parent_code and any other non-contract field recursively.
     assert_eq!(
         object.len(),
         if children.is_some() { 4 } else { 3 },

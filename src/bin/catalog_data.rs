@@ -46,25 +46,29 @@ async fn import_v1(dir: &Path) -> Result<()> {
         if rows.iter().any(|unit| unit.level != level) {
             return Err(format!("{file} must contain only level {level} units").into());
         }
+        if level == 1 && rows.iter().any(|unit| unit.parent_code.is_some()) {
+            return Err(format!("{file}: provinces cannot have a parent_code").into());
+        }
         levels.push(rows);
     }
 
     let mut conn = connect_session(&ENV.database).await?;
     let mut tx = conn.begin().await?;
-    // Serialize refreshes. Readers continue seeing the old committed catalog until commit.
-    sqlx::query("LOCK TABLE pre_merge_units IN SHARE ROW EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE administrative_units_v1 IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM pre_merge_units")
+    sqlx::query("DELETE FROM administrative_units_v1")
         .execute(&mut *tx)
         .await?;
     for (file, rows) in V1_FILES.into_iter().zip(&levels) {
         sqlx::query(
-            r#"INSERT INTO pre_merge_units (level, code, name, full_name, type_key, parent_code)
-               SELECT level, code, name, full_name, "type", parent_code
+            r#"INSERT INTO administrative_units_v1 (level, code, name, full_name, type_key, parent_id)
+               SELECT unit.level, unit.code, unit.name, unit.full_name, unit."type", parent.id
                FROM jsonb_to_recordset($1) AS unit(
                    level smallint, code text, name text, full_name text, "type" text, parent_code text
-               )"#,
+               )
+               LEFT JOIN administrative_units_v1 parent
+                   ON parent.level = unit.level - 1 AND parent.code = unit.parent_code"#,
         )
         .bind(Json(rows))
         .execute(&mut *tx)
@@ -113,11 +117,10 @@ async fn import_v2(dir: &Path) -> Result<()> {
     let wards: Vec<CurrentWard> = read_rows(dir, "wards.json")?;
     let mut conn = connect_session(&ENV.database).await?;
     let mut tx = conn.begin().await?;
-    // All v2 rows change together. Lock concurrent refreshes out, not readers.
-    sqlx::query("LOCK TABLE administrative_units IN SHARE ROW EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE administrative_units_v2 IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM administrative_units")
+    sqlx::query("DELETE FROM administrative_units_v2")
         .execute(&mut *tx)
         .await?;
     sqlx::query(
@@ -126,10 +129,10 @@ async fn import_v2(dir: &Path) -> Result<()> {
                    code text, name text, full_name text, "type" text, reported_ward_count integer
                )
            ), provinces AS (
-               INSERT INTO administrative_units (level, code, name, full_name, type_key)
+               INSERT INTO administrative_units_v2 (level, code, name, full_name, type_key)
                SELECT 1, code, name, full_name, "type" FROM input RETURNING id, code
            )
-           INSERT INTO province_profiles (unit_id, reported_ward_count)
+           INSERT INTO province_details_v2 (unit_id, reported_ward_count)
            SELECT id, reported_ward_count FROM provinces JOIN input USING (code)"#,
     )
     .bind(Json(&provinces))
@@ -143,19 +146,19 @@ async fn import_v2(dir: &Path) -> Result<()> {
                    postal_code text, area_km2 numeric, reported_population bigint, source_citation text
                )
            ), new_documents AS (
-               INSERT INTO legal_documents (citation)
+               INSERT INTO legal_documents_v2 (citation)
                SELECT DISTINCT source_citation FROM input
-               WHERE NOT EXISTS (SELECT FROM legal_documents d WHERE d.citation = input.source_citation)
+               WHERE NOT EXISTS (SELECT FROM legal_documents_v2 d WHERE d.citation = input.source_citation)
                RETURNING id, citation
            ), documents AS (
-               SELECT id, citation FROM legal_documents UNION ALL SELECT id, citation FROM new_documents
+               SELECT id, citation FROM legal_documents_v2 UNION ALL SELECT id, citation FROM new_documents
            ), wards AS (
-               INSERT INTO administrative_units (level, code, name, full_name, type_key, parent_id)
+               INSERT INTO administrative_units_v2 (level, code, name, full_name, type_key, parent_id)
                SELECT 2, input.code, input.name, input.full_name, input."type", parent.id
-               FROM input LEFT JOIN administrative_units parent ON parent.level = 1 AND parent.code = input.parent_code
+               FROM input LEFT JOIN administrative_units_v2 parent ON parent.level = 1 AND parent.code = input.parent_code
                RETURNING id, code
            )
-           INSERT INTO ward_profiles (unit_id, postal_code, area_km2, reported_population, legal_document_id)
+           INSERT INTO ward_details_v2 (unit_id, postal_code, area_km2, reported_population, legal_document_id)
            SELECT wards.id, postal_code, area_km2, reported_population, doc.id
            FROM wards JOIN input USING (code) LEFT JOIN documents doc ON doc.citation = input.source_citation"#,
     )
@@ -165,8 +168,8 @@ async fn import_v2(dir: &Path) -> Result<()> {
     .map_err(|error| format!("wards.json: {error}"))?;
     let mismatch: Option<(String, i32, i64)> = sqlx::query_as(
         "SELECT p.code, profile.reported_ward_count, count(w.id)
-         FROM administrative_units p JOIN province_profiles profile ON profile.unit_id = p.id
-         LEFT JOIN administrative_units w ON w.parent_id = p.id
+         FROM administrative_units_v2 p JOIN province_details_v2 profile ON profile.unit_id = p.id
+         LEFT JOIN administrative_units_v2 w ON w.parent_id = p.id
          GROUP BY p.code, profile.reported_ward_count
          HAVING count(w.id) <> profile.reported_ward_count
          ORDER BY p.code LIMIT 1",
@@ -179,8 +182,8 @@ async fn import_v2(dir: &Path) -> Result<()> {
         );
     }
     sqlx::query(
-        "DELETE FROM legal_documents d
-         WHERE NOT EXISTS (SELECT FROM ward_profiles w WHERE w.legal_document_id = d.id)",
+        "DELETE FROM legal_documents_v2 d
+         WHERE NOT EXISTS (SELECT FROM ward_details_v2 w WHERE w.legal_document_id = d.id)",
     )
     .execute(&mut *tx)
     .await?;
@@ -191,9 +194,11 @@ async fn import_v2(dir: &Path) -> Result<()> {
 
 async fn historical_rows(tx: &mut Transaction<'_, Postgres>, level: i16) -> Result<Vec<JsonRow>> {
     let rows = sqlx::query_scalar(
-        "SELECT json_build_object('level', level, 'code', code, 'name', name, 'full_name', full_name,
-                                  'type', type_key, 'parent_code', parent_code)
-         FROM pre_merge_units WHERE level = $1 ORDER BY code",
+        "SELECT json_build_object('level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
+                                  'type', u.type_key, 'parent_code', parent.code)
+         FROM administrative_units_v1 u
+         LEFT JOIN administrative_units_v1 parent ON parent.id = u.parent_id
+         WHERE u.level = $1 ORDER BY u.code",
     )
     .bind(level)
     .fetch_all(&mut **tx)
@@ -206,7 +211,7 @@ async fn current_rows(tx: &mut Transaction<'_, Postgres>) -> Result<(Vec<JsonRow
         "SELECT json_build_object(
              'code', u.code, 'name', u.name, 'full_name', u.full_name, 'type', u.type_key,
              'reported_ward_count', p.reported_ward_count)
-         FROM administrative_units u JOIN province_profiles p ON p.unit_id = u.id
+         FROM administrative_units_v2 u JOIN province_details_v2 p ON p.unit_id = u.id
          ORDER BY u.code",
     )
     .fetch_all(&mut **tx)
@@ -216,14 +221,14 @@ async fn current_rows(tx: &mut Transaction<'_, Postgres>) -> Result<(Vec<JsonRow
              'code', u.code, 'name', u.name, 'full_name', u.full_name, 'type', u.type_key,
              'parent_code', parent.code, 'postal_code', w.postal_code, 'area_km2', w.area_km2,
              'reported_population', w.reported_population, 'source_citation', doc.citation)
-         FROM administrative_units u JOIN ward_profiles w ON w.unit_id = u.id
-         JOIN administrative_units parent ON parent.id = u.parent_id
-         JOIN legal_documents doc ON doc.id = w.legal_document_id
+         FROM administrative_units_v2 u JOIN ward_details_v2 w ON w.unit_id = u.id
+         JOIN administrative_units_v2 parent ON parent.id = u.parent_id
+         JOIN legal_documents_v2 doc ON doc.id = w.legal_document_id
          ORDER BY u.code",
     )
     .fetch_all(&mut **tx)
     .await?;
-    let units: i64 = sqlx::query_scalar("SELECT count(*) FROM administrative_units")
+    let units: i64 = sqlx::query_scalar("SELECT count(*) FROM administrative_units_v2")
         .fetch_one(&mut **tx)
         .await?;
     if units != (provinces.len() + wards.len()) as i64 {

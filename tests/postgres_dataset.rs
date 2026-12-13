@@ -2,6 +2,7 @@ use bigdecimal::BigDecimal;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use std::{
+    collections::BTreeSet,
     env, fs,
     net::IpAddr,
     path::Path,
@@ -26,6 +27,9 @@ const MIGRATIONS: [&str; 5] = [
     "0004_retire_dataset_source_metadata.sql",
     "0005_split_administrative_catalogs.sql",
 ];
+const MIGRATION_6: &str = "0006_retire_dataset_versioning.sql";
+const MIGRATION_7: &str = "0007_clarify_catalog_table_names.sql";
+const MIGRATION_8: &str = "0008_share_unit_types.sql";
 const V1_FILES: [&str; 3] = ["provinces.json", "districts.json", "wards.json"];
 const V2_FILES: [&str; 2] = ["provinces.json", "wards.json"];
 const WAIT: Duration = Duration::from_secs(20);
@@ -160,7 +164,6 @@ fn assert_rows(label: &str, actual: &[Value], expected: &[Value]) {
                 .get(key)
                 .unwrap_or_else(|| panic!("{label}: unit {} missing {key}", code(expected)));
             if key == "area_km2" {
-                // Compare decimal values without a float conversion or a requirement on scale.
                 let decimal =
                     |v: &Value| BigDecimal::from_str(v.as_number().unwrap().as_str()).unwrap();
                 assert_eq!(
@@ -198,7 +201,7 @@ fn assert_tracking(rows: &[TrackingRow], last: usize) {
     }
 }
 
-async fn assert_no_registry(db: &mut PgConnection) {
+async fn assert_catalog_schema(db: &mut PgConnection) {
     let retired: Vec<String> = sqlx::query_scalar(
         "SELECT relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND (c.relname LIKE 'dataset_%' OR c.relname LIKE '%dataset_version%')",
@@ -219,41 +222,51 @@ async fn assert_no_registry(db: &mut PgConnection) {
         columns.is_empty(),
         "version columns still present: {columns:?}"
     );
-    let units: Vec<String> = sqlx::query_scalar(
-        "SELECT column_name::text FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = 'administrative_units' AND is_generated = 'NEVER'
-         ORDER BY column_name COLLATE \"C\"",
+    let schemas: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_object_agg(column_name, jsonb_build_array(
+             data_type, is_nullable, identity_generation, generation_expression))
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name IN ('administrative_units_v1', 'administrative_units_v2')
+         GROUP BY table_name ORDER BY table_name",
     )
-    .fetch_all(db).await.unwrap();
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert_eq!(schemas.len(), 2);
     assert_eq!(
-        units,
-        [
+        schemas[0], schemas[1],
+        "both unit tables must have the same columns"
+    );
+    let schema = schemas[0].as_object().unwrap();
+    assert_eq!(
+        schema.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        BTreeSet::from([
             "code",
             "full_name",
             "id",
             "level",
             "name",
             "parent_id",
+            "parent_level",
             "type_key"
-        ]
+        ]),
     );
 }
 
-async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path) {
+async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_dir: &Path) {
     h.migrate(migrations, 0).await;
-    assert_tracking(&tracking(db).await, 6);
-    assert_no_registry(db).await;
+    assert_tracking(&tracking(db).await, 9);
+    assert_catalog_schema(db).await;
     let mut server = api::Server::start(h).await;
     server.check_empty().await;
-    seed_v1(db).await;
+    h.catalog("import-v1", v1_dir, 0).await;
     server.check_not_ready().await;
     server.stop().await;
 
-    // Only remove objects created above, and never cascade into anything else.
     execute(
         db,
-        "DROP TABLE public.ward_profiles, public.province_profiles, public.legal_documents,
-                 public.administrative_units, public.administrative_types, public.pre_merge_units,
+        "DROP TABLE public.ward_details_v2, public.province_details_v2, public.legal_documents_v2,
+                 public.administrative_units_v2, public.unit_types, public.administrative_units_v1,
                  public._sqlx_migrations",
     )
     .await;
@@ -307,21 +320,11 @@ async fn seed_legacy(db: &mut PgConnection) {
         JOIN dataset_versions v USING (version_key)
         JOIN administrative_units u ON u.dataset_version_id = v.id AND u.level = 2 AND u.code = w.code
         JOIN legal_documents d USING (citation);
-    "#).await;
-    seed_v1(db).await;
-}
-
-async fn seed_v1(db: &mut PgConnection) {
-    execute(
-        db,
-        "
         INSERT INTO pre_merge_units (level, code, name, full_name, type_key, parent_code) VALUES
-            (1, '00', 'Di sản', 'Tỉnh Di sản', 'province', NULL),
-            (2, '000', 'Di sản', 'Huyện Di sản', 'district', '00'),
-            (3, '00000', 'Di sản', 'Xã Di sản', 'commune', '000');
-    ",
-    )
-    .await;
+             (1, '00', 'Di sản', 'Tỉnh Di sản', 'province', NULL),
+             (2, '000', 'Di sản', 'Huyện Di sản', 'district', '00'),
+             (3, '00000', 'Di sản', 'Xã Di sản', 'commune', '000');
+    "#).await;
 }
 
 async fn legacy_image(db: &mut PgConnection) -> Value {
@@ -368,7 +371,6 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
             "UPDATE province_profiles SET reported_ward_count = 1 WHERE unit_id = (SELECT id FROM administrative_units WHERE level = 1 AND code = '00')",
         ),
         (
-            // This one fails after deleting inactive data and removing version columns.
             "late migration write failure",
             "ALTER TABLE administrative_units ADD CONSTRAINT acceptance_block_backfill CHECK (level <> 2 OR full_name IS NULL)",
             "ALTER TABLE administrative_units DROP CONSTRAINT acceptance_block_backfill",
@@ -395,13 +397,48 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
         execute(db, repair).await;
     }
 
+    fs::copy(migrations.join(MIGRATION_6), old.join(MIGRATION_6)).unwrap();
+    h.migrate(&old, 0).await;
+    let before_rename = tracking(db).await;
+    assert_tracking(&before_rename, 6);
+    assert_eq!(&before_rename[..5], first.as_slice());
+    let old_units: i64 =
+        sqlx::query_scalar("SELECT 'public.administrative_units'::regclass::oid::bigint")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap();
+
+    fs::copy(migrations.join(MIGRATION_7), old.join(MIGRATION_7)).unwrap();
+    h.migrate(&old, 0).await;
+    let new_units: (i64, bool) = sqlx::query_as(
+        "SELECT 'public.administrative_units_v2'::regclass::oid::bigint,
+                to_regclass('public.administrative_units') IS NULL",
+    )
+    .fetch_one(&mut *db)
+    .await
+    .unwrap();
+    assert_eq!(
+        new_units,
+        (old_units, true),
+        "v2 table must be renamed in place"
+    );
+    let before_share = tracking(db).await;
+    assert_tracking(&before_share, 7);
+    assert_eq!(&before_share[..6], before_rename.as_slice());
+
+    fs::copy(migrations.join(MIGRATION_8), old.join(MIGRATION_8)).unwrap();
+    h.migrate(&old, 0).await;
+    let before_align = tracking(db).await;
+    assert_tracking(&before_align, 8);
+    assert_eq!(&before_align[..7], before_share.as_slice());
+
     h.migrate(migrations, 0).await;
     let upgraded = tracking(db).await;
-    assert_tracking(&upgraded, 6);
-    assert_eq!(&upgraded[..5], first.as_slice());
+    assert_tracking(&upgraded, 9);
+    assert_eq!(&upgraded[..8], before_align.as_slice());
     h.migrate(migrations, 0).await;
     assert_eq!(tracking(db).await, upgraded);
-    assert_no_registry(db).await;
+    assert_catalog_schema(db).await;
 
     let provinces = [
         json!({"code":"00", "name":"Số Không", "full_name":"Tỉnh Số Không", "type":"province",
@@ -424,25 +461,32 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
     );
     assert_rows("upgraded wards", &database_rows(db, V2_WARDS).await, &wards);
     let docs: Vec<String> =
-        sqlx::query_scalar("SELECT citation FROM legal_documents ORDER BY citation")
+        sqlx::query_scalar("SELECT citation FROM legal_documents_v2 ORDER BY citation")
             .fetch_all(&mut *db)
             .await
             .unwrap();
     assert_eq!(docs, ["active only", "shared"]);
-    for (level, expected) in [(1, "00"), (2, "000"), (3, "00000")] {
+    for (level, expected, parent) in [
+        (1, "00", None),
+        (2, "000", Some("00")),
+        (3, "00000", Some("000")),
+    ] {
         let rows = historical_rows(db, level).await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["level"], level);
         assert_eq!(rows[0]["code"], expected);
         assert_eq!(rows[0]["name"], "Di sản");
+        assert_eq!(rows[0]["parent_code"], json!(parent));
     }
 }
 
 async fn historical_rows(db: &mut PgConnection, level: i16) -> Vec<Value> {
     sqlx::query_scalar(
-        "SELECT json_build_object('level', level, 'code', code, 'name', name, 'full_name', full_name,
-                'type', type_key, 'parent_code', parent_code)
-         FROM pre_merge_units WHERE level = $1 ORDER BY code",
+        "SELECT json_build_object('level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
+                'type', u.type_key, 'parent_code', parent.code)
+         FROM administrative_units_v1 u
+         LEFT JOIN administrative_units_v1 parent ON parent.id = u.parent_id
+         WHERE u.level = $1 ORDER BY u.code",
     )
     .bind(level)
     .fetch_all(db)
@@ -453,14 +497,14 @@ async fn historical_rows(db: &mut PgConnection, level: i16) -> Vec<Value> {
 const V2_PROVINCES: &str =
     "SELECT json_build_object('code', u.code, 'name', u.name, 'full_name', u.full_name,
             'type', u.type_key, 'reported_ward_count', p.reported_ward_count)
-     FROM administrative_units u LEFT JOIN province_profiles p ON p.unit_id = u.id
+     FROM administrative_units_v2 u LEFT JOIN province_details_v2 p ON p.unit_id = u.id
      WHERE u.level = 1 ORDER BY u.code";
 const V2_WARDS: &str =
     "SELECT json_build_object('code', u.code, 'name', u.name, 'full_name', u.full_name,
             'type', u.type_key, 'parent_code', p.code, 'postal_code', w.postal_code, 'area_km2', w.area_km2,
             'reported_population', w.reported_population, 'source_citation', d.citation)
-     FROM administrative_units u LEFT JOIN administrative_units p ON p.id = u.parent_id
-     LEFT JOIN ward_profiles w ON w.unit_id = u.id LEFT JOIN legal_documents d ON d.id = w.legal_document_id
+     FROM administrative_units_v2 u LEFT JOIN administrative_units_v2 p ON p.id = u.parent_id
+     LEFT JOIN ward_details_v2 w ON w.unit_id = u.id LEFT JOIN legal_documents_v2 d ON d.id = w.legal_document_id
      WHERE u.level = 2 ORDER BY u.code";
 
 async fn database_rows(db: &mut PgConnection, statement: &str) -> Vec<Value> {
@@ -475,8 +519,8 @@ async fn assert_database(db: &mut PgConnection, v1: &[Vec<Value>; 3], v2: &[Vec<
         assert_rows(file, &database_rows(db, statement).await, rows);
     }
     let orphan_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM legal_documents d WHERE NOT EXISTS (
-             SELECT FROM ward_profiles w WHERE w.legal_document_id = d.id
+        "SELECT count(*) FROM legal_documents_v2 d WHERE NOT EXISTS (
+             SELECT FROM ward_details_v2 w WHERE w.legal_document_id = d.id
          )",
     )
     .fetch_one(db)
@@ -489,80 +533,107 @@ async fn check_constraints(db: &mut PgConnection) {
     for (label, statement, state) in [
         (
             "v2 name not null",
-            "UPDATE administrative_units SET name = NULL WHERE level = 2",
+            "UPDATE administrative_units_v2 SET name = NULL WHERE level = 2",
             "23502",
         ),
         (
             "v2 full name not null",
-            "UPDATE administrative_units SET full_name = NULL WHERE level = 2",
+            "UPDATE administrative_units_v2 SET full_name = NULL WHERE level = 2",
             "23502",
         ),
         (
             "v2 base name prefix",
-            "UPDATE administrative_units SET name = 'Phường Phường Mẫu', full_name = 'Phường Phường Phường Mẫu' WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET name = 'Phường Phường Mẫu', full_name = 'Phường Phường Phường Mẫu' WHERE code = '00008'",
             "23514",
         ),
         (
             "v2 full name mismatch",
-            "UPDATE administrative_units SET full_name = 'Xã Mẫu' WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET full_name = 'Xã Mẫu' WHERE code = '00008'",
             "23514",
         ),
         (
             "v2 code format",
-            "UPDATE administrative_units SET code = '08' WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET code = '08' WHERE code = '00008'",
             "23514",
         ),
         (
             "v2 ward parent required",
-            "UPDATE administrative_units SET parent_id = NULL WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET parent_id = NULL WHERE code = '00008'",
             "23514",
         ),
         (
             "v2 correct-level parent required",
-            "UPDATE administrative_units SET parent_id = (SELECT id FROM administrative_units WHERE code = '20333') WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET parent_id = (SELECT id FROM administrative_units_v2 WHERE code = '20333') WHERE code = '00008'",
             "23503",
         ),
         (
             "v2 unique level and code",
-            "UPDATE administrative_units SET code = '20333' WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET code = '20333' WHERE code = '00008'",
             "23505",
         ),
         (
             "v2 identity primary key",
-            "INSERT INTO administrative_units (id, level, code, name, full_name, type_key)
+            "INSERT INTO administrative_units_v2 (id, level, code, name, full_name, type_key)
             OVERRIDING SYSTEM VALUE SELECT id, 1, '02', 'Kiểm tra', 'Tỉnh Kiểm tra', 'province'
-            FROM administrative_units WHERE level = 1 AND code = '01'",
+            FROM administrative_units_v2 WHERE level = 1 AND code = '01'",
             "23505",
         ),
         (
             "v2 ward profile level FK",
-            "UPDATE ward_profiles SET unit_id = (SELECT id FROM administrative_units WHERE level = 1 AND code = '00') WHERE unit_id = (SELECT id FROM administrative_units WHERE code = '00008')",
+            "UPDATE ward_details_v2 SET unit_id = (SELECT id FROM administrative_units_v2 WHERE level = 1 AND code = '00') WHERE unit_id = (SELECT id FROM administrative_units_v2 WHERE code = '00008')",
             "23503",
         ),
         (
             "v2 ward document FK",
-            "UPDATE ward_profiles SET legal_document_id = -1",
+            "UPDATE ward_details_v2 SET legal_document_id = -1",
             "23503",
         ),
         (
             "v2 area must be positive",
-            "UPDATE ward_profiles SET area_km2 = 0",
+            "UPDATE ward_details_v2 SET area_km2 = 0",
             "23514",
         ),
         (
-            "v1 primary key",
-            "INSERT INTO pre_merge_units (level, code, name, full_name, type_key, parent_code) VALUES (3, '00000', 'Lặp', 'Xã Lặp', 'commune', '000')",
+            "v1 unique level and code",
+            "INSERT INTO administrative_units_v1 (level, code, name, full_name, type_key, parent_id)
+             SELECT 3, '00000', 'Lặp', 'Xã Lặp', 'commune', id
+             FROM administrative_units_v1 WHERE level = 2 AND code = '000'",
             "23505",
         ),
         (
             "v1 missing parent",
-            "UPDATE pre_merge_units SET parent_code = '999' WHERE code = '00000'",
+            "UPDATE administrative_units_v1 SET parent_id = -1 WHERE code = '00000'",
             "23503",
         ),
         (
-            "v1 incompatible type",
-            "UPDATE pre_merge_units SET type_key = 'special_zone' WHERE code = '00000'",
-            "23514",
+            "v1 parent must have the correct level",
+            "UPDATE administrative_units_v1 SET parent_id = (SELECT id FROM administrative_units_v1 WHERE level = 1 AND code = '00') WHERE code = '00000'",
+            "23503",
+        ),
+        (
+            "v1 rejects v2-only type",
+            "UPDATE administrative_units_v1 SET type_key = 'special_zone' WHERE code = '00000'",
+            "23503",
+        ),
+        (
+            "v1 district type cannot be used for a ward",
+            "UPDATE administrative_units_v1 SET type_key = 'district' WHERE code = '00000'",
+            "23503",
+        ),
+        (
+            "v2 rejects v1-only type",
+            "UPDATE administrative_units_v2 SET type_key = 'district' WHERE code = '00'",
+            "23503",
+        ),
+        (
+            "v1 references its level in the shared dictionary",
+            "UPDATE unit_types SET level_v1 = 2 WHERE key = 'commune'",
+            "23503",
+        ),
+        (
+            "v2 references its level in the shared dictionary",
+            "UPDATE unit_types SET level_v2 = 1 WHERE key = 'commune'",
+            "23503",
         ),
     ] {
         let mut tx = db.begin().await.unwrap();
@@ -589,11 +660,11 @@ async fn check_constraints(db: &mut PgConnection) {
     .await
     .unwrap();
     for (table, columns) in [
-        ("administrative_units", &["level", "code"][..]),
-        ("administrative_units", &["parent_id", "code"]),
-        ("pre_merge_units", &["level", "parent_code", "code"]),
-        ("pre_merge_units", &["parent_level", "parent_code"]),
-        ("ward_profiles", &["legal_document_id"]),
+        ("administrative_units_v2", &["level", "code"][..]),
+        ("administrative_units_v2", &["parent_id", "code"]),
+        ("administrative_units_v1", &["level", "code"]),
+        ("administrative_units_v1", &["parent_id", "code"]),
+        ("ward_details_v2", &["legal_document_id"]),
     ] {
         assert!(
             indexes.iter().any(|(t, keys)| {
@@ -610,6 +681,34 @@ async fn check_failed_import(
     v1: &[Vec<Value>; 3],
     v2: &[Vec<Value>; 2],
 ) {
+    let corrupt_v1 = h.scratch.path().join("corrupt-v1");
+    fs::create_dir(&corrupt_v1).unwrap();
+    for (file, rows) in V1_FILES.into_iter().zip(v1) {
+        fs::write(corrupt_v1.join(file), serde_json::to_vec(rows).unwrap()).unwrap();
+    }
+    let mut province = v1[0][0].clone();
+    province["parent_code"] = json!("01");
+    fs::write(
+        corrupt_v1.join(V1_FILES[0]),
+        serde_json::to_vec(&[province]).unwrap(),
+    )
+    .unwrap();
+    h.catalog("import-v1", &corrupt_v1, 1).await;
+    fs::write(
+        corrupt_v1.join(V1_FILES[0]),
+        serde_json::to_vec(&v1[0]).unwrap(),
+    )
+    .unwrap();
+    let mut ward_v1 = v1[2][0].clone();
+    ward_v1["parent_code"] = json!("000");
+    fs::write(
+        corrupt_v1.join(V1_FILES[2]),
+        serde_json::to_vec(&[ward_v1]).unwrap(),
+    )
+    .unwrap();
+    h.catalog("import-v1", &corrupt_v1, 1).await;
+    assert_database(db, v1, v2).await;
+
     let corrupt = h.scratch.path().join("corrupt-v2");
     fs::create_dir(&corrupt).unwrap();
     let mut ward = v2[1][0].clone();
@@ -634,8 +733,6 @@ async fn check_failed_import(
     h.catalog("import-v2", &corrupt, 1).await;
     assert_database(db, v1, v2).await;
 
-    // The source is now structurally valid, but a bad postal code hits a
-    // database-only check when the refresh has already started replacing rows.
     ward["parent_code"] = original_parent;
     ward["postal_code"] = json!("00000");
     ward["source_citation"] = json!("acceptance failed import only");
@@ -644,7 +741,7 @@ async fn check_failed_import(
         serde_json::to_vec(&[&ward]).unwrap(),
     )
     .unwrap();
-    execute(db, "ALTER TABLE ward_profiles ADD CONSTRAINT acceptance_import_postal_check CHECK (postal_code <> '00000') NOT VALID").await;
+    execute(db, "ALTER TABLE ward_details_v2 ADD CONSTRAINT acceptance_import_postal_check CHECK (postal_code <> '00000') NOT VALID").await;
     let failed = h.catalog("import-v2", &corrupt, 1).await;
     let diagnostic = String::from_utf8_lossy(&failed.stderr);
     assert!(
@@ -654,7 +751,7 @@ async fn check_failed_import(
     assert_database(db, v1, v2).await;
     execute(
         db,
-        "ALTER TABLE ward_profiles DROP CONSTRAINT acceptance_import_postal_check",
+        "ALTER TABLE ward_details_v2 DROP CONSTRAINT acceptance_import_postal_check",
     )
     .await;
 }
@@ -691,12 +788,10 @@ async fn postgres_dataset_end_to_end() {
     let v2 = source(&data.join("v2"), V2_FILES, [34, 3321]);
 
     let (h, mut db) = Harness::open(repo).await;
-    check_fresh(&h, &mut db, &migrations).await;
+    check_fresh(&h, &mut db, &migrations, &data.join("v1")).await;
     check_upgrade(&h, &mut db, &migrations).await;
     check_constraints(&mut db).await;
 
-    // Keep the server running across the import: responses must immediately see
-    // both newly committed catalogs, not a cached copy of the migrated fixture.
     let mut server = api::Server::start(&h).await;
     server.check_migrated_fixture().await;
     h.catalog("import-v1", &data.join("v1"), 0).await;

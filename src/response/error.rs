@@ -130,7 +130,6 @@ impl From<sqlx::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        // No caller-supplied serializer or internal error value reaches this envelope.
         let (status, body) = Envelope::<()>::for_code(self.code, None, None, self.errors);
         (status, Json(body)).into_response()
     }

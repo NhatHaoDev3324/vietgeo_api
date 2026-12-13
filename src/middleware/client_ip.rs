@@ -38,7 +38,6 @@ fn forwarded_client(headers: &HeaderMap, trusted: impl Fn(IpAddr) -> bool) -> Op
     let mut hops = 0;
     let mut selected = None;
     for value in headers.get_all(FORWARDED_FOR).iter().rev() {
-        // Include the implicit separator between field lines in the same wire budget.
         bytes += usize::from(hops != 0) + value.len();
         if bytes > MAX_FORWARDING_BYTES {
             return None;
@@ -56,7 +55,6 @@ fn forwarded_client(headers: &HeaderMap, trusted: impl Fn(IpAddr) -> bool) -> Op
             if selected.is_none() && !trusted(ip) {
                 selected = Some(ip);
             }
-            // Continue parsing even after selection: a malformed hop invalidates the chain.
         }
     }
     selected

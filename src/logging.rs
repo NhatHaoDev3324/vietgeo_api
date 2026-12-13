@@ -51,7 +51,6 @@ fn build_subscriber(
         enabled
             && (target == APP_TARGET || target.starts_with(APP_MODULE_PREFIX))
             && (*meta.level() <= level
-                // Keep request context on errors and honor the middleware's own access toggle.
                 || (*meta.level() == Level::INFO
                     && ((meta.is_span() && target == REQUEST_TARGET)
                         || (meta.is_event() && target == ACCESS_TARGET))))
@@ -79,7 +78,6 @@ fn build_subscriber(
 }
 
 fn queued(writer: impl Write + Send + 'static) -> (NonBlocking, WorkerGuard) {
-    // Apply backpressure at capacity instead of silently dropping log records.
     NonBlockingBuilder::default()
         .buffered_lines_limit(QUEUE_RECORDS)
         .lossy(false)
@@ -92,12 +90,10 @@ fn rotating_file(config: &LogConfig) -> Result<FileRotate<AppendTimestamp>, &'st
 
     fs::create_dir_all(&config.directory).map_err(|_| DIRECTORY_ERROR)?;
     let directory = fs::canonicalize(&config.directory).map_err(|_| DIRECTORY_ERROR)?;
-    // file-rotate 0.8 constructs archive paths from their display strings.
     if directory.to_str().is_none() {
         return Err(DIRECTORY_ERROR);
     }
     drop(fs::read_dir(&directory).map_err(|_| DIRECTORY_ERROR)?);
-    // An existing writable active file alone doesn't prove we can create/remove archives.
     tempfile::NamedTempFile::new_in(&directory)
         .and_then(tempfile::NamedTempFile::close)
         .map_err(|_| DIRECTORY_ERROR)?;
@@ -110,20 +106,16 @@ fn rotating_file(config: &LogConfig) -> Result<FileRotate<AppendTimestamp>, &'st
     }
     let mut options = OpenOptions::new();
     options.read(true).create(true).append(true);
-    // The rotator's constructor silently ignores a failed open. Check it synchronously.
     drop(options.open(&active).map_err(|_| FILE_ERROR)?);
 
     let archive_limit = config.max_files - 1;
     let suffixes = AppendTimestamp::default(FileLimit::MaxFiles(archive_limit));
-    // Apply a reduced retention limit on startup rather than waiting for another rotation.
     for archive in suffixes.scan_suffixes(&active).iter().skip(archive_limit) {
         fs::remove_file(archive.to_path(&active)).map_err(|_| "could not prune rotated logs")?;
     }
     Ok(FileRotate::new(
         active,
         suffixes,
-        // Tracing writes each formatted event as one buffer. Finish the crossing event
-        // before rolling so a file can exceed the target by one event but never split it.
         ContentLimit::BytesSurpassed(config.max_bytes),
         Compression::None,
         Some(options),
@@ -154,7 +146,6 @@ mod tests {
         fs::write(&recent_archive, "more recent").unwrap();
         fs::write(&unrelated, "keep me").unwrap();
 
-        // Seed just below the limit; only inspect the newly appended bytes.
         let seed_len = config.max_bytes as u64 - 1;
         {
             let mut file = OpenOptions::new()

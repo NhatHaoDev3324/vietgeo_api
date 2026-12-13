@@ -65,7 +65,7 @@ Chạy các lệnh từ thư mục gốc, sau migrations, với `DATABASE_URL` c
 
 Không có tệp danh mục ở gốc `data/`. Mã tỉnh, huyện và xã là chuỗi có lần lượt 2, 3 và 5 chữ số; giữ số `0` đầu. `name` không có danh xưng, còn `full_name` có danh xưng. `type` dùng các khóa loại như trong [v1](docs/api/v1.md#đơn-vị-và-bộ-lọc) và [v2](docs/api/v2.md#bộ-lọc), không dùng danh xưng tiếng Việt. Ở v2, `area_km2` là số JSON, `reported_population` là số nguyên hoặc `null` nếu nguồn không cung cấp, và `source_citation` giữ trích dẫn theo nguồn. `reported_ward_count` là số đơn vị cấp xã theo nguồn, không phải số đếm lại từ API.
 
-[`data/v2/manifest.json`](data/v2/manifest.json) chỉ ghi URL nguồn, giấy phép, ngày dựng (`built_on`) và mốc bao phủ văn bản (`law_coverage_through`). CLI không cần manifest để nạp và không ghi manifest khi xuất. Hai mốc này không phải ngày hiệu lực. Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết chi tiết đối chiếu nguồn.
+Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồn v2, giấy phép, ngày dựng, mốc bao phủ văn bản và kết quả đối chiếu.
 
 ### Nạp danh mục
 
@@ -86,23 +86,25 @@ cargo run --locked --bin catalog_data -- export ./exported-catalogs
 
 Lệnh xuất các tệp JSON cùng định dạng nguồn vào `<dir>/v1/` và `<dir>/v2/`, sắp theo mã trong từng tệp, không xuất manifest. `bun run dataset:export` dùng `data` làm thư mục đích và ghi đè các tệp danh mục ở đó. Lệnh xuất không thay đổi DB.
 
-### Nâng cấp production với migration 0006
+### Nâng cấp PostgreSQL
 
 Migration 0006 giữ nguyên danh mục v1 và giữ dữ liệu hiện hành v2 cùng hồ sơ đi kèm, đồng thời chuẩn hóa tên v2. Sau khi commit, các snapshot v2 không hoạt động, các bản ghi đăng ký/audit của cơ chế snapshot cũ và cột URL nguồn tùy chọn cũ `administrative_units.source_url` không còn trong DB live. Trích dẫn văn bản của dữ liệu hiện hành vẫn được giữ. Muốn tra cứu hoặc khôi phục dữ liệu đã bỏ, phải giữ bản sao lưu DB trước migration; JSON xuất từ CLI không thay thế bản sao lưu.
+
+Migration `0007` đổi tên bảng để phân biệt v1/v2; `0008` cho hai danh mục dùng chung `unit_types`; `0009` đồng nhất cột và chuyển liên kết cha v1 từ `parent_code` sang `parent_id`, giữ nguyên quan hệ hiện có. Xem [schema hiện hành](docs/architecture/api.md#hai-danh-mục-postgresql). Không cần nạp lại dữ liệu. Cập nhật các truy vấn SQL bên ngoài ứng dụng dùng tên bảng/cột cũ, và dùng binary mới sau khi chạy migration.
 
 1. Lên lịch cửa sổ bảo trì. Ngừng tiến trình import và mọi ghi khác vào DB; rút lưu lượng và dừng API cũ trước khi áp dụng schema mới. Dùng công cụ PostgreSQL cùng major với máy chủ hoặc bản mới hơn có hỗ trợ máy chủ đó. Chuẩn bị kết nối trực tiếp có quyền đọc toàn bộ DB để sao lưu, và kết nối có quyền DDL để chạy migration.
 2. Sao lưu toàn bộ database production bằng `pg_dump` định dạng custom rồi kiểm tra mục lục với `pg_restore --list`. Ví dụ dưới đây dùng dịch vụ libpq `vietgeo-prod` đã cấu hình trỏ đúng DB đích; cấp mật khẩu qua cơ chế xác thực đã cấu hình, không ghi vào lệnh. Dùng tên tệp mới và giữ bản sao ở nơi hạn chế truy cập.
    ```sh
-   pg_dump --dbname="service=vietgeo-prod" --format=custom --file="vietgeo-pre-0006.dump"
-   pg_restore --list "vietgeo-pre-0006.dump"
+   pg_dump --dbname="service=vietgeo-prod" --format=custom --file="vietgeo-pre-upgrade.dump"
+   pg_restore --list "vietgeo-pre-upgrade.dump"
    ```
-   Chỉ tiếp tục khi cả hai lệnh thành công và mục lục chứa schema và dữ liệu cần giữ, gồm registry/audit cũ. `--list` không kiểm chứng khả năng khôi phục dữ liệu; diễn tập khôi phục vào một DB riêng trước khi nâng cấp production.
-3. Với `DATABASE_URL` trỏ đúng DB đã sao lưu, chạy runner sau. Các migration `0001`–`0005` đã phát hành phải giữ nguyên từng byte để khớp checksum SQLx. Nếu checksum lệch, khôi phục đúng artifact cũ, không sửa bản ghi theo dõi hoặc sửa migration đã áp dụng.
+   Chỉ tiếp tục khi cả hai lệnh thành công và mục lục chứa schema và dữ liệu cần giữ, gồm registry/audit cũ nếu nâng cấp từ trước `0006`. `--list` không kiểm chứng khả năng khôi phục dữ liệu; diễn tập khôi phục vào một DB riêng trước khi nâng cấp production.
+3. Với `DATABASE_URL` trỏ đúng DB đã sao lưu, chạy runner sau. Các migration đã phát hành phải giữ nguyên từng byte để khớp checksum SQLx. Nếu checksum lệch, khôi phục đúng artifact cũ, không sửa bản ghi theo dõi hoặc sửa migration đã áp dụng.
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
    Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận migration 0006 trong `_sqlx_migrations`, khởi động binary API mới và kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Không cần nạp lại hai danh mục chỉ vì nâng cấp nếu trước đó cả hai đã có dữ liệu. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
+4. Xác nhận migration `0009` trong `_sqlx_migrations`, khởi động binary API mới và kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Không cần nạp lại hai danh mục chỉ vì nâng cấp nếu trước đó cả hai đã có dữ liệu. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
 
 ## Endpoint
 

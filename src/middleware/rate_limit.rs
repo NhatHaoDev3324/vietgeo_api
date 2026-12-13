@@ -6,7 +6,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Balances use billionths of a token so refill keeps sub-token credit exactly.
 const TOKEN: u64 = 1_000_000_000;
 const MAX_IP_BUCKETS: usize = 16_384;
 const IDLE_TTL: Duration = Duration::from_secs(60);
@@ -25,7 +24,6 @@ impl RateLimiter {
         }
     }
 
-    /// Returns an integral Retry-After delay in seconds when the request is rejected.
     pub(crate) fn check(&self, client: Option<IpAddr>) -> Result<(), u64> {
         let mut table = self.table.lock().expect("rate limiter lock poisoned");
         table.check(client, self.quota, Instant::now())
@@ -88,7 +86,6 @@ impl Table {
                 let bucket = entry.get_mut();
                 let available = bucket.available(quota, now);
                 if available < TOKEN {
-                    // Every configured rate refills at least one token per second.
                     return Err(1);
                 }
                 bucket.tokens = available - TOKEN;
@@ -101,7 +98,6 @@ impl Table {
                 });
             }
             Entry::Vacant(_) => {
-                // Do not let address churn evict active buckets and reset their quota.
                 let until_prune = self.next_prune.duration_since(now);
                 return Err(until_prune.as_secs() + u64::from(until_prune.subsec_nanos() != 0));
             }

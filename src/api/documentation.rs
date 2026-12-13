@@ -41,7 +41,6 @@ const INITIALIZER: &str = r##"SwaggerUIBundle({
   supportedSubmitMethods: ["get"]
 });
 "##;
-// Swagger UI uses inline styles, but all scripts and API requests stay same-origin.
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
     img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
@@ -85,7 +84,6 @@ fn asset(name: &str) -> Response {
             };
             ([(header::CONTENT_TYPE, file.content_type)], bytes).into_response()
         }
-        // Only known vendored files are routed here. Do not expose asset errors.
         Ok(None) | Err(_) => ApiError::internal_server_error().into_response(),
     }
 }

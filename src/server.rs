@@ -12,7 +12,6 @@ pub async fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // Keep log workers alive through connection draining and the final event.
     let _logs = match logging::initialize(&config.log) {
         Ok(guards) => guards,
         Err(error) => {

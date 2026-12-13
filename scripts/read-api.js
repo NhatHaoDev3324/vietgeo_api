@@ -1,8 +1,5 @@
 import { readFileSync } from 'node:fs';
 
-// Bun không tự nạp .env (bunfig.toml tắt), nên đọc APP_HOST/APP_PORT từ .env ở thư mục gốc.
-// Biến môi trường của tiến trình được ưu tiên hơn .env, giống cơ chế cấu hình của Rust;
-// thiếu cả hai thì dùng mặc định local 127.0.0.1:3000.
 function envValue(key) {
   if (process.env[key]) return process.env[key];
   try {
@@ -11,7 +8,6 @@ function envValue(key) {
       if (match && match[1] === key) return match[2].replace(/^"(.*)"$|^'(.*)'$/, '$1$2');
     }
   } catch {
-    // Không có .env thì dùng mặc định bên dưới.
   }
   return undefined;
 }

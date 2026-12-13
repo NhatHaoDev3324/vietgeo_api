@@ -82,7 +82,6 @@ async function main() {
   }
   if (!process.argv.includes('--watch')) return sync();
 
-  // Watch the directory so atomic saves (write + rename) are also picked up.
   let timer;
   let pending = false;
   let running = false;

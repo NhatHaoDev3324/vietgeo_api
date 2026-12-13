@@ -8,11 +8,9 @@ use crate::api::{
 use super::model::{Filter, Sort, UnitRow};
 
 const CURRENT_SELECT: &str = "SELECT u.code, u.name, u.full_name
-    FROM (VALUES (1)) anchor(n) LEFT JOIN administrative_units u ON u.level = ";
-// A null row signals an unavailable catalog, not a failed match. The check uses the
-// same statement snapshot and PostgreSQL only needs it when the join finds no match.
+    FROM (VALUES (1)) anchor(n) LEFT JOIN administrative_units_v2 u ON u.level = ";
 const CURRENT_PRESENCE: &str =
-    " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM administrative_units)";
+    " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM administrative_units_v2)";
 
 fn unit(row: PgRow) -> Result<UnitRow, sqlx::Error> {
     Ok(UnitRow {
@@ -42,10 +40,11 @@ pub(super) async fn historical_tree_rows(
 ) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
         "SELECT u.level, u.code, u.name, u.full_name
-         FROM public.pre_merge_units u
-         LEFT JOIN public.pre_merge_units d ON u.level = 3 AND d.level = 2 AND d.code = u.parent_code
-         ORDER BY CASE u.level WHEN 1 THEN u.code WHEN 2 THEN u.parent_code ELSE d.parent_code END,
-                  CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END NULLS FIRST,
+         FROM public.administrative_units_v1 u
+         LEFT JOIN public.administrative_units_v1 parent ON parent.id = u.parent_id
+         LEFT JOIN public.administrative_units_v1 grandparent ON grandparent.id = parent.parent_id
+         ORDER BY COALESCE(grandparent.code, parent.code, u.code),
+                  CASE u.level WHEN 2 THEN u.code WHEN 3 THEN parent.code END NULLS FIRST,
                   u.level, u.code",
     )
     .try_map(tree_unit)
@@ -56,7 +55,7 @@ pub(super) async fn historical_tree_rows(
 pub(super) async fn current_tree_rows(pool: &PgPool) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
         "SELECT u.level, u.code, u.name, u.full_name
-         FROM administrative_units u LEFT JOIN administrative_units parent ON parent.id = u.parent_id
+         FROM administrative_units_v2 u LEFT JOIN administrative_units_v2 parent ON parent.id = u.parent_id
          ORDER BY COALESCE(parent.code, u.code), u.level, u.code",
     )
     .try_map(tree_unit)
@@ -69,17 +68,21 @@ pub(super) async fn historical_list(
     filter: &Filter<'_>,
 ) -> Result<Vec<UnitRow>, sqlx::Error> {
     let mut query = QueryBuilder::new(
-        "SELECT u.code, u.name, u.full_name FROM public.pre_merge_units u WHERE u.level = ",
+        "SELECT u.code, u.name, u.full_name FROM public.administrative_units_v1 u WHERE u.level = ",
     );
     query.push_bind(filter.level);
     if let Some(code) = filter.parent_code {
         if code.len() == 2 {
             query
-                .push(" AND u.parent_code IN (SELECT code FROM public.pre_merge_units WHERE level = 2 AND parent_code = ")
+                .push(" AND u.parent_id IN (SELECT d.id FROM public.administrative_units_v1 d
+                    WHERE d.parent_id = (SELECT id FROM public.administrative_units_v1 WHERE level = 1 AND code = ")
+                .push_bind(code)
+                .push("))");
+        } else {
+            query
+                .push(" AND u.parent_id = (SELECT id FROM public.administrative_units_v1 WHERE level = 2 AND code = ")
                 .push_bind(code)
                 .push(")");
-        } else {
-            query.push(" AND u.parent_code = ").push_bind(code);
         }
     }
     push_filters(&mut query, filter, true);
@@ -95,11 +98,10 @@ pub(super) async fn current_list(
     query.push_bind(filter.level);
     if let Some(code) = filter.parent_code {
         query
-            .push(" AND u.parent_id = (SELECT id FROM administrative_units WHERE level = 1 AND code = ")
+            .push(" AND u.parent_id = (SELECT id FROM administrative_units_v2 WHERE level = 1 AND code = ")
             .push_bind(code)
             .push(")");
     }
-    // For v2 wards, the full name contains the short name by construction.
     push_filters(&mut query, filter, filter.level == 1);
     query.push(CURRENT_PRESENCE);
     push_sort(&mut query, filter.sort);
@@ -146,7 +148,7 @@ pub(super) async fn historical_detail(
     code: &str,
 ) -> Result<Option<UnitRow>, sqlx::Error> {
     sqlx::query(
-        "SELECT code, name, full_name FROM public.pre_merge_units WHERE level = $1 AND code = $2",
+        "SELECT code, name, full_name FROM public.administrative_units_v1 WHERE level = $1 AND code = $2",
     )
     .bind(level)
     .bind(code)

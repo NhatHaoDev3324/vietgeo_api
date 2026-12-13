@@ -117,7 +117,6 @@ impl HttpConfig {
 
         let trusted_proxies = list(values, "TRUSTED_PROXY_CIDRS", |cidr| {
             let net: IpNet = cidr.parse().ok()?;
-            // Reject both literal and IPv4-mapped default routes.
             let any_v4 = matches!(net, IpNet::V6(v6) if v6.prefix_len() == 96 && v6.network().to_ipv4_mapped().is_some());
             (net.prefix_len() != 0 && !any_v4).then_some(net)
         })?;

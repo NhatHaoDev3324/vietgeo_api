@@ -81,7 +81,6 @@ impl<T: Serialize> IntoResponse for ApiResponse<T> {
             self.data,
             ValidationErrors::default(),
         );
-        // Serialize before applying the status so a failed serializer cannot produce a 2xx.
         match serde_json::to_vec(&body) {
             Ok(bytes) => (status, [(CONTENT_TYPE, "application/json")], bytes).into_response(),
             Err(_) => ApiError::internal_server_error().into_response(),

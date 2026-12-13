@@ -63,7 +63,6 @@ pub(crate) fn apply(router: Router, config: &HttpConfig) -> Router {
         request_timeout: config.request_timeout,
         max_body_bytes: config.max_body_bytes,
     };
-    // Apply after routing so tracing can read the route template, not the URI.
     router.layer(from_fn_with_state(Arc::new(policy), request_policy))
 }
 
@@ -102,7 +101,6 @@ async fn request_policy(
         )
         .await;
         let mut response = result.unwrap_or_else(|_| ApiError::request_timeout().into_response());
-        // Some Axum fallback services bypass method routing's HEAD finalization.
         if head && !response.body().is_end_stream() {
             if let Some(length) = response.body().size_hint().exact() {
                 response
@@ -186,8 +184,6 @@ async fn enforce_body_limit(request: &mut Request, limit: usize) -> Result<(), A
         return Ok(());
     }
 
-    // Validate the actual frames even if the handler would ignore the body. Replay
-    // the bounded frames for extractors without copying their byte buffers.
     let body = std::mem::replace(request.body_mut(), Body::empty());
     let collected = Limited::new(body, limit).collect().await.map_err(|error| {
         if error.is::<LengthLimitError>() {
@@ -333,7 +329,6 @@ fn user_agent_family(headers: &HeaderMap) -> &'static str {
     };
     let bytes = value.as_bytes();
     let products = bytes[..bytes.len().min(MAX_USER_AGENT_BYTES)].split(u8::is_ascii_whitespace);
-    // Product families are constants, never user-controlled text (including versions).
     const FAMILIES: &[(&[u8], &str)] = &[
         (b"Edg/", "Edge"),
         (b"OPR/", "Opera"),

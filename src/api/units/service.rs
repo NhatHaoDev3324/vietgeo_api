@@ -54,7 +54,6 @@ impl Catalog {
                 ));
             }
         }
-        // Historical district/ward lists also accept the compatibility level 1.
         if query
             .level
             .is_some_and(|value| value != level && !(historical && value == 1))
@@ -111,7 +110,6 @@ pub(super) async fn historical_tree(state: &ApiState) -> Result<Vec<HistoricalPr
                     unit: unit.into(),
                     wards: Vec::new(),
                 }),
-            // Parent foreign keys and the sort order put each branch before its children.
             _ => provinces
                 .last_mut()
                 .and_then(|province| province.districts.last_mut())

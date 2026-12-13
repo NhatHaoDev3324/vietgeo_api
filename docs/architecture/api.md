@@ -13,12 +13,20 @@ flowchart LR
 
 ## Hai danh mục PostgreSQL
 
-| Danh mục | Cấu trúc | Ràng buộc cha |
-|---|---|---|
-| V1, trước 01/07/2025 | `public.pre_merge_units` có khóa chính `(level, code)`, cấp tỉnh/huyện/xã lần lượt là `1/2/3`, mã GSO có `2/3/5` chữ số | FK `(parent_level, parent_code)` trỏ lại `(level, code)`; `parent_level` sinh từ cấp của dòng. Tỉnh không có cha; huyện trỏ tới tỉnh, xã trỏ tới huyện. |
-| V2, từ 01/07/2025 | `public.administrative_units` chứa đơn vị hiện hành, với `id` làm khóa chính và `(level, code)` là duy nhất; cấp tỉnh/xã là `1/2`, mã có `2/5` chữ số. `name` và `full_name` đã chuẩn hóa, không `NULL`. `province_profiles`, `ward_profiles` và `legal_documents` giữ hồ sơ và trích dẫn nguồn nội bộ, không xuất hiện trong HTTP. | Tỉnh không có cha; xã dùng `parent_id` trỏ tới tỉnh. Không có cấp huyện. |
+`public.administrative_units_v1` và `public.administrative_units_v2` có cùng các cột: `id`, `level`, `code`, `name`, `full_name`, `type_key`, `parent_id`, `parent_level`. `id` là khóa chính tự sinh; `(level, code)` là duy nhất trong mỗi bảng. Khóa ngoại `(parent_id, parent_level)` trỏ tới `(id, level)` trong chính bảng đó. `parent_level` được sinh từ `level`; tỉnh không có cha.
 
-V1 và v2 nạp từ `data/v1/` và `data/v2/` bằng `catalog_data import-v1` và `catalog_data import-v2`. Mỗi lệnh thay danh mục tương ứng trong một giao dịch. `catalog_data export` đọc cả hai danh mục từ PostgreSQL và ghi tệp cùng định dạng nguồn, không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp production với migration 0006](../../README.md#nâng-cấp-production-với-migration-0006).
+| Danh mục | Cấp và độ dài mã | Quan hệ |
+|---|---|---|
+| V1, trước 01/07/2025 | Tỉnh/huyện/xã: cấp `1/2/3`, mã `2/3/5` chữ số | Tỉnh → huyện → xã |
+| V2, từ 01/07/2025 | Tỉnh/xã: cấp `1/2`, mã `2/5` chữ số | Tỉnh → xã |
+
+Tệp nhập/xuất vẫn dùng `parent_code`. Khi nhập, CLI tra mã cha để lưu `parent_id`; khi xuất, CLI đọc lại mã từ bản ghi cha. API không đổi.
+
+`public.unit_types` là danh mục loại đơn vị dùng chung, mỗi `key` có một dòng. V1 tham chiếu `(key, level_v1)`, còn v2 tham chiếu `(key, level_v2)` qua khóa ngoại. `NULL` nghĩa là loại không dùng ở phiên bản đó. Ví dụ, `ward` ở cấp 3 của v1 và cấp 2 của v2; loại cấp huyện và `township` chỉ có ở v1, `special_zone` chỉ có ở v2.
+
+Các bảng bổ trợ v2: `province_details_v2` lưu số đơn vị cấp xã theo nguồn; `ward_details_v2` lưu mã bưu chính, diện tích, dân số và liên kết đến trích dẫn trong `legal_documents_v2`. API không trả dữ liệu từ các bảng này.
+
+V1 và v2 nạp từ `data/v1/` và `data/v2/` bằng `catalog_data import-v1` và `catalog_data import-v2`. Mỗi lệnh thay danh mục tương ứng trong một giao dịch. `catalog_data export` đọc cả hai danh mục từ PostgreSQL và ghi tệp cùng định dạng nguồn, không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
 
 ## Đường đọc và hiệu năng
 

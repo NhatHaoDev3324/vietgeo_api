@@ -117,7 +117,6 @@ async fn readiness_has_its_own_limit_and_liveness_bypasses_both() {
         let response = app.clone().oneshot(request("/health")).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
     }
-    // The readiness probe is still pending, but it cannot occupy an API slot.
     let response = app.oneshot(request("/data")).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
@@ -133,7 +132,6 @@ async fn timeout_releases_admission_permit() {
     poll_pending(held.as_mut());
     assert_busy(&app.clone().oneshot(request("/data")).await.unwrap());
 
-    // An otherwise idle runtime advances its paused clock to the request deadline.
     let response = held.await.unwrap();
     assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
