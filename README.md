@@ -23,6 +23,123 @@ REST API chỉ đọc danh mục đơn vị hành chính Việt Nam: **v1** cho 
    ```
    Mặc định API nghe tại `http://127.0.0.1:3000` (đổi cổng bằng `APP_PORT` trong `.env`): [Swagger UI](http://127.0.0.1:3000/docs), [liveness](http://127.0.0.1:3000/health), [readiness](http://127.0.0.1:3000/ready). Windows nếu linker không ghi được vào `target`, trong PowerShell đặt `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'VietGeo\cargo-target'` trước lệnh Cargo.
 
+## Chạy bằng Docker Compose
+
+Cần Docker Engine/Docker Desktop đang chạy, Compose v2 có `--wait` và BuildKit. Image build Rust release multi-stage; runtime Debian chạy UID/GID `10001`, không phải root. Compose chỉ publish API tại `127.0.0.1:3000`; PostgreSQL không publish port. Không mở trực tiếp API HTTP ra Internet.
+
+### Chuẩn bị cấu hình và secrets
+
+Copy `.env.docker.example` thành `.env.docker`. Luôn truyền `--env-file .env.docker` để Compose không tự đọc `.env` dùng cho chạy native. File này chỉ chứa cấu hình/path, không cần `DATABASE_URL` hay mật khẩu. Hai mật khẩu được đọc từ Docker secrets dạng file; đây là file plaintext trên host, không phải secret store mã hóa.
+
+Linux/macOS, tạo mật khẩu ngẫu nhiên mới cho **DB mới**:
+
+```sh
+cp .env.docker.example .env.docker
+umask 077
+mkdir -p secrets
+openssl rand -hex 32 > secrets/postgres_password
+openssl rand -hex 32 > secrets/api_password
+```
+
+Trên Docker Engine Linux rootful, file-based Compose secrets giữ quyền của file host: bảo đảm UID `10001` đọc được hai file, chẳng hạn `sudo chown 10001:10001 secrets/postgres_password secrets/api_password` và `sudo chmod 0400 secrets/postgres_password secrets/api_password`. Không làm file world-readable. Docker rootless/user-namespace cần ánh xạ UID tương ứng, không áp mù UID của host.
+
+Windows PowerShell, không in mật khẩu ra terminal:
+
+```powershell
+Copy-Item .env.docker.example .env.docker
+New-Item -ItemType Directory -Force secrets | Out-Null
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+foreach ($name in @("postgres_password", "api_password")) {
+    $bytes = New-Object byte[] 32
+    $rng.GetBytes($bytes)
+    $password = [BitConverter]::ToString($bytes).Replace("-", "")
+    [IO.File]::WriteAllText((Join-Path (Get-Location) "secrets/$name"), $password, [Text.Encoding]::ASCII)
+}
+$rng.Dispose()
+Remove-Variable password, bytes
+```
+
+Hạn chế ACL của thư mục `secrets` cho tài khoản vận hành trên Windows. Không chạy lại đoạn tạo mật khẩu trên DB đang dùng. Init script chỉ chạy khi volume PostgreSQL trống; đổi file không tự đổi mật khẩu role trong DB. Entrypoint URL-encode credentials khi tạo kết nối; không bake secret vào image hoặc truyền mật khẩu bằng build arg.
+
+### Khởi tạo và chạy
+
+Các lệnh dưới đây dành cho **database Compose mới**, không phải lệnh nâng cấp production:
+
+```sh
+docker compose --env-file .env.docker config --quiet
+docker compose --env-file .env.docker build
+docker compose --env-file .env.docker up -d --wait db
+docker compose --env-file .env.docker run --rm migrate
+docker compose --env-file .env.docker run --rm catalog import-v1 data/v1
+docker compose --env-file .env.docker run --rm catalog import-v2 data/v2
+docker compose --env-file .env.docker up -d --wait api
+```
+
+`migrate` và `catalog` là service one-shot trong profile `tools`; `run` service tường minh không cần bật profile. API không tự migration/import khi restart. Init PostgreSQL tạo role `vietgeo_api` chỉ có quyền đọc, kể cả bảng được owner tạo qua các migration sau. CLI dùng credential owner riêng. Mỗi lệnh import vẫn là một transaction riêng.
+
+Image có healthcheck `/ready`; chưa migration/nạp đủ hai danh mục thì API không healthy. Khi đã khởi tạo, dùng `docker compose --env-file .env.docker up -d --wait` để chạy lại mà không nạp lại dữ liệu.
+
+### Log, cache và xuất dữ liệu trong container
+
+```sh
+docker compose --env-file .env.docker ps
+docker compose --env-file .env.docker logs --tail 100 api
+docker compose --env-file .env.docker exec api cat /app/logs/vietgeo-log-health.json
+```
+
+Các named volume giữ PostgreSQL, log/thống kê và bộ export. Cache vẫn ở RAM, reset khi restart; counter hit/miss có trong mục `cache` của file monitor. `docker compose down` giữ các volume; **không dùng `down -v` trên DB cần giữ**.
+
+Xuất vào đường dẫn mới trong volume, rồi copy ra host:
+
+```sh
+docker compose --env-file .env.docker run --name vietgeo-export catalog export /exports/catalog-001
+docker cp vietgeo-export:/exports/catalog-001 ./exported-catalogs
+docker rm vietgeo-export
+```
+
+Chọn tên container/đích mới cho lần xuất tiếp theo; không ghi đè JSON nguồn. Trước nâng cấp DB đang dùng, thực hiện [backup/restore và cửa sổ bảo trì](#nâng-cấp-postgresql), không sửa migration cũ. Khi phát hành image, dùng tag riêng và lưu image digest đã kiểm chứng; base tag nhận patch nên build lại có thể lấy bản vá mới.
+
+Nếu dùng reverse proxy riêng tại host, peer API thấy có thể là gateway Docker chứ không phải `127.0.0.1`. Chỉ đặt `TRUSTED_PROXY_CIDRS` theo địa chỉ proxy thực tế đã xác minh, không tin toàn bộ mạng. `HTTP_PORT` chỉ đổi cổng host; bên trong container vẫn là `3000`. Compose này dành cho một instance API.
+
+## Deploy qua GitHub Actions và Docker Hub
+
+Workflow [CI and deploy VietGeo](.github/workflows/deploy.yml) kiểm tra Rust trên PR và `main`. Khi `main` đạt CI, workflow push image `sha-<commit>` cho `linux/amd64` lên Docker Hub, rồi deploy bằng digest qua SSH dưới user `nhathao` vào `~/nhathaodev/vietgeo`. Kiểm tra `uname -m` trên VPS: cấu hình này dành cho `x86_64`. Không cài hoặc cấu hình Nginx.
+
+### Thiết lập GitHub và SSH
+
+1. Tạo repository trên Docker Hub. Trong GitHub **Settings → Secrets and variables → Actions**, thêm variable `DOCKERHUB_REPOSITORY=<namespace>/<repository>` và hai secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`; token có quyền push repository này.
+2. Tạo GitHub environment **`production`**. Thêm variables `DEPLOY_HOST` (IP/DNS runner kết nối được), `DEPLOY_PORT` (mặc định `22`), và secrets `DEPLOY_SSH_KEY` (private key deploy riêng), `DEPLOY_KNOWN_HOSTS` (dòng host key SSH đã xác minh với máy chủ; dùng `[host]:port` nếu port không phải 22). Có thể yêu cầu duyệt deployment trong environment. Workflow không tự tin host key chưa xác minh.
+3. Thêm public key deploy vào `~/.ssh/authorized_keys` của `nhathao`. Tài khoản này phải chạy được `docker compose version` và Docker không cần `sudo` tương tác; quyền điều khiển Docker tương đương quyền quản trị máy, nên bảo vệ key. Với Docker Hub private, `docker login` trên server dưới đúng user deploy bằng token **chỉ đọc**. Nếu `vix-nuc` chỉ truy cập được từ LAN, cần GitHub runner có đường mạng đến đó; không mở SSH công khai chỉ để workflow chạy.
+
+### Chuẩn bị hai file trên VPS
+
+Trong `~/nhathaodev/vietgeo`, **giữ `docker-compose.yml` và `.env` hiện có**. Dùng [mẫu Compose deploy](deploy/docker-compose.yml) để bổ sung hai service `api` và `migrate` cùng tham chiếu `${VIETGEO_IMAGE}`; không thay nguyên file nếu đang có service PostgreSQL hoặc cấu hình cần giữ. Mẫu không tạo DB mới. PostgreSQL phải chạy và truy cập được từ hai container; nếu DB cùng Compose, URL dùng hostname service (ví dụ `db`), không dùng `localhost`. Khởi động DB trước khi chạy pipeline: script deploy không khởi động hoặc recreate DB.
+
+Đối chiếu [mẫu env VPS](deploy/.env.example) với `.env` trong `~/nhathaodev/vietgeo` và chỉ thêm các biến còn thiếu; **không ghi đè `.env` hiện có**. Nếu thiết lập thư mục mới chưa có `.env`, sao chép mẫu thành `.env`, điền giá trị thật và giới hạn quyền đọc (`chmod 600 .env`). Không đưa `.env` lên Git. Mẫu này dùng cho VPS, không thay `.env.docker.example` của Compose local.
+
+| Biến | Dùng cho |
+|---|---|
+| `VIETGEO_IMAGE` | Image có tag `sha-<commit>` hoặc digest khi chạy Compose thủ công; CI tạm ghi đè bằng digest vừa build, không sửa `.env`. Cập nhật giá trị này nếu muốn lần chạy thủ công dùng cùng bản đã deploy. |
+| `DATABASE_URL` | Role API có quyền đọc danh mục. |
+| `MIGRATION_DATABASE_URL` | Kết nối trực tiếp cùng database, bằng role có quyền chạy migration. Nếu cần import lần đầu, role này cũng cần quyền ghi. |
+| `HTTP_BIND`, `HTTP_PORT` | Mặc định `127.0.0.1:3000`. Nếu truy cập từ máy khác mà không có proxy, dùng IP LAN và giới hạn firewall; HTTP trực tiếp không mã hóa. |
+
+### Thứ tự khởi động
+
+- **CI/CD:** [release.sh](deploy/release.sh) pull đúng image cho `migrate` và `api`, chạy `migrate_database migrations` tới khi thành công, rồi mới cập nhật `api` và chờ `/ready`. Migration lỗi thì pipeline dừng trước bước cập nhật API. Khi chạy mẫu bằng `docker compose up` thủ công, `depends_on: service_completed_successfully` cũng giữ thứ tự này.
+- **DB trống:** chạy quy trình dưới đây một lần trên VPS sau khi xác nhận DB đích. Pipeline không tự import. Nếu chưa có dữ liệu v1/v2, `/ready` sẽ không đạt dù migration thành công.
+- **DB đang được sử dụng:** không chạy hai lệnh import bên dưới. Backup và diễn tập restore trước khi deploy migration có thay đổi schema; nếu schema mới không tương thích với API cũ, chủ động dừng API trong cửa sổ bảo trì trước khi chạy workflow.
+
+```sh
+docker compose pull api migrate
+docker compose run --rm --no-deps migrate
+docker compose run --rm --no-deps migrate catalog_data import-v1 data/v1
+docker compose run --rm --no-deps migrate catalog_data import-v2 data/v2
+docker compose up -d --wait api
+```
+
+Sau deploy, kiểm tra `docker compose ps api` và `curl --fail http://127.0.0.1:3000/ready` trên VPS (đổi cổng nếu đã chỉnh `HTTP_PORT`).
+
 ### Lệnh tắt với Bun
 
 Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun install`. `bun run ready` đọc `APP_HOST`/`APP_PORT` từ `.env` ở thư mục gốc (biến môi trường của tiến trình được ưu tiên hơn); không cấu hình thì dùng mặc định local `127.0.0.1:3000`.
@@ -143,15 +260,13 @@ Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, 
 
 ### Trước khi mở public
 
-Dùng [mẫu Nginx](deploy/nginx.conf) làm file cấu hình riêng cho một API loopback. Thay `server_name`, cổng upstream và đường dẫn chứng chỉ thật. Tạo `logs/` tại prefix của Nginx (Windows tạo cả `temp/` và dùng đường dẫn canonical); kiểm tra bằng `nginx -t -p /đường/dẫn/prefix/ -c /đường/dẫn/nginx.conf` trước khi nạp. Chỉ Nginx được công khai; đặt `TRUSTED_PROXY_CIDRS=127.0.0.1/32` nếu Nginx cùng host và kết nối origin bằng IPv4 loopback. Mẫu đặt lại `X-Forwarded-For`; nếu có thêm load balancer, xác định chuỗi proxy tin cậy trước khi áp quota theo IP.
-
-Mẫu có TLS 1.2/1.3, 32 request đồng thời mỗi IP sau khi đọc đủ header, 512 request mỗi dịch vụ và tối đa 2.048 socket mỗi worker (gồm cả upstream). Header: 5 s; body: 5 s giữa lần đọc; gửi response: 10 s giữa lần ghi; proxy read: 15 s giữa lần đọc upstream. Đây không phải deadline tuyệt đối cho toàn bộ body/response. Các phản hồi transport từ ingress không phải error envelope của API; lỗi do API sinh được chuyển nguyên trạng. Access log ingress không ghi URL/query/header credentials. Hạn chế quyền đọc error log của Nginx vì nó có thể chứa request line khi chẩn đoán kết nối.
+Compose VPS không cấu hình ingress. Giữ HTTP ở loopback hoặc trên mạng riêng có firewall. Nếu mở Internet, dùng TLS và giới hạn kết nối/timeout ở ingress do bạn quản lý; proxy phải đặt lại `X-Forwarded-For` nếu dùng IP client để tính quota.
 
 Giữ PostgreSQL ở mạng riêng. Với nhiều replica, giữ tổng `số replica × DATABASE_MAX_CONNECTIONS` dưới ngân sách kết nối DB sau khi trừ phần dành cho nhập dữ liệu và quản trị. Giữ rate limit ứng dụng; chỉ thêm quota toàn cụm khi đã chọn nơi áp quota và xác minh IP thật.
 
 Đo p95/p99, tỷ lệ `429`/`503`/`504`, acquire pool và tải PostgreSQL với hỗn hợp tra mã, tìm tên và tải cây. Không tăng đồng thời chỉ để giảm `503` nếu p99/acquire đang tăng. Cảnh báo khi `logs/vietgeo-log-health.json` không cập nhật quá 20 s, `queue_full`, `io_errors` hoặc `lost` tăng. `queue_full` nghĩa là producer đã phải chờ, **không** có nghĩa mất log. Chỉ số riêng cho mỗi sink và reset theo PID. Giữ ngân sách shutdown hữu hạn ở supervisor; khi sink treo hoặc process bị kill không thể bảo đảm flush. Chỉ tắt access log ở origin khi đã quyết định ingress có đủ dữ kiện thay thế.
 
-Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) để biết số đo, ca client chậm, danh sách tệp thay đổi và giới hạn chưa kiểm chứng. Probe loopback có giới hạn, chỉ chạy trên staging với CA test: `python scripts/verify-ingress.py --case header --port <cổng-TLS> --ca <cert.pem> --timeout 5` (đổi `header` thành `body` cho kiểm tra body). Ca `receive` cần origin fixture đủ lớn và đối chiếu thời gian/byte trong access log, không dùng để thử trên production.
+Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) để tham khảo số đo và các giới hạn chưa kiểm chứng trên VPS thực tế.
 
 ## Kiểm tra
 

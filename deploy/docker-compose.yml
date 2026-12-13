@@ -1,0 +1,44 @@
+x-runtime: &runtime
+  image: ${VIETGEO_IMAGE:?Set VIETGEO_IMAGE to the Docker Hub image}
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ['/tmp:rw,noexec,nosuid,size=64m']
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  migrate:
+    <<: *runtime
+    command: [migrate_database, migrations]
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL with schema permissions}
+    healthcheck:
+      disable: true
+    restart: 'no'
+
+  api:
+    <<: *runtime
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the API}
+      APP_HOST: '0.0.0.0'
+      APP_PORT: '3000'
+      LOG_DIRECTORY: /app/logs
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CATALOG_CACHE_TTL_SECONDS: ${CATALOG_CACHE_TTL_SECONDS:-300}
+    ports:
+      - '${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-3000}:3000'
+    volumes:
+      - api_logs:/app/logs
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  api_logs:

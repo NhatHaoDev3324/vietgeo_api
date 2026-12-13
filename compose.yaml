@@ -1,0 +1,147 @@
+name: vietgeo
+
+x-runtime: &runtime
+  image: ${VIETGEO_IMAGE:-vietgeo-api:local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+  init: true
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-owner-environment: &owner-environment
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: ${POSTGRES_DB:-vietgeo}
+  DB_USER: ${POSTGRES_USER:-vietgeo_owner}
+  DB_PASSWORD_FILE: /run/secrets/postgres_password
+
+services:
+  db:
+    image: postgres:17-bookworm
+    entrypoint: [/bin/sh, /docker-entrypoint-initdb.d/10-vietgeo.sh, start]
+    command: [postgres]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vietgeo}
+      POSTGRES_USER: ${POSTGRES_USER:-vietgeo_owner}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_API_PASSWORD_FILE: /run/secrets/api_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - postgres_password
+      - api_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./deploy/postgres-init.sh
+        target: /docker-entrypoint-initdb.d/10-vietgeo.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    shm_size: 128mb
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  api:
+    <<: *runtime
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_NAME: VietGeo API
+      APP_HOST: 0.0.0.0
+      APP_PORT: "3000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-vietgeo}
+      DB_USER: vietgeo_api
+      DB_PASSWORD_FILE: /run/secrets/api_password
+      DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-10}
+      DATABASE_MIN_CONNECTIONS: ${DATABASE_MIN_CONNECTIONS:-2}
+      DATABASE_ACQUIRE_TIMEOUT_SECONDS: ${DATABASE_ACQUIRE_TIMEOUT_SECONDS:-5}
+      DATABASE_CONNECT_TIMEOUT_SECONDS: ${DATABASE_CONNECT_TIMEOUT_SECONDS:-5}
+      CATALOG_CACHE_TTL_SECONDS: ${CATALOG_CACHE_TTL_SECONDS:-300}
+      LOG_DIRECTORY: /app/logs
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_MAX_SIZE_MB: ${LOG_MAX_SIZE_MB:-10}
+      LOG_MAX_FILES: ${LOG_MAX_FILES:-10}
+      LOG_CONSOLE_ENABLED: "true"
+      LOG_FILE_ENABLED: "true"
+      ACCESS_LOG_ENABLED: ${ACCESS_LOG_ENABLED:-true}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_SECOND: ${RATE_LIMIT_REQUESTS_PER_SECOND:-10}
+      RATE_LIMIT_BURST_SIZE: ${RATE_LIMIT_BURST_SIZE:-20}
+      HTTP_REQUEST_TIMEOUT_MS: ${HTTP_REQUEST_TIMEOUT_MS:-10000}
+      HTTP_MAX_IN_FLIGHT: ${HTTP_MAX_IN_FLIGHT:-128}
+      HTTP_MAX_BODY_BYTES: ${HTTP_MAX_BODY_BYTES:-16384}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+    secrets:
+      - api_password
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-3000}:3000"
+    volumes:
+      - api_logs:/app/logs
+
+  migrate:
+    <<: *runtime
+    profiles: [tools]
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: [vietgeo-entrypoint, migrate_database]
+    command: [migrations]
+    environment: *owner-environment
+    secrets:
+      - postgres_password
+    healthcheck:
+      disable: true
+
+  catalog:
+    <<: *runtime
+    profiles: [tools]
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: [vietgeo-entrypoint, catalog_data]
+    command: []
+    environment: *owner-environment
+    secrets:
+      - postgres_password
+    volumes:
+      - catalog_exports:/exports
+    healthcheck:
+      disable: true
+
+volumes:
+  postgres_data:
+  api_logs:
+  catalog_exports:
+
+secrets:
+  postgres_password:
+    file: ${POSTGRES_PASSWORD_FILE:-./secrets/postgres_password}
+  api_password:
+    file: ${API_PASSWORD_FILE:-./secrets/api_password}

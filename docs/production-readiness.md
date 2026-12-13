@@ -1,5 +1,7 @@
 # Kiểm chứng production readiness
 
+Đây là báo cáo lịch sử của buổi rehearsal. Mẫu Nginx và script probe dùng trong buổi đo không thuộc luồng Compose VPS hiện tại và đã được gỡ khỏi cây mã. Xem [hướng dẫn deploy hiện hành](../README.md#deploy-qua-github-actions-và-docker-hub).
+
 ## Kết luận
 
 **PARTIAL — đã đạt rehearsal cục bộ, chưa chứng nhận deployment production.** Không dùng database, chứng chỉ hay secrets production. Các bài kiểm thử chạy với binary Rust release, PostgreSQL 17.6 riêng, Nginx/Windows 1.30.9 và TLS được client xác minh bằng CA test. Bản Nginx được tải từ nginx.org và xác minh chữ ký OpenPGP. Native Windows Nginx không đại diện hiệu năng Linux/VPS production. Không commit, push hay triển khai production trong đợt kiểm chứng này.

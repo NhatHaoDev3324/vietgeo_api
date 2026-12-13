@@ -1,3 +1,7 @@
+/.idea/
 /target
 /logs/
 .env
+.env.docker
+/secrets/
+/exported-catalogs/
