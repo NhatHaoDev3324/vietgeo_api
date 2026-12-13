@@ -111,6 +111,20 @@ impl Server {
         let legacy_ward = self.client.array("/api/v1/w/00000").await;
         assert_eq!(legacy_ward.len(), 1);
         assert_eq!(legacy_ward[0]["code"], "00000");
+        for (route, first_code) in [
+            ("/api/v1/", "00"),
+            ("/api/v2/", "00"),
+            ("/api/v1/w/", "00000"),
+            ("/api/v2/w/", "00000"),
+        ] {
+            for _ in 0..2 {
+                assert_eq!(
+                    self.client.array(route).await[0]["code"],
+                    first_code,
+                    "{route}"
+                );
+            }
+        }
     }
 
     pub(super) async fn check_catalogs(&mut self, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {

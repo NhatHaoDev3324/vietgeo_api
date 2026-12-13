@@ -1,3 +1,4 @@
+mod cache;
 mod dto;
 mod handler;
 mod model;
@@ -7,6 +8,8 @@ mod service;
 use axum::{Router, routing::get};
 
 use super::ApiState;
+
+pub(super) use cache::CatalogCache;
 
 pub(super) fn v1_routes() -> Router<ApiState> {
     Router::new()

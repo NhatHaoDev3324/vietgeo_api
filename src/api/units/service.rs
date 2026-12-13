@@ -1,3 +1,5 @@
+use serde::Serialize;
+
 use crate::{
     api::{
         ApiState,
@@ -7,10 +9,11 @@ use crate::{
 };
 
 use super::{
+    cache::{CatalogJson, Slot},
     dto::{
         CurrentProvince, CurrentUnit, DistrictBranch, HistoricalProvince, HistoricalUnit, ListQuery,
     },
-    model::{Filter, Sort},
+    model::{Filter, Sort, UnitRow},
     repository,
 };
 
@@ -94,9 +97,32 @@ impl Catalog {
     }
 }
 
-pub(super) async fn historical_tree(state: &ApiState) -> Result<Vec<HistoricalProvince>, ApiError> {
+async fn catalog_json<T: Serialize>(
+    state: &ApiState,
+    slot: Option<Slot>,
+    load: impl Future<Output = Result<T, ApiError>>,
+) -> Result<CatalogJson, ApiError> {
+    state.cache.get(slot, |slot| async move {
+        Ok(repository::generation(&state.pool, slot.is_historical()).await?)
+    }, load).await
+}
+
+pub(super) async fn historical_tree(state: &ApiState, get: bool) -> Result<CatalogJson, ApiError> {
+    catalog_json(
+        state,
+        get.then_some(Slot::HistoricalTree),
+        load_historical_tree(state),
+    )
+    .await
+}
+
+async fn load_historical_tree(state: &ApiState) -> Result<Vec<HistoricalProvince>, ApiError> {
+    historical_branches(repository::historical_tree_rows(&state.pool).await?)
+}
+
+fn historical_branches(rows: Vec<(i16, UnitRow)>) -> Result<Vec<HistoricalProvince>, ApiError> {
     let mut provinces: Vec<HistoricalProvince> = Vec::new();
-    for (level, unit) in repository::historical_tree_rows(&state.pool).await? {
+    for (level, unit) in rows {
         match level {
             1 => provinces.push(HistoricalProvince {
                 unit: unit.into(),
@@ -104,18 +130,19 @@ pub(super) async fn historical_tree(state: &ApiState) -> Result<Vec<HistoricalPr
             }),
             2 => provinces
                 .last_mut()
-                .expect("province precedes its districts")
+                .ok_or_else(|| invalid_tree("v1", level, "missing province"))?
                 .districts
                 .push(DistrictBranch {
                     unit: unit.into(),
                     wards: Vec::new(),
                 }),
-            _ => provinces
+            3 => provinces
                 .last_mut()
                 .and_then(|province| province.districts.last_mut())
-                .expect("district precedes its wards")
+                .ok_or_else(|| invalid_tree("v1", level, "missing district"))?
                 .wards
                 .push(unit.into()),
+            _ => return Err(invalid_tree("v1", level, "unexpected level")),
         }
     }
     Ok(provinces)
@@ -125,10 +152,18 @@ pub(super) async fn historical_list(
     state: &ApiState,
     query: &ListQuery,
     level: i16,
-) -> Result<Vec<HistoricalUnit>, ApiError> {
+    get: bool,
+) -> Result<CatalogJson, ApiError> {
     let filter = Catalog::Historical.filter(query, level)?;
-    let items = repository::historical_list(&state.pool, &filter).await?;
-    Ok(items.into_iter().map(HistoricalUnit::from).collect())
+    let slot = (get && level == 3 && filter.is_default()).then_some(Slot::HistoricalWard);
+    catalog_json(state, slot, async {
+        let items = repository::historical_list(&state.pool, &filter).await?;
+        Ok(items
+            .into_iter()
+            .map(HistoricalUnit::from)
+            .collect::<Vec<_>>())
+    })
+    .await
 }
 
 pub(super) async fn historical_detail(
@@ -143,17 +178,33 @@ pub(super) async fn historical_detail(
         .ok_or_else(ApiError::not_found)
 }
 
-pub(super) async fn current_tree(state: &ApiState) -> Result<Vec<CurrentProvince>, ApiError> {
+pub(super) async fn current_tree(state: &ApiState, get: bool) -> Result<CatalogJson, ApiError> {
+    catalog_json(
+        state,
+        get.then_some(Slot::CurrentTree),
+        load_current_tree(state),
+    )
+    .await
+}
+
+async fn load_current_tree(state: &ApiState) -> Result<Vec<CurrentProvince>, ApiError> {
+    current_branches(repository::current_tree_rows(&state.pool).await?)
+}
+
+fn current_branches(rows: Vec<(i16, UnitRow)>) -> Result<Vec<CurrentProvince>, ApiError> {
     let mut provinces: Vec<CurrentProvince> = Vec::new();
-    for (level, unit) in repository::current_tree_rows(&state.pool).await? {
-        if level == 1 {
-            provinces.push(CurrentProvince {
+    for (level, unit) in rows {
+        match level {
+            1 => provinces.push(CurrentProvince {
                 unit: unit.into(),
                 wards: Vec::new(),
-            });
-        } else {
-            let province = provinces.last_mut().expect("province precedes its wards");
-            province.wards.push(unit.into());
+            }),
+            2 => provinces
+                .last_mut()
+                .ok_or_else(|| invalid_tree("v2", level, "missing province"))?
+                .wards
+                .push(unit.into()),
+            _ => return Err(invalid_tree("v2", level, "unexpected level")),
         }
     }
     if provinces.is_empty() {
@@ -162,17 +213,31 @@ pub(super) async fn current_tree(state: &ApiState) -> Result<Vec<CurrentProvince
     Ok(provinces)
 }
 
+fn invalid_tree(catalog: &str, level: i16, reason: &str) -> ApiError {
+    tracing::error!(catalog, level, reason, "invalid catalog tree row order");
+    ApiError::internal_server_error()
+}
+
 pub(super) async fn current_list(
     state: &ApiState,
     query: &ListQuery,
     level: i16,
-) -> Result<Vec<CurrentUnit>, ApiError> {
+    get: bool,
+) -> Result<CatalogJson, ApiError> {
     let filter = Catalog::Current.filter(query, level)?;
-    let items = repository::current_list(&state.pool, &filter).await?;
-    if matches!(items.as_slice(), [None]) {
-        return Err(ApiError::dataset_unavailable());
-    }
-    Ok(items.into_iter().flatten().map(CurrentUnit::from).collect())
+    let slot = (get && level == 2 && filter.is_default()).then_some(Slot::CurrentWard);
+    catalog_json(state, slot, async {
+        let items = repository::current_list(&state.pool, &filter).await?;
+        if matches!(items.as_slice(), [None]) {
+            return Err(ApiError::dataset_unavailable());
+        }
+        Ok(items
+            .into_iter()
+            .flatten()
+            .map(CurrentUnit::from)
+            .collect::<Vec<_>>())
+    })
+    .await
 }
 
 pub(super) async fn current_detail(
@@ -185,5 +250,52 @@ pub(super) async fn current_detail(
         Some(Some(unit)) => Ok(unit.into()),
         Some(None) => Err(ApiError::dataset_unavailable()),
         None => Err(ApiError::not_found()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{http::StatusCode, response::IntoResponse};
+
+    use super::{UnitRow, current_branches, historical_branches};
+
+    fn rows(levels: &[i16]) -> Vec<(i16, UnitRow)> {
+        levels
+            .iter()
+            .map(|&level| {
+                (
+                    level,
+                    UnitRow {
+                        code: "01".into(),
+                        name: "Test".into(),
+                        full_name: "Test".into(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn corrupt_tree_rows_return_an_internal_error() {
+        for levels in [&[2][..], &[1, 3], &[1, 2, 1, 3], &[1, 2, 4]] {
+            assert_eq!(
+                historical_branches(rows(levels))
+                    .err()
+                    .unwrap()
+                    .into_response()
+                    .status(),
+                StatusCode::INTERNAL_SERVER_ERROR
+            );
+        }
+        for levels in [&[2][..], &[1, 3]] {
+            assert_eq!(
+                current_branches(rows(levels))
+                    .err()
+                    .unwrap()
+                    .into_response()
+                    .status(),
+                StatusCode::INTERNAL_SERVER_ERROR
+            );
+        }
     }
 }

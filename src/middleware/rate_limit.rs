@@ -25,8 +25,18 @@ impl RateLimiter {
     }
 
     pub(crate) fn check(&self, client: Option<IpAddr>) -> Result<(), u64> {
+        let started = tracing::enabled!(tracing::Level::TRACE).then(Instant::now);
         let mut table = self.table.lock().expect("rate limiter lock poisoned");
-        table.check(client, self.quota, Instant::now())
+        let acquired = Instant::now();
+        let result = table.check(client, self.quota, acquired);
+        drop(table);
+        if let Some(started) = started {
+            tracing::trace!(
+                lock_wait_ns = acquired.duration_since(started).as_nanos() as u64,
+                "rate limiter lock acquired"
+            );
+        }
+        result
     }
 }
 

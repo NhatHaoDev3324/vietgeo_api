@@ -13,7 +13,7 @@ REST API chỉ đọc danh mục đơn vị hành chính Việt Nam: **v1** cho 
    ```
    Không chạy lại câu tạo role/database nếu đã có. Production tách role sở hữu schema, importer có quyền ghi và API chỉ đọc. Dùng kết nối riêng, TLS `sslmode=verify-full` theo CA của DB.
 3. Sao chép [`.env.example`](.env.example) sang `.env` nếu cần và điền `DATABASE_URL` với URL-encoding cho các ký tự đặc biệt trong mật khẩu. API chỉ đọc `.env` ở thư mục chạy hiện tại. Biến tiến trình ghi đè `.env`; production có thể cấp biến qua môi trường mà không cần file. Không lưu secret trong Git.
-4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Nếu nâng cấp production từ schema cũ, xem [quy trình migration 0006](#nâng-cấp-production-với-migration-0006) trước khi chạy.
+4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Nếu nâng cấp production từ schema cũ, xem [quy trình nâng cấp PostgreSQL](#nâng-cấp-postgresql) trước khi chạy.
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
@@ -35,7 +35,7 @@ Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun in
 | Nạp danh mục v1 | `bun run dataset:import-v1` | `cargo run --locked --bin catalog_data -- import-v1 data/v1` |
 | Nạp danh mục v2 | `bun run dataset:import-v2` | `cargo run --locked --bin catalog_data -- import-v2 data/v2` |
 | Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import-all` | `bun scripts/import-all.js` (migrate → import-v1 → import-v2) |
-| Xuất JSON hai danh mục | `bun run dataset:export` | `cargo run --locked --bin catalog_data -- export data` |
+| Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
 | Kiểm tra code sau khi sửa | `bun run check` | `cargo check --locked --all-targets` |
 | Chạy test | `bun run test` | `cargo test --locked` |
 | Cập nhật schema khi có migration mới | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
@@ -47,11 +47,12 @@ Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun in
 Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal. Không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
 
 ```powershell
+bun run postman:sync --dry-run
 bun run postman:sync
 bun run postman:watch
 ```
 
-`postman:sync` chạy một lần; `postman:watch` đồng bộ ngay khi khởi động rồi theo dõi thay đổi của `docs/api/openapi.yaml` cho đến khi nhấn `Ctrl+C`. Chỉ dùng một tiến trình đồng bộ cho cùng folder. Thêm endpoint vào OpenAPI với tag `Administrative units` và `summary` tiếng Việt. Script chỉ thêm request còn thiếu theo phương thức và mẫu đường dẫn; không ghi đè hoặc xóa request đã lưu.
+`postman:sync --dry-run` liệt kê các endpoint trong OpenAPI mà không đọc thông tin kết nối Postman hay gửi request; không so sánh với collection từ xa. `postman:sync` chạy một lần; `postman:watch` đồng bộ ngay khi khởi động rồi theo dõi thay đổi của `docs/api/openapi.yaml` cho đến khi nhấn `Ctrl+C`. Chỉ dùng một tiến trình đồng bộ cho cùng folder. Thêm endpoint vào OpenAPI với tag `Administrative units` và `summary` tiếng Việt. Script chỉ thêm request còn thiếu theo phương thức và mẫu đường dẫn; không ghi đè hoặc xóa request đã lưu.
 
 ## Nạp và xuất dữ liệu
 
@@ -78,13 +79,13 @@ Có thể dùng `bun run dataset:import-v1` và `bun run dataset:import-v2`. M�
 
 ### Xuất danh mục từ PostgreSQL
 
-Cần nạp đủ hai danh mục trước khi xuất. `<dir>` là thư mục đích, ví dụ xuất ra `./exported-catalogs` để không ghi đè nguồn:
+Cần nạp đủ hai danh mục trước khi xuất. Chọn một đường dẫn đích **chưa tồn tại**:
 
 ```sh
 cargo run --locked --bin catalog_data -- export ./exported-catalogs
 ```
 
-Lệnh xuất các tệp JSON cùng định dạng nguồn vào `<dir>/v1/` và `<dir>/v2/`, sắp theo mã trong từng tệp, không xuất manifest. `bun run dataset:export` dùng `data` làm thư mục đích và ghi đè các tệp danh mục ở đó. Lệnh xuất không thay đổi DB.
+Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số xã báo cáo, rồi chuẩn bị đủ năm tệp JSON (sắp theo mã) ở thư mục tạm cạnh đích trước khi công bố bằng một thao tác đổi tên. Không ghi đè `data/` hay bộ đã công bố, không xuất manifest và không thay đổi DB. Chỉ đưa bộ mới vào quy trình tiêu thụ sau khi lệnh trả thành công. Chọn tên đích mới trong thư mục do bên xuất quản lý; không tạo đường dẫn đó song song từ công cụ khác. Thiếu cấu hình DB làm CLI trả lỗi exit `1` thay vì panic.
 
 ### Nâng cấp PostgreSQL
 
@@ -125,15 +126,22 @@ Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, khô
 ## Cấu hình và vận hành
 
 - **Log:** terminal `stderr` và `logs/vietgeo-api`; `LOG_LEVEL=trace|debug|info|warn|error`. Access logs có target `vietgeo_api::access`; PowerShell: `Get-Content logs/vietgeo-api -Wait | Select-String 'vietgeo_api::access'`. Tra lỗi theo `X-Request-ID`. Rotation theo `LOG_MAX_SIZE_MB` (mặc định 10 MiB, giữ nguyên dòng cắt ngưỡng), lưu `LOG_MAX_FILES` file tính cả file active; archive có đuôi thời gian. Mỗi process dùng thư mục log riêng. `Ctrl+C`/Unix `SIGTERM` dừng nhận request, drain và flush log.
-- **PostgreSQL:** mọi endpoint danh mục đọc trực tiếp PostgreSQL. Giới hạn pool, timeout kết nối lúc khởi động và timeout lấy kết nối từ pool được cấu hình riêng. Nếu không kết nối được lúc khởi động, API thoát; kiểm tra service, host/port, role và `DATABASE_URL`. Với lỗi `FATAL: password authentication failed for user "..."`, kiểm tra mật khẩu và URL-encoding trong `DATABASE_URL`; thử kết nối bằng `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. Nếu DB mất trong khi chạy, `/health` vẫn trả `200` và `/ready` trả `503 NOT_READY`. `/ready` cũng trả `503 NOT_READY` nếu chưa có dữ liệu v1 hoặc v2.
+- **PostgreSQL:** là nguồn dữ liệu của mọi endpoint danh mục. Giới hạn pool, timeout kết nối lúc khởi động và timeout lấy kết nối từ pool được cấu hình riêng. Nếu không kết nối được lúc khởi động, API thoát; kiểm tra service, host/port, role và `DATABASE_URL`. Với lỗi `FATAL: password authentication failed for user "..."`, kiểm tra mật khẩu và URL-encoding trong `DATABASE_URL`; thử kết nối bằng `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. Nếu DB mất trong khi chạy, `/health` vẫn trả `200` và `/ready` trả `503 NOT_READY`. `/ready` cũng trả `503 NOT_READY` nếu chưa có dữ liệu v1 hoặc v2.
+- **Cache danh mục:** bốn GET lớn (cây và danh sách xã/phường mặc định của mỗi phiên bản) tái sử dụng JSON trong tiến trình, nhưng luôn kiểm tra thế hệ dữ liệu với PostgreSQL trước. `CATALOG_CACHE_TTL_SECONDS=300`; dùng `0` để tắt. Chỉ thay danh mục qua importer nếu đang bật cache; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
 - **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
 - **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có một slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
 
 ### Trước khi mở public
 
-Chạy binary release sau ingress có TLS, giới hạn kết nối, thời gian đọc header/body và rate limit toàn cụm. Giữ PostgreSQL ở mạng riêng. Với nhiều replica API, giữ tổng `số replica × DATABASE_MAX_CONNECTIONS` dưới ngân sách kết nối DB sau khi trừ phần dành cho nhập dữ liệu và quản trị.
+Dùng [mẫu Nginx](deploy/nginx.conf) làm file cấu hình riêng cho một API loopback. Thay `server_name`, cổng upstream và đường dẫn chứng chỉ thật. Tạo `logs/` tại prefix của Nginx (Windows tạo cả `temp/` và dùng đường dẫn canonical); kiểm tra bằng `nginx -t -p /đường/dẫn/prefix/ -c /đường/dẫn/nginx.conf` trước khi nạp. Chỉ Nginx được công khai; đặt `TRUSTED_PROXY_CIDRS=127.0.0.1/32` nếu Nginx cùng host và kết nối origin bằng IPv4 loopback. Mẫu đặt lại `X-Forwarded-For`; nếu có thêm load balancer, xác định chuỗi proxy tin cậy trước khi áp quota theo IP.
 
-Đo p95/p99, tỷ lệ `429`/`503`/`504`, thời gian chờ pool và tải PostgreSQL với hỗn hợp tra cứu mã, tìm theo tên và tải cây. Không tăng giới hạn đồng thời chỉ để giảm `503` nếu p99 và thời gian chờ pool đang tăng. Nếu I/O log kéo dài latency, tắt `ACCESS_LOG_ENABLED` tại origin khi ingress đã có access log và phép đo theo route.
+Mẫu có TLS 1.2/1.3, 32 request đồng thời mỗi IP sau khi đọc đủ header, 512 request mỗi dịch vụ và tối đa 2.048 socket mỗi worker (gồm cả upstream). Header: 5 s; body: 5 s giữa lần đọc; gửi response: 10 s giữa lần ghi; proxy read: 15 s giữa lần đọc upstream. Đây không phải deadline tuyệt đối cho toàn bộ body/response. Các phản hồi transport từ ingress không phải error envelope của API; lỗi do API sinh được chuyển nguyên trạng. Access log ingress không ghi URL/query/header credentials. Hạn chế quyền đọc error log của Nginx vì nó có thể chứa request line khi chẩn đoán kết nối.
+
+Giữ PostgreSQL ở mạng riêng. Với nhiều replica, giữ tổng `số replica × DATABASE_MAX_CONNECTIONS` dưới ngân sách kết nối DB sau khi trừ phần dành cho nhập dữ liệu và quản trị. Giữ rate limit ứng dụng; chỉ thêm quota toàn cụm khi đã chọn nơi áp quota và xác minh IP thật.
+
+Đo p95/p99, tỷ lệ `429`/`503`/`504`, acquire pool và tải PostgreSQL với hỗn hợp tra mã, tìm tên và tải cây. Không tăng đồng thời chỉ để giảm `503` nếu p99/acquire đang tăng. Cảnh báo khi `logs/vietgeo-log-health.json` không cập nhật quá 20 s, `queue_full`, `io_errors` hoặc `lost` tăng. `queue_full` nghĩa là producer đã phải chờ, **không** có nghĩa mất log. Chỉ số riêng cho mỗi sink và reset theo PID. Giữ ngân sách shutdown hữu hạn ở supervisor; khi sink treo hoặc process bị kill không thể bảo đảm flush. Chỉ tắt access log ở origin khi đã quyết định ingress có đủ dữ kiện thay thế.
+
+Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) để biết số đo, ca client chậm, danh sách tệp thay đổi và giới hạn chưa kiểm chứng. Probe loopback có giới hạn, chỉ chạy trên staging với CA test: `python scripts/verify-ingress.py --case header --port <cổng-TLS> --ca <cert.pem> --timeout 5` (đổi `header` thành `body` cho kiểm tra body). Ca `receive` cần origin fixture đủ lớn và đối chiếu thời gian/byte trong access log, không dùng để thử trên production.
 
 ## Kiểm tra
 

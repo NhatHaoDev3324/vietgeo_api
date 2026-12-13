@@ -37,6 +37,7 @@ pub(crate) async fn connect_pool(
         .max_connections(settings.max_connections)
         .min_connections(settings.min_connections)
         .acquire_timeout(settings.acquire_timeout)
+        .acquire_time_level("trace".parse().expect("valid static log level"))
         .connect_with(options(config)?);
     tokio::time::timeout(settings.connect_timeout, connect)
         .await

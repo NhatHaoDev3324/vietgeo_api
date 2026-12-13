@@ -19,3 +19,12 @@ pub(super) struct Filter<'a> {
     pub search: Option<Search<'a>>,
     pub sort: Sort,
 }
+
+impl Filter<'_> {
+    pub(super) fn is_default(&self) -> bool {
+        self.parent_code.is_none()
+            && self.type_key.is_none()
+            && self.search.is_none()
+            && matches!(self.sort, Sort::Code)
+    }
+}

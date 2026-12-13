@@ -46,7 +46,7 @@ async fn serve(config: ServerConfig) -> Result<(), &'static str> {
         "PostgreSQL pool connected"
     );
 
-    let app = middleware::apply(api::router(pool.clone()), &config.http);
+    let app = middleware::apply(api::router(pool.clone(), config.cache_ttl), &config.http);
     let listener = TcpListener::bind((config.env.app_host.as_str(), config.env.app_port))
         .await
         .map_err(|_| "failed to bind HTTP listener")?;

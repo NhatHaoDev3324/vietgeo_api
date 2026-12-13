@@ -342,7 +342,7 @@
               "query": [
                 {
                   "key": "level",
-                  "value": "urban_district",
+                  "value": "2",
                   "description": "Cấp huyện là 2; giá trị 1 cũng được chấp nhận nhưng không đổi cấp trả về.\nGiá trị: 1, 2",
                   "disabled": true
                 },
@@ -393,7 +393,7 @@
                   "query": [
                     {
                       "key": "level",
-                      "value": "urban_district",
+                      "value": "2",
                       "description": "Cấp huyện là 2; giá trị 1 cũng được chấp nhận nhưng không đổi cấp trả về.\nGiá trị: 1, 2",
                       "disabled": true
                     },
@@ -530,7 +530,7 @@
               "query": [
                 {
                   "key": "level",
-                  "value": "ward",
+                  "value": "3",
                   "description": "Cấp xã là 3; giá trị 1 cũng được chấp nhận nhưng không đổi cấp trả về.\nGiá trị: 1, 3",
                   "disabled": true
                 },
@@ -587,7 +587,7 @@
                   "query": [
                     {
                       "key": "level",
-                      "value": "ward",
+                      "value": "3",
                       "description": "Cấp xã là 3; giá trị 1 cũng được chấp nhận nhưng không đổi cấp trả về.\nGiá trị: 1, 3",
                       "disabled": true
                     },

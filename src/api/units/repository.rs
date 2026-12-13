@@ -12,6 +12,19 @@ const CURRENT_SELECT: &str = "SELECT u.code, u.name, u.full_name
 const CURRENT_PRESENCE: &str =
     " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM administrative_units_v2)";
 
+pub(super) async fn generation(
+    pool: &PgPool,
+    historical: bool,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(if historical {
+        "SELECT max(id) FROM public.administrative_units_v1"
+    } else {
+        "SELECT max(id) FROM public.administrative_units_v2"
+    })
+    .fetch_one(pool)
+    .await
+}
+
 fn unit(row: PgRow) -> Result<UnitRow, sqlx::Error> {
     Ok(UnitRow {
         code: row.try_get("code")?,

@@ -5,11 +5,11 @@ use std::{
     env,
     error::Error,
     fs::{self, File},
-    io::{BufReader, BufWriter, Write},
+    io::{BufReader, BufWriter, ErrorKind, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
-use vietgeo_api::{config::ENV, database::connect_session};
+use vietgeo_api::{config::DatabaseConfig, database::connect_session};
 
 const V1_FILES: [&str; 3] = ["provinces.json", "districts.json", "wards.json"];
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
@@ -52,7 +52,7 @@ async fn import_v1(dir: &Path) -> Result<()> {
         levels.push(rows);
     }
 
-    let mut conn = connect_session(&ENV.database).await?;
+    let mut conn = connect_session(&DatabaseConfig::load()?).await?;
     let mut tx = conn.begin().await?;
     sqlx::query("LOCK TABLE administrative_units_v1 IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
@@ -115,7 +115,7 @@ struct CurrentWard {
 async fn import_v2(dir: &Path) -> Result<()> {
     let provinces: Vec<CurrentProvince> = read_rows(dir, "provinces.json")?;
     let wards: Vec<CurrentWard> = read_rows(dir, "wards.json")?;
-    let mut conn = connect_session(&ENV.database).await?;
+    let mut conn = connect_session(&DatabaseConfig::load()?).await?;
     let mut tx = conn.begin().await?;
     sqlx::query("LOCK TABLE administrative_units_v2 IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
@@ -166,21 +166,7 @@ async fn import_v2(dir: &Path) -> Result<()> {
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("wards.json: {error}"))?;
-    let mismatch: Option<(String, i32, i64)> = sqlx::query_as(
-        "SELECT p.code, profile.reported_ward_count, count(w.id)
-         FROM administrative_units_v2 p JOIN province_details_v2 profile ON profile.unit_id = p.id
-         LEFT JOIN administrative_units_v2 w ON w.parent_id = p.id
-         GROUP BY p.code, profile.reported_ward_count
-         HAVING count(w.id) <> profile.reported_ward_count
-         ORDER BY p.code LIMIT 1",
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some((code, reported, actual)) = mismatch {
-        return Err(
-            format!("provinces.json: {code} reports {reported} wards but has {actual}").into(),
-        );
-    }
+    check_ward_counts(&mut tx).await?;
     sqlx::query(
         "DELETE FROM legal_documents_v2 d
          WHERE NOT EXISTS (SELECT FROM ward_details_v2 w WHERE w.legal_document_id = d.id)",
@@ -189,6 +175,25 @@ async fn import_v2(dir: &Path) -> Result<()> {
     .await?;
     tx.commit().await?;
     println!("v2: {} provinces, {} wards", provinces.len(), wards.len());
+    Ok(())
+}
+
+async fn check_ward_counts(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    let mismatch: Option<(String, i32, i64)> = sqlx::query_as(
+        "SELECT p.code, profile.reported_ward_count, count(w.id)
+         FROM administrative_units_v2 p JOIN province_details_v2 profile ON profile.unit_id = p.id
+         LEFT JOIN administrative_units_v2 w ON w.parent_id = p.id
+         GROUP BY p.code, profile.reported_ward_count
+         HAVING count(w.id) <> profile.reported_ward_count
+         ORDER BY p.code LIMIT 1",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((code, reported, actual)) = mismatch {
+        return Err(
+            format!("provinces.json: {code} reports {reported} wards but has {actual}").into(),
+        );
+    }
     Ok(())
 }
 
@@ -237,38 +242,55 @@ async fn current_rows(tx: &mut Transaction<'_, Postgres>) -> Result<(Vec<JsonRow
     Ok((provinces, wards))
 }
 
-fn write_atomic(
-    path: &Path,
-    write: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>,
-) -> Result<()> {
-    let mut file = tempfile::NamedTempFile::new_in(path.parent().expect("output directory"))?;
-    {
-        let mut writer = BufWriter::new(file.as_file_mut());
-        write(&mut writer)?;
-        writer.flush()?;
+fn write_rows(path: &Path, rows: &[JsonRow]) -> Result<()> {
+    let mut out = BufWriter::new(File::create_new(path)?);
+    writeln!(out, "[")?;
+    for (index, row) in rows.iter().enumerate() {
+        out.write_all(b"  ")?;
+        serde_json::to_writer(&mut out, &row.0)?;
+        if index + 1 < rows.len() {
+            out.write_all(b",")?;
+        }
+        writeln!(out)?;
     }
-    file.persist(path)?;
+    writeln!(out, "]")?;
+    out.flush()?;
+    out.get_ref().sync_all()?;
     Ok(())
 }
 
-fn write_rows(path: &Path, rows: &[JsonRow]) -> Result<()> {
-    write_atomic(path, |out| {
-        writeln!(out, "[")?;
-        for (index, row) in rows.iter().enumerate() {
-            out.write_all(b"  ")?;
-            serde_json::to_writer(&mut *out, &row.0)?;
-            if index + 1 < rows.len() {
-                out.write_all(b",")?;
-            }
-            writeln!(out)?;
-        }
-        writeln!(out, "]")?;
-        Ok(())
-    })
+fn require_new_destination(root: &Path) -> Result<()> {
+    match fs::symlink_metadata(root) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => Err(format!("Export destination already exists: {}", root.display()).into()),
+    }
+}
+
+fn publish_export(root: &Path, prepare: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let name = root
+        .file_name()
+        .ok_or("Export requires a new directory name")?;
+    let parent = root
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let target = parent.canonicalize()?.join(name);
+    require_new_destination(&target)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".vietgeo-export-")
+        .tempdir_in(target.parent().ok_or("Missing export parent directory")?)?;
+    prepare(staging.path())?;
+    require_new_destination(&target)?;
+    fs::rename(staging.path(), &target)?;
+    let _ = staging.keep();
+    Ok(())
 }
 
 async fn export(root: &Path) -> Result<()> {
-    let mut conn = connect_session(&ENV.database).await?;
+    require_new_destination(root)?;
+    let mut conn = connect_session(&DatabaseConfig::load()?).await?;
     let mut tx = conn.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -277,6 +299,7 @@ async fn export(root: &Path) -> Result<()> {
     let v1_districts = historical_rows(&mut tx, 2).await?;
     let v1_wards = historical_rows(&mut tx, 3).await?;
     let (v2_provinces, v2_wards) = current_rows(&mut tx).await?;
+    check_ward_counts(&mut tx).await?;
     tx.commit().await?;
 
     for (label, rows) in [
@@ -290,18 +313,21 @@ async fn export(root: &Path) -> Result<()> {
             return Err(format!("Cannot export empty {label} catalog").into());
         }
     }
-    let v1 = root.join("v1");
-    let v2 = root.join("v2");
-    fs::create_dir_all(&v1)?;
-    fs::create_dir_all(&v2)?;
-    for (file, rows) in V1_FILES
-        .into_iter()
-        .zip([&v1_provinces, &v1_districts, &v1_wards])
-    {
-        write_rows(&v1.join(file), rows)?;
-    }
-    write_rows(&v2.join("provinces.json"), &v2_provinces)?;
-    write_rows(&v2.join("wards.json"), &v2_wards)?;
+    publish_export(root, |staging| {
+        let v1 = staging.join("v1");
+        let v2 = staging.join("v2");
+        fs::create_dir(&v1)?;
+        fs::create_dir(&v2)?;
+        for (file, rows) in V1_FILES
+            .into_iter()
+            .zip([&v1_provinces, &v1_districts, &v1_wards])
+        {
+            write_rows(&v1.join(file), rows)?;
+        }
+        write_rows(&v2.join("provinces.json"), &v2_provinces)?;
+        write_rows(&v2.join("wards.json"), &v2_wards)?;
+        Ok(())
+    })?;
     println!(
         "Exported v1 ({}/{}/{}) and v2 ({}/{}) to {}",
         v1_provinces.len(),
@@ -338,5 +364,33 @@ async fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_and_conflicting_exports_are_not_published() {
+        let temp = tempfile::tempdir().unwrap();
+        let destination = temp.path().join("export");
+        let failed = publish_export(&destination, |staging| {
+            fs::write(staging.join("partial.json"), b"[]")?;
+            assert!(!destination.exists());
+            Err(std::io::Error::other("injected I/O error").into())
+        });
+        assert!(failed.is_err());
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+
+        let conflict = publish_export(&destination, |staging| {
+            fs::write(staging.join("other.json"), b"[]")?;
+            fs::create_dir(&destination)?;
+            fs::write(destination.join("existing.json"), b"[1]")?;
+            Ok(())
+        });
+        assert!(conflict.is_err());
+        assert_eq!(fs::read(destination.join("existing.json")).unwrap(), b"[1]");
+        assert!(!destination.join("other.json").exists());
     }
 }

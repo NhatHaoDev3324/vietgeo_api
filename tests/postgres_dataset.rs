@@ -95,7 +95,8 @@ impl Harness {
             .current_dir(self.scratch.path())
             .env("DATABASE_URL", &self.url)
             .env("APP_HOST", "127.0.0.1")
-            .env("APP_PORT", "0");
+            .env("APP_PORT", "0")
+            .env("CATALOG_CACHE_TTL_SECONDS", "300");
         command
     }
 
@@ -759,6 +760,16 @@ async fn check_failed_import(
 async fn check_export(h: &Harness, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
     let export = h.scratch.path().join("export");
     h.catalog("export", &export, 0).await;
+    let files = [
+        export.join("v1").join("provinces.json"),
+        export.join("v1").join("districts.json"),
+        export.join("v1").join("wards.json"),
+        export.join("v2").join("provinces.json"),
+        export.join("v2").join("wards.json"),
+    ];
+    let before = files.each_ref().map(|file| fs::read(file).unwrap());
+    h.catalog("export", &export, 1).await;
+    assert_eq!(files.each_ref().map(|file| fs::read(file).unwrap()), before);
     for (version, files, rows) in [
         ("v1", V1_FILES.as_slice(), v1.as_slice()),
         ("v2", V2_FILES.as_slice(), v2.as_slice()),

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, env, io::ErrorKind, path::Path, sync::LazyLock};
+use std::{collections::HashMap, env, fmt, io::ErrorKind, path::Path};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct DatabaseConfig {
@@ -13,14 +13,34 @@ pub struct Env {
     pub database: DatabaseConfig,
 }
 
-pub static ENV: LazyLock<Env> =
-    LazyLock::new(|| Env::load().unwrap_or_else(|error| panic!("{error}")));
+#[derive(Debug)]
+pub struct ConfigurationError(&'static str);
 
-impl Env {
-    pub(crate) fn load() -> Result<Self, &'static str> {
-        Self::from_values(&Values::load()?)
+impl fmt::Display for ConfigurationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Invalid configuration: {}", self.0)
+    }
+}
+
+impl std::error::Error for ConfigurationError {}
+
+impl DatabaseConfig {
+    pub fn load() -> Result<Self, ConfigurationError> {
+        let values = Values::load().map_err(ConfigurationError)?;
+        Self::from_values(&values).map_err(ConfigurationError)
     }
 
+    fn from_values(values: &Values) -> Result<Self, &'static str> {
+        Ok(Self {
+            url: values
+                .get("DATABASE_URL")
+                .filter(|url| !url.trim().is_empty())
+                .ok_or("DATABASE_URL is required")?,
+        })
+    }
+}
+
+impl Env {
     pub(super) fn from_values(values: &Values) -> Result<Self, &'static str> {
         Ok(Self {
             app_name: values
@@ -28,12 +48,7 @@ impl Env {
                 .unwrap_or_else(|| "Rust Backend".into()),
             app_host: values.get("APP_HOST").unwrap_or_else(|| "127.0.0.1".into()),
             app_port: values.parse("APP_PORT", 3000)?,
-            database: DatabaseConfig {
-                url: values
-                    .get("DATABASE_URL")
-                    .filter(|url| !url.trim().is_empty())
-                    .ok_or("DATABASE_URL is required")?,
-            },
+            database: DatabaseConfig::from_values(values)?,
         })
     }
 }

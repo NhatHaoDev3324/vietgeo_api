@@ -1,31 +1,28 @@
-import { readFileSync } from 'node:fs';
-
-function envValue(key) {
-  if (process.env[key]) return process.env[key];
-  try {
-    for (const line of readFileSync(new URL('../.env', import.meta.url), 'utf8').split(/\r?\n/)) {
-      const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-      if (match && match[1] === key) return match[2].replace(/^"(.*)"$|^'(.*)'$/, '$1$2');
-    }
-  } catch {
+function apiUrl() {
+  const host = process.env.APP_HOST ?? '127.0.0.1';
+  const port = process.env.APP_PORT ?? '3000';
+  if (!/^\+?\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+    throw Error('APP_PORT phải là cổng TCP từ 1 đến 65535.');
   }
-  return undefined;
+  if (!host || /[\s/\\@?#]/.test(host)) throw Error('APP_HOST không hợp lệ.');
+  if (process.argv.length !== 2) {
+    throw Error('Usage: bun --env-file=.env scripts/read-api.js');
+  }
+  const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return new URL(`http://${urlHost}:${Number(port)}/ready`);
 }
 
-const host = envValue('APP_HOST') || '127.0.0.1';
-const rawPort = envValue('APP_PORT') || '3000';
-const port = /^\d+$/.test(rawPort) ? rawPort : '3000';
-const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-const url = `http://${urlHost}:${port}${process.argv[2]}`;
-
 try {
-  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
-  console.log(JSON.stringify(await response.json(), null, 2));
-  if (!response.ok) {
-    console.error(`HTTP ${response.status} — ${url}`);
+  const response = await fetch(apiUrl(), { signal: AbortSignal.timeout(5000), redirect: 'error' });
+  const body = await response.json();
+  if (response.status !== 200) {
+    console.error(`HTTP ${response.status}`);
     process.exitCode = 1;
+  } else if (body?.success !== true || body.code !== 'SUCCESS' || body.data?.status !== 'ready') {
+    throw Error('Response không đúng định dạng readiness của VietGeo.');
   }
+  console.log(JSON.stringify(body, null, 2));
 } catch (error) {
-  console.error(`Không đọc được ${url}: ${error.message}`);
+  console.error(`Không đọc được API: ${error.message}`);
   process.exitCode = 1;
 }

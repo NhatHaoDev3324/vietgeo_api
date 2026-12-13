@@ -1,5 +1,6 @@
 import { watch } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const specUrl = new URL('../docs/api/openapi.yaml', import.meta.url);
 const methods = new Set(['get', 'head', 'post', 'put', 'delete', 'patch', 'options', 'trace']);
@@ -46,6 +47,21 @@ export function planRequests(spec, folder) {
 }
 
 async function main() {
+  const { values } = parseArgs({
+    options: {
+      'dry-run': { type: 'boolean' },
+      watch: { type: 'boolean' },
+    },
+  });
+  const loadSpec = async () => Bun.YAML.parse(await Bun.file(specUrl).text());
+  if (values['dry-run']) {
+    if (values.watch) throw Error('Không kết hợp --dry-run và --watch.');
+    const requests = planRequests(await loadSpec(), { item: [] });
+    console.log(`Dry-run: ${requests.length} endpoint từ OpenAPI; không kết nối Postman.`);
+    for (const { method, url } of requests) console.log(`${method} ${url}`);
+    return;
+  }
+
   const key = process.env.POSTMAN_API_KEY;
   const collectionId = process.env.POSTMAN_COLLECTION_ID;
   const folderId = process.env.POSTMAN_FOLDER_ID;
@@ -67,7 +83,7 @@ async function main() {
     return response.json();
   }
   async function sync() {
-    const spec = Bun.YAML.parse(await Bun.file(specUrl).text());
+    const spec = await loadSpec();
     const { collection } = await postman(`${base}/${collectionId}`);
     const folder = collection.item.find(item => item.id === folderId && Array.isArray(item.item));
     if (!folder) throw Error('Không tìm thấy folder đích trong collection.');
@@ -80,7 +96,7 @@ async function main() {
     }
     if (!requests.length) console.log('Không có endpoint mới cần thêm.');
   }
-  if (!process.argv.includes('--watch')) return sync();
+  if (!values.watch) return sync();
 
   let timer;
   let pending = false;

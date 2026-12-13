@@ -16,7 +16,6 @@ sqlx = { version = "=0.8.6", default-features = false, features = ["postgres", "
 tempfile = "3"
 tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1"
-tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi"] }
 url = "2"
 utoipa-swagger-ui = { version = "=9.0.2", default-features = false, features = ["vendored", "debug-embed"] }

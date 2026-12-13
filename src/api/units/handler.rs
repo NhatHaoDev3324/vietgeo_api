@@ -1,4 +1,4 @@
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::Method};
 
 use crate::{
     api::ApiState,
@@ -6,24 +6,25 @@ use crate::{
 };
 
 use super::{
-    dto::{CurrentProvince, CurrentUnit, HistoricalProvince, HistoricalUnit, ListQuery, NoQuery},
+    cache::CatalogJson,
+    dto::{CurrentUnit, HistoricalUnit, ListQuery, NoQuery},
     service,
 };
 
 pub(super) async fn historical_tree(
     State(state): State<ApiState>,
+    method: Method,
     ApiQuery(_): ApiQuery<NoQuery>,
-) -> Result<Json<Vec<HistoricalProvince>>, ApiError> {
-    service::historical_tree(&state).await.map(Json)
+) -> Result<CatalogJson, ApiError> {
+    service::historical_tree(&state, method == Method::GET).await
 }
 
 pub(super) async fn historical_list<const LEVEL: i16>(
     State(state): State<ApiState>,
+    method: Method,
     ApiQuery(query): ApiQuery<ListQuery>,
-) -> Result<Json<Vec<HistoricalUnit>>, ApiError> {
-    service::historical_list(&state, &query, LEVEL)
-        .await
-        .map(Json)
+) -> Result<CatalogJson, ApiError> {
+    service::historical_list(&state, &query, LEVEL, method == Method::GET).await
 }
 
 pub(super) async fn historical_detail<const LEVEL: i16>(
@@ -38,16 +39,18 @@ pub(super) async fn historical_detail<const LEVEL: i16>(
 
 pub(super) async fn current_tree(
     State(state): State<ApiState>,
+    method: Method,
     ApiQuery(_): ApiQuery<NoQuery>,
-) -> Result<Json<Vec<CurrentProvince>>, ApiError> {
-    service::current_tree(&state).await.map(Json)
+) -> Result<CatalogJson, ApiError> {
+    service::current_tree(&state, method == Method::GET).await
 }
 
 pub(super) async fn current_list<const LEVEL: i16>(
     State(state): State<ApiState>,
+    method: Method,
     ApiQuery(query): ApiQuery<ListQuery>,
-) -> Result<Json<Vec<CurrentUnit>>, ApiError> {
-    service::current_list(&state, &query, LEVEL).await.map(Json)
+) -> Result<CatalogJson, ApiError> {
+    service::current_list(&state, &query, LEVEL, method == Method::GET).await
 }
 
 pub(super) async fn current_detail<const LEVEL: i16>(

@@ -3,7 +3,7 @@ use sqlx::{
     migrate::{MigrateError, Migrator},
 };
 use std::{env, path::PathBuf, process::ExitCode};
-use vietgeo_api::{config::ENV, database::connect_session};
+use vietgeo_api::{config::DatabaseConfig, database::connect_session};
 
 fn migration_error(error: MigrateError) -> String {
     match error {
@@ -29,7 +29,8 @@ async fn migrate(path: PathBuf) -> Result<(), String> {
     {
         return Err("only forward transactional migrations are supported".into());
     }
-    let mut conn = connect_session(&ENV.database)
+    let config = DatabaseConfig::load().map_err(|error| error.to_string())?;
+    let mut conn = connect_session(&config)
         .await
         .map_err(|error| error.to_string())?;
     let result = migrator.run(&mut conn).await.map_err(migration_error);
