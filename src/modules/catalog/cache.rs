@@ -14,10 +14,10 @@ use tokio::{sync::Mutex, time::Instant};
 use crate::response::ApiError;
 
 #[derive(Clone)]
-pub(super) struct CatalogJson(Bytes);
+pub(in crate::modules) struct CatalogJson(Bytes);
 
 impl CatalogJson {
-    pub(super) fn encode(body: impl Serialize) -> Result<Self, ApiError> {
+    fn encode(body: impl Serialize) -> Result<Self, ApiError> {
         serde_json::to_vec(&body)
             .map(|bytes| Self(bytes.into()))
             .map_err(|error| {
@@ -40,17 +40,11 @@ struct Cached {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Slot {
+pub(in crate::modules) enum Slot {
     HistoricalTree,
     HistoricalWard,
     CurrentTree,
     CurrentWard,
-}
-
-impl Slot {
-    pub(super) fn is_historical(self) -> bool {
-        matches!(self, Self::HistoricalTree | Self::HistoricalWard)
-    }
 }
 
 #[derive(Default)]
@@ -107,7 +101,7 @@ impl CatalogCache {
         }
     }
 
-    pub(super) async fn get<T, F>(
+    pub(in crate::modules) async fn get<T, F>(
         &self,
         slot: Option<Slot>,
         generation: impl FnOnce(Slot) -> F,

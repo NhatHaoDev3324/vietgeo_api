@@ -9,7 +9,28 @@ flowchart LR
     I[Migration và importer CLI] --> P
 ```
 
-`server.rs` lắp config, logging, PostgreSQL và HTTP; `main.rs` chỉ khởi động runtime. Router gắn đường dẫn với handler. Handler giải mã path/query và gọi service. Tất cả phản hồi thành công của v1/v2 là mảng JSON trực tiếp; tra cứu theo mã trả đúng một phần tử. Đối tượng đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con. V1 và v2 dùng chung hợp đồng lỗi, validation và quy tắc tìm kiếm (`response/`, `api/query.rs`, `api/search_sql.rs`). Không có phân trang.
+`server.rs` lắp config, logging, PostgreSQL và HTTP; `main.rs` chỉ khởi động runtime. `src/modules/mod.rs` lắp các router theo module.
+
+## Sửa API ở đâu?
+
+- `src/modules/v1/`: danh mục lịch sử theo cây tỉnh → huyện → xã.
+- `src/modules/v2/`: danh mục hiện hành theo cây tỉnh → xã.
+- `src/modules/app_check/`: `/`, `/health` và `/ready`.
+
+Ba module có cùng bố cục:
+
+| Tệp | Trách nhiệm |
+|---|---|
+| `mod.rs` | Khai báo module, URL và phương thức HTTP |
+| `handler.rs` | Đọc request, gọi service, trả response |
+| `service.rs` | Xử lý nghiệp vụ và điều phối truy xuất dữ liệu |
+| `repository.rs` | Truy vấn PostgreSQL |
+| `model.rs` | Kiểu và hằng nội bộ của module |
+| `dto.rs` | Cấu trúc JSON của module |
+
+`src/modules/catalog/` chỉ chứa phần dùng chung của v1/v2. Sửa cấu trúc tham số HTTP ở `catalog/dto.rs`, sửa quy tắc kiểm tra tham số ở `catalog/query.rs`; kiểu danh mục, trợ giúp SQL và cache cũng nằm trong thư mục này. `src/modules/documentation/` phục vụ OpenAPI và Swagger UI; module này không có tầng truy cập dữ liệu.
+
+V1 và v2 dùng chung hợp đồng lỗi trong `src/response/`. Tất cả phản hồi thành công của v1/v2 là mảng JSON trực tiếp; tra cứu theo mã trả đúng một phần tử. Đối tượng đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con. Không có phân trang.
 
 ## Hai danh mục PostgreSQL
 

@@ -91,7 +91,7 @@ impl ApiError {
         Self::new(BusinessCode::InsufficientStorage)
     }
 
-    pub(super) fn from_rejection_status(status: StatusCode) -> Self {
+    pub(crate) fn from_rejection_status(status: StatusCode) -> Self {
         let code = match status {
             StatusCode::BAD_REQUEST => BusinessCode::BadRequest,
             StatusCode::PAYLOAD_TOO_LARGE => BusinessCode::PayloadTooLarge,

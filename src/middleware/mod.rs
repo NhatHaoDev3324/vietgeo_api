@@ -1,4 +1,6 @@
+mod access_log;
 mod client_ip;
+mod cors;
 mod rate_limit;
 
 #[cfg(test)]
@@ -7,13 +9,13 @@ mod tests;
 use std::{
     net::{IpAddr, SocketAddr},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use axum::{
     Router,
     body::{Body, HttpBody},
-    extract::{ConnectInfo, MatchedPath, Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
@@ -27,12 +29,13 @@ use uuid::Uuid;
 use crate::{config::HttpConfig, response::ApiError};
 
 use self::{
+    access_log::AccessLog,
     client_ip::{canonical_proxy, client_ip},
+    cors::Cors,
     rate_limit::RateLimiter,
 };
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
-const MAX_USER_AGENT_BYTES: usize = 256;
 
 struct Policy {
     access_log: bool,
@@ -97,7 +100,7 @@ async fn request_policy(
         let head = request.method() == Method::HEAD;
         let result = tokio::time::timeout(
             policy.request_timeout,
-            dispatch(&policy, client, cors.preflight, request, next),
+            dispatch(&policy, client, cors.is_preflight(), request, next),
         )
         .await;
         let mut response = result.unwrap_or_else(|_| ApiError::request_timeout().into_response());
@@ -196,73 +199,6 @@ async fn enforce_body_limit(request: &mut Request, limit: usize) -> Result<(), A
     Ok(())
 }
 
-struct Cors<'a> {
-    configured: bool,
-    origin: Option<&'a HeaderValue>,
-    preflight: bool,
-}
-
-impl<'a> Cors<'a> {
-    fn for_request(origins: &'a [HeaderValue], request: &Request) -> Self {
-        if origins.is_empty() {
-            return Self {
-                configured: false,
-                origin: None,
-                preflight: false,
-            };
-        }
-
-        let origin = single_header(request.headers(), header::ORIGIN)
-            .and_then(|origin| origins.iter().find(|allowed| *allowed == origin));
-        let preflight = origin.is_some()
-            && request.method() == Method::OPTIONS
-            && matches!(
-                single_header(request.headers(), header::ACCESS_CONTROL_REQUEST_METHOD)
-                    .map(HeaderValue::as_bytes),
-                Some(b"GET") | Some(b"HEAD")
-            );
-        Self {
-            configured: true,
-            origin,
-            preflight,
-        }
-    }
-
-    fn apply(self, response: &mut Response) {
-        let allowed_preflight = self.preflight && response.status() == StatusCode::NO_CONTENT;
-        let headers = response.headers_mut();
-        if self.configured {
-            headers.append(
-                header::VARY,
-                HeaderValue::from_static("origin, access-control-request-method"),
-            );
-        }
-        if let Some(origin) = self.origin {
-            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
-            headers.insert(
-                header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                HeaderValue::from_static("x-request-id, retry-after"),
-            );
-            if allowed_preflight {
-                headers.insert(
-                    header::ACCESS_CONTROL_ALLOW_METHODS,
-                    HeaderValue::from_static("GET, HEAD"),
-                );
-                headers.insert(
-                    header::ACCESS_CONTROL_ALLOW_HEADERS,
-                    HeaderValue::from_static("accept, content-type"),
-                );
-            }
-        }
-    }
-}
-
-fn single_header(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
-    let mut values = headers.get_all(name).iter();
-    let first = values.next()?;
-    values.next().is_none().then_some(first)
-}
-
 fn response_security_headers(headers: &mut HeaderMap) {
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -278,72 +214,4 @@ fn response_security_headers(headers: &mut HeaderMap) {
         .or_insert(HeaderValue::from_static(
             "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
         ));
-}
-
-struct AccessLog {
-    started: Instant,
-    method: &'static str,
-    matched_path: Option<MatchedPath>,
-    user_agent: &'static str,
-}
-
-impl AccessLog {
-    fn new(request: &Request) -> Self {
-        let method = match request.method().as_str() {
-            "GET" => "GET",
-            "HEAD" => "HEAD",
-            "OPTIONS" => "OPTIONS",
-            "POST" => "POST",
-            "PUT" => "PUT",
-            "PATCH" => "PATCH",
-            "DELETE" => "DELETE",
-            "CONNECT" => "CONNECT",
-            "TRACE" => "TRACE",
-            _ => "OTHER",
-        };
-        Self {
-            started: Instant::now(),
-            method,
-            matched_path: request.extensions().get::<MatchedPath>().cloned(),
-            user_agent: user_agent_family(request.headers()),
-        }
-    }
-
-    fn record(self, response: &Response, client: Option<IpAddr>) {
-        tracing::info!(
-            target: concat!(env!("CARGO_CRATE_NAME"), "::access"),
-            method = self.method,
-            route = self.matched_path.as_ref().map_or("<unmatched>", MatchedPath::as_str),
-            status = response.status().as_u16(),
-            latency_ms = self.started.elapsed().as_secs_f64() * 1_000.0,
-            client_ip = client.map(tracing::field::display),
-            user_agent = self.user_agent,
-            "HTTP request",
-        );
-    }
-}
-
-fn user_agent_family(headers: &HeaderMap) -> &'static str {
-    let Some(value) = headers.get(header::USER_AGENT) else {
-        return "none";
-    };
-    let bytes = value.as_bytes();
-    let products = bytes[..bytes.len().min(MAX_USER_AGENT_BYTES)].split(u8::is_ascii_whitespace);
-    const FAMILIES: &[(&[u8], &str)] = &[
-        (b"Edg/", "Edge"),
-        (b"OPR/", "Opera"),
-        (b"Chrome/", "Chrome"),
-        (b"Firefox/", "Firefox"),
-        (b"Safari/", "Safari"),
-        (b"curl/", "curl"),
-        (b"Wget/", "Wget"),
-        (b"python-requests/", "python-requests"),
-        (b"PostmanRuntime/", "PostmanRuntime"),
-    ];
-    for &(prefix, family) in FAMILIES {
-        if products.clone().any(|product| product.starts_with(prefix)) {
-            return family;
-        }
-    }
-    "other"
 }

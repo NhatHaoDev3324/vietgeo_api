@@ -4,17 +4,15 @@ use std::{
 };
 
 use axum::{
-    Router,
     body::Bytes,
     http::header,
     response::{Html, IntoResponse, Response},
-    routing::get,
 };
 use utoipa_swagger_ui::{Config, serve};
 
 use crate::response::ApiError;
 
-const OPENAPI: &str = include_str!("../../docs/api/openapi.yaml");
+const OPENAPI: &str = include_str!("../../../docs/api/openapi.yaml");
 const DOCS_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>
@@ -44,37 +42,19 @@ const INITIALIZER: &str = r##"SwaggerUIBundle({
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
     img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
-pub(super) fn routes() -> Router<()> {
-    Router::new()
-        .route(
-            "/openapi.yaml",
-            get(|| async { ([(header::CONTENT_TYPE, "application/yaml")], OPENAPI) }),
-        )
-        .route("/docs", get(docs))
-        .route("/docs/", get(docs))
-        .route(
-            "/docs/swagger-ui.css",
-            get(|| async { asset("swagger-ui.css") }),
-        )
-        .route(
-            "/docs/swagger-ui-bundle.js",
-            get(|| async { asset("swagger-ui-bundle.js") }),
-        )
-        .route(
-            "/docs/favicon-32x32.png",
-            get(|| async { asset("favicon-32x32.png") }),
-        )
-        .route(
-            "/docs/swagger-initializer.js",
-            get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], INITIALIZER) }),
-        )
+pub(super) async fn openapi() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/yaml")], OPENAPI)
 }
 
-async fn docs() -> impl IntoResponse {
+pub(super) async fn initializer() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/javascript")], INITIALIZER)
+}
+
+pub(super) async fn docs() -> impl IntoResponse {
     ([(header::CONTENT_SECURITY_POLICY, CSP)], Html(DOCS_HTML))
 }
 
-fn asset(name: &str) -> Response {
+pub(super) fn asset(name: &str) -> Response {
     static CONFIG: LazyLock<Arc<Config<'static>>> = LazyLock::new(|| Arc::new(Config::default()));
     match serve(name, Arc::clone(&CONFIG)) {
         Ok(Some(file)) => {

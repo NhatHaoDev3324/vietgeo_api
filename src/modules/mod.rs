@@ -1,17 +1,18 @@
+mod app_check;
+mod catalog;
 mod documentation;
-mod health;
-mod query;
-mod search_sql;
-mod units;
+pub mod extractors;
+mod v1;
+mod v2;
 
 use std::sync::Arc;
 
-use axum::{Router, routing::get};
+use axum::Router;
 use sqlx::PgPool;
 
-use crate::response::{ApiError, ApiResponse};
+use crate::response::ApiError;
 
-pub(crate) use units::CatalogCache;
+pub(crate) use catalog::cache::CatalogCache;
 
 #[derive(Clone)]
 struct ApiState {
@@ -21,10 +22,9 @@ struct ApiState {
 
 pub(crate) fn router(pool: PgPool, cache: Arc<CatalogCache>) -> Router {
     Router::new()
-        .route("/", get(|| async { ApiResponse::success("VietGeo Api") }))
-        .merge(health::routes())
-        .merge(units::v1_routes())
-        .merge(units::v2_routes())
+        .merge(app_check::routes())
+        .merge(v1::routes())
+        .merge(v2::routes())
         .with_state(ApiState { pool, cache })
         .merge(documentation::routes())
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })

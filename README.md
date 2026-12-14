@@ -286,7 +286,7 @@ cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --noca
 
 ## Cấu trúc
 
-`src/api/` router và endpoint danh mục; `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` nguồn và bản xuất danh mục; `scripts/` script Bun (đọc API, nạp cả hai danh mục, đồng bộ Postman); `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).
+`src/modules/` router và các module API; `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` nguồn và bản xuất danh mục; `scripts/` script Bun (đọc API, nạp cả hai danh mục, đồng bộ Postman); `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).
 
 ## Giấy phép dữ liệu
 
