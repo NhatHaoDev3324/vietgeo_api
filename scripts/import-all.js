@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const usage = 'Usage: bun run dataset:import-all [--data <dir>] [--skip-migrate] [--dry-run]';
+const usage = 'Usage: bun run dataset:import [--data <dir>] [--skip-migrate] [--dry-run]';
 
 function parse() {
   try {

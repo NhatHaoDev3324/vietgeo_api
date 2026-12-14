@@ -17,7 +17,7 @@ REST API chỉ đọc danh mục đơn vị hành chính Việt Nam: **v1** cho 
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
-5. Với DB mới, nạp cả v1 và v2 theo [Nạp và xuất dữ liệu](#nạp-và-xuất-dữ-liệu). Có thể gộp bước 4 và bước nạp bằng `bun run dataset:import-all`. Sau đó chạy:
+5. Với DB mới, nạp cả v1 và v2 theo [Nạp và xuất dữ liệu](#nạp-và-xuất-dữ-liệu). Có thể gộp bước 4 và bước nạp bằng `bun run dataset:import`. Sau đó chạy:
    ```sh
    cargo run --locked --bin vietgeo_api
    ```
@@ -153,13 +153,13 @@ Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun in
 | Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
 | Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
 | Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` (thay `3000` bằng `APP_PORT` trong `.env` nếu khác mặc định) |
-| Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import-all` | `bun scripts/import-all.js` |
+| Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import` | `bun scripts/import-all.js` |
 | Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
 | Kiểm tra code sau khi sửa | `bun run check` | `cargo check --locked --all-targets` |
 | Chạy test | `bun run test` | `cargo test --locked` |
 | Cập nhật schema khi có migration mới | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
 
-`bun run dataset:import-all --data <dir>` dùng thư mục chứa `v1/` và `v2/` thay cho `data/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
+`bun run dataset:import --data <dir>` dùng thư mục chứa `v1/` và `v2/` thay cho `data/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
 
 ### Đồng bộ Postman local
 
@@ -190,7 +190,7 @@ Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồ
 ### Nạp danh mục
 
 ```sh
-bun run dataset:import-all
+bun run dataset:import
 ```
 
 Lệnh chạy migrations rồi gọi `catalog_data import-all data`. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_ward_count` phải khớp số dòng xã thuộc từng tỉnh. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.

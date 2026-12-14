@@ -8,7 +8,7 @@
     "check": "cargo check --locked --all-targets",
     "test": "cargo test --locked",
     "migrate": "cargo run --locked --bin migrate_database -- migrations",
-    "dataset:import-all": "bun scripts/import-all.js",
+    "dataset:import": "bun scripts/import-all.js",
     "dataset:export": "cargo run --locked --bin catalog_data -- export",
     "postman:sync": "bun scripts/sync-postman.js",
     "postman:watch": "bun scripts/sync-postman.js --watch"
