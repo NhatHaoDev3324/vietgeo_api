@@ -17,7 +17,7 @@ pub(in crate::modules) fn unit_row_with_code(
         code,
         name: row.try_get("name")?,
         full_name: row.try_get("full_name")?,
-        type_key: row.try_get("type_key")?,
+        type_key: row.try_get("type")?,
         slug: row.try_get("slug")?,
     })
 }
@@ -32,7 +32,7 @@ pub(in crate::modules) fn push_filters<'args>(
     match_short_name: bool,
 ) {
     if let Some(key) = filter.type_key {
-        query.push(" AND u.type_key = ").push_bind(key);
+        query.push(" AND u.type = ").push_bind(key);
     }
     match &filter.search {
         Some(Search::Code(code)) => {

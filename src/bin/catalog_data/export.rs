@@ -8,17 +8,16 @@ use serde_json::value::RawValue;
 use sqlx::{Connection, Postgres, Transaction, types::Json};
 use vietgeo_api::{config::DatabaseConfig, database::connect_session};
 
-use super::{Result, V1_FILES, validation::check_ward_counts};
+use super::{Result, V1_FILES, validation::check_child_counts};
 
 type JsonRow = Json<Box<RawValue>>;
 
 async fn historical_rows(tx: &mut Transaction<'_, Postgres>, level: i16) -> Result<Vec<JsonRow>> {
     let rows = sqlx::query_scalar(
-        "SELECT json_build_object('level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
-                                  'type', u.type_key, 'parent_code', parent.code)
-         FROM administrative_units_v1 u
-         LEFT JOIN administrative_units_v1 parent ON parent.id = u.parent_id
-         WHERE u.level = $1 ORDER BY u.code",
+        "SELECT row_to_json(unit) FROM (
+             SELECT level, code, name, full_name, type, parent_code, slug
+             FROM administrative_units_v1 WHERE level = $1
+         ) unit ORDER BY unit.code",
     )
     .bind(level)
     .fetch_all(&mut **tx)
@@ -28,23 +27,20 @@ async fn historical_rows(tx: &mut Transaction<'_, Postgres>, level: i16) -> Resu
 
 async fn current_rows(tx: &mut Transaction<'_, Postgres>) -> Result<(Vec<JsonRow>, Vec<JsonRow>)> {
     let provinces: Vec<JsonRow> = sqlx::query_scalar(
-        "SELECT json_build_object(
-             'code', u.code, 'name', u.name, 'full_name', u.full_name, 'type', u.type_key,
-             'reported_ward_count', p.reported_ward_count)
-         FROM administrative_units_v2 u JOIN province_details_v2 p ON p.unit_id = u.id
-         ORDER BY u.code",
+        "SELECT row_to_json(unit) FROM (
+             SELECT u.level, u.code, u.name, u.full_name, u.type, u.parent_code, u.slug, p.reported_child_count
+             FROM administrative_units_v2 u JOIN province_details_v2 p ON p.unit_id = u.id
+         ) unit ORDER BY unit.code",
     )
     .fetch_all(&mut **tx)
     .await?;
     let wards: Vec<JsonRow> = sqlx::query_scalar(
-        "SELECT json_build_object(
-             'code', u.code, 'name', u.name, 'full_name', u.full_name, 'type', u.type_key,
-             'parent_code', parent.code, 'postal_code', w.postal_code, 'area_km2', w.area_km2,
-             'reported_population', w.reported_population, 'source_citation', doc.citation)
-         FROM administrative_units_v2 u JOIN ward_details_v2 w ON w.unit_id = u.id
-         JOIN administrative_units_v2 parent ON parent.id = u.parent_id
-         JOIN legal_documents_v2 doc ON doc.id = w.legal_document_id
-         ORDER BY u.code",
+        "SELECT row_to_json(unit) FROM (
+             SELECT u.level, u.code, u.name, u.full_name, u.type, u.parent_code, u.slug,
+                    w.postal_code, w.area_km2, w.reported_population, doc.source_citation
+             FROM administrative_units_v2 u JOIN ward_details_v2 w ON w.unit_id = u.id
+             JOIN legal_documents_v2 doc ON doc.id = w.legal_document_id
+         ) unit ORDER BY unit.code",
     )
     .fetch_all(&mut **tx)
     .await?;
@@ -114,7 +110,7 @@ pub(super) async fn run(root: &Path) -> Result<()> {
     let v1_districts = historical_rows(&mut tx, 2).await?;
     let v1_wards = historical_rows(&mut tx, 3).await?;
     let (v2_provinces, v2_wards) = current_rows(&mut tx).await?;
-    check_ward_counts(&mut tx).await?;
+    check_child_counts(&mut tx).await?;
     tx.commit().await?;
 
     for (label, rows) in [

@@ -7,7 +7,7 @@ use crate::modules::catalog::{
 
 use super::model::PROVINCE;
 
-const SELECT_WITH_PRESENCE: &str = "SELECT u.code, u.name, u.full_name, u.type_key, u.slug
+const SELECT_WITH_PRESENCE: &str = "SELECT u.code, u.name, u.full_name, u.type, u.slug
     FROM (VALUES (1)) anchor(n) LEFT JOIN administrative_units_v2 u ON u.level = ";
 const KEEP_MISSING_CATALOG: &str =
     " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM administrative_units_v2)";
@@ -20,9 +20,9 @@ pub(super) async fn generation(pool: &PgPool) -> Result<Option<i64>, sqlx::Error
 
 pub(super) async fn tree_rows(pool: &PgPool) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, u.slug
-         FROM administrative_units_v2 u LEFT JOIN administrative_units_v2 parent ON parent.id = u.parent_id
-         ORDER BY COALESCE(parent.code, u.code), u.level, u.code",
+        "SELECT u.level, u.code, u.name, u.full_name, u.type, u.slug
+         FROM administrative_units_v2 u
+         ORDER BY COALESCE(u.parent_code, u.code), u.level, u.code",
     )
     .try_map(tree_row)
     .fetch_all(pool)
@@ -36,10 +36,7 @@ pub(super) async fn list(
     let mut query = QueryBuilder::new(SELECT_WITH_PRESENCE);
     query.push_bind(filter.level);
     if let Some(code) = filter.parent_code {
-        query
-            .push(" AND u.parent_id = (SELECT id FROM administrative_units_v2 WHERE level = 1 AND code = ")
-            .push_bind(code)
-            .push(")");
+        query.push(" AND u.parent_code = ").push_bind(code);
     }
     push_filters(&mut query, filter, filter.level == PROVINCE);
     query.push(KEEP_MISSING_CATALOG);

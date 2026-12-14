@@ -5,7 +5,7 @@ use serde_json::Number;
 use sqlx::{Connection, types::Json};
 use vietgeo_api::{config::DatabaseConfig, database::connect_session};
 
-use super::{Result, V1_FILES, validation::check_ward_counts};
+use super::{Result, V1_FILES, validation::check_child_counts};
 
 pub(super) async fn run(dir: &Path) -> Result<()> {
     import_v1(&dir.join("v1")).await?;
@@ -20,8 +20,10 @@ struct HistoricalUnit {
     name: String,
     full_name: String,
     #[serde(rename = "type")]
-    type_key: String,
+    unit_type: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     parent_code: Option<String>,
+    slug: String,
 }
 
 fn read_rows<T: DeserializeOwned>(dir: &Path, file: &str) -> Result<Vec<T>> {
@@ -35,14 +37,28 @@ fn read_rows<T: DeserializeOwned>(dir: &Path, file: &str) -> Result<Vec<T>> {
     Ok(rows)
 }
 
+fn check_level(file: &str, expected: i16, mut levels: impl Iterator<Item = i16>) -> Result<()> {
+    if levels.any(|level| level != expected) {
+        return Err(format!("{file} must contain only level {expected} units").into());
+    }
+    Ok(())
+}
+
+fn check_slug(file: &str, mismatch: Option<(String, String, String)>) -> Result<()> {
+    if let Some((code, input, expected)) = mismatch {
+        return Err(
+            format!("{file}: unit {code} has slug {input:?}; expected {expected:?}").into(),
+        );
+    }
+    Ok(())
+}
+
 async fn import_v1(dir: &Path) -> Result<()> {
     let mut levels = Vec::with_capacity(V1_FILES.len());
     for (index, file) in V1_FILES.into_iter().enumerate() {
         let rows: Vec<HistoricalUnit> = read_rows(dir, file)?;
         let level = index as i16 + 1;
-        if rows.iter().any(|unit| unit.level != level) {
-            return Err(format!("{file} must contain only level {level} units").into());
-        }
+        check_level(file, level, rows.iter().map(|unit| unit.level))?;
         if level == 1 && rows.iter().any(|unit| unit.parent_code.is_some()) {
             return Err(format!("{file}: provinces cannot have a parent_code").into());
         }
@@ -58,19 +74,23 @@ async fn import_v1(dir: &Path) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     for (file, rows) in V1_FILES.into_iter().zip(&levels) {
-        sqlx::query(
-            r#"INSERT INTO administrative_units_v1 (level, code, name, full_name, type_key, parent_id)
-               SELECT unit.level, unit.code, unit.name, unit.full_name, unit."type", parent.id
-               FROM jsonb_to_recordset($1) AS unit(
-                   level smallint, code text, name text, full_name text, "type" text, parent_code text
-               )
-               LEFT JOIN administrative_units_v1 parent
-                   ON parent.level = unit.level - 1 AND parent.code = unit.parent_code"#,
+        let mismatch = sqlx::query_as(
+            "WITH input AS (
+                 SELECT * FROM jsonb_to_recordset($1) AS unit(
+                     level smallint, code text, name text, full_name text, type text, parent_code text, slug text
+                 )
+             ), inserted AS (
+                 INSERT INTO administrative_units_v1 (level, code, name, full_name, type, parent_code)
+                 SELECT level, code, name, full_name, type, parent_code FROM input RETURNING code, slug
+             )
+             SELECT inserted.code, input.slug, inserted.slug FROM inserted JOIN input USING (code)
+             WHERE inserted.slug <> input.slug ORDER BY inserted.code LIMIT 1",
         )
         .bind(Json(rows))
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|error| format!("{file}: {error}"))?;
+        check_slug(file, mismatch)?;
     }
     tx.commit().await?;
     println!(
@@ -85,23 +105,29 @@ async fn import_v1(dir: &Path) -> Result<()> {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct CurrentProvince {
+    level: i16,
     code: String,
     name: String,
     full_name: String,
     #[serde(rename = "type")]
-    type_key: String,
-    reported_ward_count: i32,
+    unit_type: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    parent_code: Option<String>,
+    slug: String,
+    reported_child_count: i32,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct CurrentWard {
+    level: i16,
     code: String,
     name: String,
     full_name: String,
     #[serde(rename = "type")]
-    type_key: String,
+    unit_type: String,
     parent_code: String,
+    slug: String,
     postal_code: String,
     area_km2: Number,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -112,6 +138,11 @@ struct CurrentWard {
 async fn import_v2(dir: &Path) -> Result<()> {
     let provinces: Vec<CurrentProvince> = read_rows(dir, "provinces.json")?;
     let wards: Vec<CurrentWard> = read_rows(dir, "wards.json")?;
+    check_level("provinces.json", 1, provinces.iter().map(|unit| unit.level))?;
+    check_level("wards.json", 2, wards.iter().map(|unit| unit.level))?;
+    if provinces.iter().any(|unit| unit.parent_code.is_some()) {
+        return Err("provinces.json: provinces cannot have a parent_code".into());
+    }
     let mut conn = connect_session(&DatabaseConfig::load()?).await?;
     let mut tx = conn.begin().await?;
     sqlx::query("LOCK TABLE administrative_units_v2 IN SHARE ROW EXCLUSIVE MODE")
@@ -120,50 +151,57 @@ async fn import_v2(dir: &Path) -> Result<()> {
     sqlx::query("DELETE FROM administrative_units_v2")
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        r#"WITH input AS (
-               SELECT * FROM jsonb_to_recordset($1) AS province(
-                   code text, name text, full_name text, "type" text, reported_ward_count integer
-               )
-           ), provinces AS (
-               INSERT INTO administrative_units_v2 (level, code, name, full_name, type_key)
-               SELECT 1, code, name, full_name, "type" FROM input RETURNING id, code
-           )
-           INSERT INTO province_details_v2 (unit_id, reported_ward_count)
-           SELECT id, reported_ward_count FROM provinces JOIN input USING (code)"#,
+    let mismatch = sqlx::query_as(
+        "WITH input AS (
+             SELECT * FROM jsonb_to_recordset($1) AS province(
+                 level smallint, code text, name text, full_name text, type text, parent_code text, slug text,
+                 reported_child_count integer
+             )
+         ), inserted AS (
+             INSERT INTO administrative_units_v2 (level, code, name, full_name, type, parent_code)
+             SELECT level, code, name, full_name, type, parent_code FROM input RETURNING id, code, slug
+         ), profiles AS (
+             INSERT INTO province_details_v2 (unit_id, reported_child_count)
+             SELECT id, reported_child_count FROM inserted JOIN input USING (code)
+         )
+         SELECT inserted.code, input.slug, inserted.slug FROM inserted JOIN input USING (code)
+         WHERE inserted.slug <> input.slug ORDER BY inserted.code LIMIT 1",
     )
     .bind(Json(&provinces))
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|error| format!("provinces.json: {error}"))?;
-    sqlx::query(
-        r#"WITH input AS (
-               SELECT * FROM jsonb_to_recordset($1) AS ward(
-                   code text, name text, full_name text, "type" text, parent_code text,
-                   postal_code text, area_km2 numeric, reported_population bigint, source_citation text
-               )
-           ), new_documents AS (
-               INSERT INTO legal_documents_v2 (citation)
-               SELECT DISTINCT source_citation FROM input
-               WHERE NOT EXISTS (SELECT FROM legal_documents_v2 d WHERE d.citation = input.source_citation)
-               RETURNING id, citation
-           ), documents AS (
-               SELECT id, citation FROM legal_documents_v2 UNION ALL SELECT id, citation FROM new_documents
-           ), wards AS (
-               INSERT INTO administrative_units_v2 (level, code, name, full_name, type_key, parent_id)
-               SELECT 2, input.code, input.name, input.full_name, input."type", parent.id
-               FROM input LEFT JOIN administrative_units_v2 parent ON parent.level = 1 AND parent.code = input.parent_code
-               RETURNING id, code
-           )
-           INSERT INTO ward_details_v2 (unit_id, postal_code, area_km2, reported_population, legal_document_id)
-           SELECT wards.id, postal_code, area_km2, reported_population, doc.id
-           FROM wards JOIN input USING (code) LEFT JOIN documents doc ON doc.citation = input.source_citation"#,
+    check_slug("provinces.json", mismatch)?;
+    let mismatch = sqlx::query_as(
+        "WITH input AS (
+             SELECT * FROM jsonb_to_recordset($1) AS ward(
+                 level smallint, code text, name text, full_name text, type text, parent_code text, slug text,
+                 postal_code text, area_km2 numeric, reported_population bigint, source_citation text
+             )
+         ), new_documents AS (
+             INSERT INTO legal_documents_v2 (source_citation)
+             SELECT DISTINCT source_citation FROM input
+             WHERE NOT EXISTS (SELECT FROM legal_documents_v2 d WHERE d.source_citation = input.source_citation)
+             RETURNING id, source_citation
+         ), documents AS (
+             SELECT id, source_citation FROM legal_documents_v2 UNION ALL SELECT id, source_citation FROM new_documents
+         ), inserted AS (
+             INSERT INTO administrative_units_v2 (level, code, name, full_name, type, parent_code)
+             SELECT level, code, name, full_name, type, parent_code FROM input RETURNING id, code, slug
+         ), profiles AS (
+             INSERT INTO ward_details_v2 (unit_id, postal_code, area_km2, reported_population, legal_document_id)
+             SELECT inserted.id, postal_code, area_km2, reported_population, doc.id
+             FROM inserted JOIN input USING (code) LEFT JOIN documents doc USING (source_citation)
+         )
+         SELECT inserted.code, input.slug, inserted.slug FROM inserted JOIN input USING (code)
+         WHERE inserted.slug <> input.slug ORDER BY inserted.code LIMIT 1",
     )
     .bind(Json(&wards))
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|error| format!("wards.json: {error}"))?;
-    check_ward_counts(&mut tx).await?;
+    check_slug("wards.json", mismatch)?;
+    check_child_counts(&mut tx).await?;
     sqlx::query(
         "DELETE FROM legal_documents_v2 d
          WHERE NOT EXISTS (SELECT FROM ward_details_v2 w WHERE w.legal_document_id = d.id)",

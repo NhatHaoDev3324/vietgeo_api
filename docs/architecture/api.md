@@ -34,18 +34,16 @@ V1 và v2 dùng chung hợp đồng lỗi trong `src/response/`. Tất cả ph�
 
 ## Hai danh mục PostgreSQL
 
-`public.administrative_units_v1` và `public.administrative_units_v2` có cùng các cột: `id`, `level`, `code`, `name`, `full_name`, `type_key`, `parent_id`, `parent_level`, `slug`. `id` là khóa chính tự sinh; `(level, code)` là duy nhất trong mỗi bảng. Khóa ngoại `(parent_id, parent_level)` trỏ tới `(id, level)` trong chính bảng đó. `parent_level` được sinh từ `level`; tỉnh không có cha. PostgreSQL tính và lưu `slug` từ `name` khi ghi dữ liệu; slug không duy nhất và không nằm trong định dạng JSON nhập/xuất.
+`public.administrative_units_v1` và `public.administrative_units_v2` có cùng bảy cột nghiệp vụ với JSON: `level`, `code`, `name`, `full_name`, `type`, `parent_code`, `slug`. `(level, code)` là duy nhất trong mỗi bảng. Khóa ngoại `(parent_level, parent_code)` tham chiếu `(level, code)` trong cùng bảng; ở cấp tỉnh cả hai trường cha là `NULL`. `id` là khóa chính tự sinh và `parent_level` được sinh từ `level`; cả hai là cột nội bộ, không xuất ra JSON. PostgreSQL tính và lưu `slug` từ `name`; CLI kiểm tra slug trong tệp nhập theo giá trị được sinh và xuất chính giá trị đã lưu.
 
 | Danh mục | Cấp và độ dài mã | Quan hệ |
 |---|---|---|
 | V1, trước 01/07/2025 | Tỉnh/huyện/xã: cấp `1/2/3`, mã `2/3/5` chữ số | Tỉnh → huyện → xã |
 | V2, từ 01/07/2025 | Tỉnh/xã: cấp `1/2`, mã `2/5` chữ số | Tỉnh → xã |
 
-Tệp nhập/xuất vẫn dùng `parent_code`. Khi nhập, CLI tra mã cha để lưu `parent_id`; khi xuất, CLI đọc lại mã từ bản ghi cha. API không đổi.
+`public.unit_types` là danh mục loại đơn vị dùng chung, mỗi `key` có một dòng. Cột `type` cùng với `level` tham chiếu `(key, level_v1)` hoặc `(key, level_v2)`. `NULL` nghĩa là loại không dùng ở phiên bản đó. Ví dụ, `ward` ở cấp 3 của v1 và cấp 2 của v2; loại cấp huyện và `township` chỉ có ở v1, `special_zone` chỉ có ở v2.
 
-`public.unit_types` là danh mục loại đơn vị dùng chung, mỗi `key` có một dòng. V1 tham chiếu `(key, level_v1)`, còn v2 tham chiếu `(key, level_v2)` qua khóa ngoại. `NULL` nghĩa là loại không dùng ở phiên bản đó. Ví dụ, `ward` ở cấp 3 của v1 và cấp 2 của v2; loại cấp huyện và `township` chỉ có ở v1, `special_zone` chỉ có ở v2.
-
-Các bảng bổ trợ v2: `province_details_v2` lưu số đơn vị cấp xã theo nguồn; `ward_details_v2` lưu mã bưu chính, diện tích, dân số và liên kết đến trích dẫn trong `legal_documents_v2`. API không trả dữ liệu từ các bảng này.
+Các trường v2 bổ sung giữ cùng tên khi xuất JSON từ các bảng chuẩn hóa: `province_details_v2.reported_child_count`; `ward_details_v2.postal_code`, `area_km2`, `reported_population`; và `legal_documents_v2.source_citation`. Các khóa nội bộ `unit_id` và `legal_document_id` liên kết hồ sơ, không xuất ra JSON. API không trả các trường bổ sung.
 
 `catalog_data import-all data` nạp lần lượt `data/v1/` và `data/v2/`, mỗi danh mục trong một giao dịch riêng. `catalog_data export` đọc cùng một snapshot PostgreSQL và công bố cả bộ tệp ở một đường dẫn mới sau khi ghi xong; không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
 

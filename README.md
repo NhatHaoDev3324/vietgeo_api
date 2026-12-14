@@ -177,15 +177,27 @@ bun run postman:watch
 
 Chạy các lệnh từ thư mục gốc, sau migrations, với `DATABASE_URL` của PostgreSQL đích. CLI chỉ dùng tệp cục bộ và PostgreSQL; không tải dữ liệu từ website nguồn. Lệnh nạp cần kết nối PostgreSQL trực tiếp có quyền ghi; lệnh xuất cần quyền đọc DB và quyền ghi tệp. API không chạy migration hoặc import khi khởi động.
 
-| Tệp nguồn và tệp xuất | Trường trong mỗi phần tử của mảng JSON |
+Cả năm tệp JSON dùng cùng bảy trường với hai bảng đơn vị PostgreSQL. Chỉ v2 có trường bổ sung:
+
+| Tệp nguồn và tệp xuất | Trường bổ sung |
 |---|---|
-| `data/v1/{provinces,districts,wards}.json` | `level`, `code`, `name`, `full_name`, `type`, `parent_code` |
-| `data/v2/provinces.json` | `code`, `name`, `full_name`, `type`, `reported_ward_count` |
-| `data/v2/wards.json` | `code`, `name`, `full_name`, `type`, `parent_code`, `postal_code`, `area_km2`, `reported_population`, `source_citation` |
+| `data/v1/{provinces,districts,wards}.json` | Không có |
+| `data/v2/provinces.json` | `reported_child_count` — tổng số xã, phường và đặc khu trực thuộc theo nguồn |
+| `data/v2/wards.json` | `postal_code`, `area_km2`, `reported_population`, `source_citation` |
 
-Không có tệp danh mục ở gốc `data/`. Mã tỉnh, huyện và xã là chuỗi có lần lượt 2, 3 và 5 chữ số; giữ số `0` đầu. `name` không có danh xưng, còn `full_name` có danh xưng. `type` dùng các khóa loại như trong [v1](docs/api/v1.md#đơn-vị-và-bộ-lọc) và [v2](docs/api/v2.md#bộ-lọc), không dùng danh xưng tiếng Việt. Ở v2, `area_km2` là số JSON, `reported_population` là số nguyên hoặc `null` nếu nguồn không cung cấp, và `source_citation` giữ trích dẫn theo nguồn. `reported_ward_count` là số đơn vị cấp xã theo nguồn, không phải số đếm lại từ API.
+| Trường chung | Ý nghĩa |
+|---|---|
+| `level` | Cấp trong danh mục: v1 tỉnh/huyện/xã `1/2/3`; v2 tỉnh/xã `1/2` |
+| `code` | Mã chính thức dạng chuỗi, giữ số `0` đầu: tỉnh 2, huyện 3, xã 5 chữ số |
+| `name` | Tên hiển thị ngắn, ví dụ `Ba Đình` |
+| `full_name` | Tên gồm danh xưng, ví dụ `Phường Ba Đình` |
+| `type` | Khóa loại trong [v1](docs/api/v1.md#đơn-vị-và-bộ-lọc) hoặc [v2](docs/api/v2.md#bộ-lọc), ví dụ `ward` |
+| `parent_code` | Mã đơn vị cấp trên trực tiếp; bắt buộc ghi `null` ở cấp tỉnh |
+| `slug` | Sinh từ `name`: viết thường, bỏ dấu và ký tự đặc biệt, dùng `-` giữa từ; không phải khóa duy nhất |
 
-Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồn v2, giấy phép, ngày dựng, mốc bao phủ văn bản và kết quả đối chiếu.
+`area_km2` là số JSON; `reported_population` là số nguyên hoặc `null` nếu nguồn không cung cấp. `source_citation` giữ trích dẫn gốc; với phường được thành lập từ xã năm 2026, nghị quyết hiện hành đứng trước trích dẫn gốc, ngăn cách bằng dấu chấm phẩy. Các khóa nội bộ như `id` không được đưa vào dataset. API công khai giữ nguyên.
+
+Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồn v2, mốc bao phủ văn bản của dữ liệu gốc và kết quả đối chiếu với Cục Thống kê.
 
 ### Nạp danh mục
 
@@ -193,7 +205,7 @@ Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồ
 bun run dataset:import
 ```
 
-Lệnh chạy migrations rồi gọi `catalog_data import-all data`. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_ward_count` phải khớp số dòng xã thuộc từng tỉnh. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
+Lệnh chạy migrations rồi gọi `catalog_data import-all data`. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
 
 ### Xuất danh mục từ PostgreSQL
 
@@ -209,7 +221,7 @@ Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số x�
 
 Migration 0006 giữ nguyên danh mục v1 và giữ dữ liệu hiện hành v2 cùng hồ sơ đi kèm, đồng thời chuẩn hóa tên v2. Sau khi commit, các snapshot v2 không hoạt động, các bản ghi đăng ký/audit của cơ chế snapshot cũ và cột URL nguồn tùy chọn cũ `administrative_units.source_url` không còn trong DB live. Trích dẫn văn bản của dữ liệu hiện hành vẫn được giữ. Muốn tra cứu hoặc khôi phục dữ liệu đã bỏ, phải giữ bản sao lưu DB trước migration; JSON xuất từ CLI không thay thế bản sao lưu.
 
-Migration `0007` đổi tên bảng để phân biệt v1/v2; `0008` cho hai danh mục dùng chung `unit_types`; `0009` đồng nhất cột và chuyển liên kết cha v1 từ `parent_code` sang `parent_id`, giữ nguyên quan hệ hiện có; `0010` thêm và điền `slug` từ `name` cho cả hai danh mục. Xem [schema hiện hành](docs/architecture/api.md#hai-danh-mục-postgresql). Không cần nạp lại dữ liệu. Cập nhật các truy vấn SQL bên ngoài ứng dụng dùng tên bảng/cột cũ, và dùng binary mới sau khi chạy migration.
+Migration `0011` đồng bộ tên cột với dataset: `type_key` → `type`, `parent_id` → `parent_code`, `reported_ward_count` → `reported_child_count`, và `citation` → `source_citation` trong bảng trích dẫn. Migration giữ nguyên mã, quan hệ cha, định danh nội bộ, hồ sơ bổ sung và `slug` đã sinh từ `0010`; không cần nạp lại dữ liệu chỉ để nâng cấp schema. Dùng binary mới và cập nhật truy vấn SQL bên ngoài ứng dụng. Tệp JSON định dạng cũ không còn được chấp nhận; nếu DB đã chứa danh mục cần giữ, xuất lại sau khi nâng cấp. Xem [schema hiện hành](docs/architecture/api.md#hai-danh-mục-postgresql).
 
 1. Lên lịch cửa sổ bảo trì. Ngừng tiến trình import và mọi ghi khác vào DB; rút lưu lượng và dừng API cũ trước khi áp dụng schema mới. Dùng công cụ PostgreSQL cùng major với máy chủ hoặc bản mới hơn có hỗ trợ máy chủ đó. Chuẩn bị kết nối trực tiếp có quyền đọc toàn bộ DB để sao lưu, và kết nối có quyền DDL để chạy migration.
 2. Sao lưu toàn bộ database production bằng `pg_dump` định dạng custom rồi kiểm tra mục lục với `pg_restore --list`. Ví dụ dưới đây dùng dịch vụ libpq `vietgeo-prod` đã cấu hình trỏ đúng DB đích; cấp mật khẩu qua cơ chế xác thực đã cấu hình, không ghi vào lệnh. Dùng tên tệp mới và giữ bản sao ở nơi hạn chế truy cập.
@@ -223,7 +235,7 @@ Migration `0007` đổi tên bảng để phân biệt v1/v2; `0008` cho hai dan
    cargo run --locked --bin migrate_database -- migrations
    ```
    Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận migration `0010` trong `_sqlx_migrations`, khởi động binary API mới và kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Không cần nạp lại hai danh mục chỉ vì nâng cấp nếu trước đó cả hai đã có dữ liệu. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
+4. Xác nhận migration `0011` trong `_sqlx_migrations`, khởi động binary API mới và kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
 
 ## Endpoint
 
@@ -292,7 +304,7 @@ cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --noca
 
 ### V2 — Địa Chỉ Việt (CC BY 4.0)
 
-Nguồn hiện hành không đổi: [Dữ liệu mở đơn vị hành chính Việt Nam – Địa Chỉ Việt](https://diachiviet.com/du-lieu-mo/), [bản phân phối](https://github.com/HuyChuong/vietnam-administrative-units). Phần tổng hợp, chuẩn hóa và đối chiếu của Địa Chỉ Việt được cấp phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). VietGeo chuẩn hóa cấu trúc tệp và tên trường, bỏ URL trang tra cứu và metadata không phục vụ nghiệp vụ, rồi nhập dữ liệu hành chính vào PostgreSQL. Việc ghi nhận nguồn không ngụ ý nhà cung cấp chứng thực VietGeo.
+Nguồn dữ liệu gốc: [Dữ liệu mở đơn vị hành chính Việt Nam – Địa Chỉ Việt](https://diachiviet.com/du-lieu-mo/), [bản phân phối](https://github.com/HuyChuong/vietnam-administrative-units), cấp phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). VietGeo chuẩn hóa dữ liệu, đối chiếu tên và trích dẫn với [danh mục của Cục Thống kê](https://danhmuchanhchinh.nso.gov.vn/Default.aspx), rồi nhập dữ liệu vào PostgreSQL. Việc ghi nhận nguồn không ngụ ý nhà cung cấp chứng thực VietGeo.
 
 Văn bản quy phạm pháp luật và văn bản hành chính không thuộc đối tượng bảo hộ quyền tác giả (Điều 15 Luật Sở hữu trí tuệ).
 

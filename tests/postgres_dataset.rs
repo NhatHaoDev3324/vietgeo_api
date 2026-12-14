@@ -30,6 +30,8 @@ const MIGRATIONS: [&str; 5] = [
 const MIGRATION_6: &str = "0006_retire_dataset_versioning.sql";
 const MIGRATION_7: &str = "0007_clarify_catalog_table_names.sql";
 const MIGRATION_8: &str = "0008_share_unit_types.sql";
+const MIGRATION_9: &str = "0009_align_administrative_unit_columns.sql";
+const MIGRATION_10: &str = "0010_add_administrative_unit_slugs.sql";
 const V1_FILES: [&str; 3] = ["provinces.json", "districts.json", "wards.json"];
 const V2_FILES: [&str; 2] = ["provinces.json", "wards.json"];
 const WAIT: Duration = Duration::from_secs(20);
@@ -230,7 +232,7 @@ async fn assert_catalog_schema(db: &mut PgConnection) {
          WHERE table_schema = 'public' AND table_name IN ('administrative_units_v1', 'administrative_units_v2')
          GROUP BY table_name ORDER BY table_name",
     )
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await
     .unwrap();
     assert_eq!(schemas.len(), 2);
@@ -247,12 +249,60 @@ async fn assert_catalog_schema(db: &mut PgConnection) {
             "id",
             "level",
             "name",
-            "parent_id",
+            "parent_code",
             "parent_level",
             "slug",
-            "type_key"
+            "type"
         ]),
     );
+
+    let parent_keys: Vec<(String, Vec<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT t.relname::text,
+                array_agg(child.attname::text ORDER BY k.ordinality),
+                array_agg(parent.attname::text ORDER BY k.ordinality)
+         FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+         CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY
+             AS k(child_num, parent_num, ordinality)
+         JOIN pg_attribute child ON child.attrelid = t.oid AND child.attnum = k.child_num
+         JOIN pg_attribute parent ON parent.attrelid = t.oid AND parent.attnum = k.parent_num
+         WHERE n.nspname = 'public' AND t.relname IN ('administrative_units_v1', 'administrative_units_v2')
+           AND c.contype = 'f' AND c.confrelid = c.conrelid AND c.convalidated
+         GROUP BY t.relname, c.oid ORDER BY t.relname",
+    )
+    .fetch_all(&mut *db)
+    .await
+    .unwrap();
+    assert_eq!(parent_keys.len(), 2);
+    for ((table, child, parent), expected) in parent_keys
+        .iter()
+        .zip(["administrative_units_v1", "administrative_units_v2"])
+    {
+        assert_eq!(table, expected);
+        assert_eq!(child, &["parent_level", "parent_code"]);
+        assert_eq!(parent, &["level", "code"]);
+    }
+
+    let detail_columns: Vec<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT table_name::text, array_agg(column_name::text ORDER BY column_name)
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name IN ('legal_documents_v2', 'province_details_v2')
+         GROUP BY table_name ORDER BY table_name",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert_eq!(detail_columns.len(), 2);
+    for ((table, columns), (expected_table, expected_columns)) in detail_columns.iter().zip([
+        ("legal_documents_v2", &["id", "source_citation"][..]),
+        (
+            "province_details_v2",
+            &["level", "reported_child_count", "unit_id"],
+        ),
+    ]) {
+        assert_eq!(table, expected_table);
+        assert_eq!(columns.as_slice(), expected_columns);
+    }
 }
 
 async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_dir: &Path) {
@@ -262,7 +312,7 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
         fs::copy(v1_dir.join(file), partial.join("v1").join(file)).unwrap();
     }
     h.migrate(migrations, 0).await;
-    assert_tracking(&tracking(db).await, 10);
+    assert_tracking(&tracking(db).await, 11);
     assert_catalog_schema(db).await;
     let mut server = api::Server::start(h).await;
     server.check_empty().await;
@@ -446,27 +496,54 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
     assert_tracking(&before_align, 8);
     assert_eq!(&before_align[..7], before_share.as_slice());
 
+    for file in [MIGRATION_9, MIGRATION_10] {
+        fs::copy(migrations.join(file), old.join(file)).unwrap();
+    }
+    h.migrate(&old, 0).await;
+    let before_sync = tracking(db).await;
+    assert_tracking(&before_sync, 10);
+    assert_eq!(&before_sync[..8], before_align.as_slice());
+    let retained_columns = "SELECT jsonb_build_array(
+         (SELECT jsonb_agg(to_jsonb(u) - ARRAY['type_key', 'type', 'parent_id', 'parent_code'] ORDER BY id)
+          FROM administrative_units_v1 u),
+         (SELECT jsonb_agg(to_jsonb(u) - ARRAY['type_key', 'type', 'parent_id', 'parent_code'] ORDER BY id)
+          FROM administrative_units_v2 u),
+         (SELECT jsonb_agg(to_jsonb(p) - ARRAY['reported_ward_count', 'reported_child_count'] ORDER BY unit_id)
+          FROM province_details_v2 p),
+         (SELECT jsonb_agg(w ORDER BY unit_id) FROM ward_details_v2 w),
+         (SELECT jsonb_agg(id ORDER BY id) FROM legal_documents_v2))";
+    let before_image = database_image(db, retained_columns).await;
+
     h.migrate(migrations, 0).await;
     let upgraded = tracking(db).await;
-    assert_tracking(&upgraded, 10);
-    assert_eq!(&upgraded[..8], before_align.as_slice());
+    assert_tracking(&upgraded, 11);
+    assert_eq!(
+        &upgraded[..10],
+        before_sync.as_slice(),
+        "pre-0011 tracking changed"
+    );
+    assert_eq!(
+        database_image(db, retained_columns).await,
+        before_image,
+        "0011 changed retained columns or normalized IDs"
+    );
     h.migrate(migrations, 0).await;
     assert_eq!(tracking(db).await, upgraded);
     assert_catalog_schema(db).await;
 
     let provinces = [
-        json!({"code":"00", "name":"Số Không", "full_name":"Tỉnh Số Không", "type":"province",
-               "reported_ward_count":1}),
-        json!({"code":"01", "name":"Mẫu", "full_name":"Thành phố Mẫu", "type":"central_city",
-               "reported_ward_count":2}),
+        json!({"level":1, "code":"00", "name":"Số Không", "full_name":"Tỉnh Số Không", "type":"province",
+               "parent_code":null, "slug":"so-khong", "reported_child_count":1}),
+        json!({"level":1, "code":"01", "name":"Mẫu", "full_name":"Thành phố Mẫu", "type":"central_city",
+               "parent_code":null, "slug":"mau", "reported_child_count":2}),
     ];
     let wards: Vec<Value> = serde_json::from_str(r#"[
-        {"code":"00000", "name":"Số Không", "full_name":"Xã Số Không", "type":"commune", "parent_code":"00",
-         "postal_code":"00000", "area_km2":1.25, "reported_population":0, "source_citation":"active only"},
-        {"code":"00008", "name":"Mẫu", "full_name":"Phường Mẫu", "type":"ward", "parent_code":"01",
-         "postal_code":"01234", "area_km2":1.2345678901234567890123456789, "reported_population":12345, "source_citation":"shared"},
-        {"code":"20333", "name":"Mẫu", "full_name":"Đặc khu Mẫu", "type":"special_zone", "parent_code":"01",
-         "postal_code":"01235", "area_km2":2.5, "reported_population":null, "source_citation":"active only"}
+        {"level":2, "code":"00000", "name":"Số Không", "full_name":"Xã Số Không", "type":"commune", "parent_code":"00",
+         "slug":"so-khong", "postal_code":"00000", "area_km2":1.25, "reported_population":0, "source_citation":"active only"},
+        {"level":2, "code":"00008", "name":"Mẫu", "full_name":"Phường Mẫu", "type":"ward", "parent_code":"01",
+         "slug":"mau", "postal_code":"01234", "area_km2":1.2345678901234567890123456789, "reported_population":12345, "source_citation":"shared"},
+        {"level":2, "code":"20333", "name":"Mẫu", "full_name":"Đặc khu Mẫu", "type":"special_zone", "parent_code":"01",
+         "slug":"mau", "postal_code":"01235", "area_km2":2.5, "reported_population":null, "source_citation":"active only"}
     ]"#).unwrap();
     assert_rows(
         "upgraded provinces",
@@ -474,32 +551,34 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
         &provinces,
     );
     assert_rows("upgraded wards", &database_rows(db, V2_WARDS).await, &wards);
-    let docs: Vec<String> =
-        sqlx::query_scalar("SELECT citation FROM legal_documents_v2 ORDER BY citation")
-            .fetch_all(&mut *db)
-            .await
-            .unwrap();
+    let docs: Vec<String> = sqlx::query_scalar(
+        "SELECT source_citation FROM legal_documents_v2 ORDER BY source_citation",
+    )
+    .fetch_all(&mut *db)
+    .await
+    .unwrap();
     assert_eq!(docs, ["active only", "shared"]);
-    for (level, expected, parent) in [
-        (1, "00", None),
-        (2, "000", Some("00")),
-        (3, "00000", Some("000")),
+    for (level, code, parent, full_name, kind) in [
+        (1, "00", None, "Tỉnh Di sản", "province"),
+        (2, "000", Some("00"), "Huyện Di sản", "district"),
+        (3, "00000", Some("000"), "Xã Di sản", "commune"),
     ] {
-        let rows = historical_rows(db, level).await;
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0]["level"], level);
-        assert_eq!(rows[0]["code"], expected);
-        assert_eq!(rows[0]["name"], "Di sản");
-        assert_eq!(rows[0]["parent_code"], json!(parent));
+        assert_rows(
+            "upgraded v1 units",
+            &historical_rows(db, level).await,
+            &[
+                json!({"level":level, "code":code, "name":"Di sản", "full_name":full_name,
+                     "type":kind, "parent_code":parent, "slug":"di-san"}),
+            ],
+        );
     }
 }
 
 async fn historical_rows(db: &mut PgConnection, level: i16) -> Vec<Value> {
     sqlx::query_scalar(
         "SELECT json_build_object('level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
-                'type', u.type_key, 'parent_code', parent.code)
+                'type', u.type, 'parent_code', u.parent_code, 'slug', u.slug)
          FROM administrative_units_v1 u
-         LEFT JOIN administrative_units_v1 parent ON parent.id = u.parent_id
          WHERE u.level = $1 ORDER BY u.code",
     )
     .bind(level)
@@ -509,20 +588,24 @@ async fn historical_rows(db: &mut PgConnection, level: i16) -> Vec<Value> {
 }
 
 const V2_PROVINCES: &str =
-    "SELECT json_build_object('code', u.code, 'name', u.name, 'full_name', u.full_name,
-            'type', u.type_key, 'reported_ward_count', p.reported_ward_count)
+    "SELECT json_build_object('level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
+            'type', u.type, 'parent_code', u.parent_code, 'slug', u.slug, 'reported_child_count', p.reported_child_count)
      FROM administrative_units_v2 u LEFT JOIN province_details_v2 p ON p.unit_id = u.id
      WHERE u.level = 1 ORDER BY u.code";
 const V2_WARDS: &str =
-    "SELECT json_build_object('code', u.code, 'name', u.name, 'full_name', u.full_name,
-            'type', u.type_key, 'parent_code', p.code, 'postal_code', w.postal_code, 'area_km2', w.area_km2,
-            'reported_population', w.reported_population, 'source_citation', d.citation)
-     FROM administrative_units_v2 u LEFT JOIN administrative_units_v2 p ON p.id = u.parent_id
+    "SELECT json_build_object('level', u.level, 'code', u.code, 'name', u.name, 'full_name', u.full_name,
+            'type', u.type, 'parent_code', u.parent_code, 'slug', u.slug, 'postal_code', w.postal_code,
+            'area_km2', w.area_km2, 'reported_population', w.reported_population, 'source_citation', d.source_citation)
+     FROM administrative_units_v2 u
      LEFT JOIN ward_details_v2 w ON w.unit_id = u.id LEFT JOIN legal_documents_v2 d ON d.id = w.legal_document_id
      WHERE u.level = 2 ORDER BY u.code";
 
 async fn database_rows(db: &mut PgConnection, statement: &str) -> Vec<Value> {
     sqlx::query_scalar(statement).fetch_all(db).await.unwrap()
+}
+
+async fn database_image(db: &mut PgConnection, statement: &str) -> Value {
+    sqlx::query_scalar(statement).fetch_one(db).await.unwrap()
 }
 
 async fn assert_database(db: &mut PgConnection, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
@@ -572,12 +655,12 @@ async fn check_constraints(db: &mut PgConnection) {
         ),
         (
             "v2 ward parent required",
-            "UPDATE administrative_units_v2 SET parent_id = NULL WHERE code = '00008'",
+            "UPDATE administrative_units_v2 SET parent_code = NULL WHERE code = '00008'",
             "23514",
         ),
         (
-            "v2 correct-level parent required",
-            "UPDATE administrative_units_v2 SET parent_id = (SELECT id FROM administrative_units_v2 WHERE code = '20333') WHERE code = '00008'",
+            "v2 orphan parent",
+            "UPDATE administrative_units_v2 SET parent_code = '99' WHERE code = '00008'",
             "23503",
         ),
         (
@@ -587,7 +670,7 @@ async fn check_constraints(db: &mut PgConnection) {
         ),
         (
             "v2 identity primary key",
-            "INSERT INTO administrative_units_v2 (id, level, code, name, full_name, type_key)
+            "INSERT INTO administrative_units_v2 (id, level, code, name, full_name, type)
             OVERRIDING SYSTEM VALUE SELECT id, 1, '02', 'Kiểm tra', 'Tỉnh Kiểm tra', 'province'
             FROM administrative_units_v2 WHERE level = 1 AND code = '01'",
             "23505",
@@ -609,34 +692,28 @@ async fn check_constraints(db: &mut PgConnection) {
         ),
         (
             "v1 unique level and code",
-            "INSERT INTO administrative_units_v1 (level, code, name, full_name, type_key, parent_id)
-             SELECT 3, '00000', 'Lặp', 'Xã Lặp', 'commune', id
-             FROM administrative_units_v1 WHERE level = 2 AND code = '000'",
+            "INSERT INTO administrative_units_v1 (level, code, name, full_name, type, parent_code)
+             VALUES (3, '00000', 'Lặp', 'Xã Lặp', 'commune', '000')",
             "23505",
         ),
         (
-            "v1 missing parent",
-            "UPDATE administrative_units_v1 SET parent_id = -1 WHERE code = '00000'",
-            "23503",
-        ),
-        (
-            "v1 parent must have the correct level",
-            "UPDATE administrative_units_v1 SET parent_id = (SELECT id FROM administrative_units_v1 WHERE level = 1 AND code = '00') WHERE code = '00000'",
+            "v1 orphan parent",
+            "UPDATE administrative_units_v1 SET parent_code = '999' WHERE code = '00000'",
             "23503",
         ),
         (
             "v1 rejects v2-only type",
-            "UPDATE administrative_units_v1 SET type_key = 'special_zone' WHERE code = '00000'",
+            "UPDATE administrative_units_v1 SET type = 'special_zone' WHERE code = '00000'",
             "23503",
         ),
         (
             "v1 district type cannot be used for a ward",
-            "UPDATE administrative_units_v1 SET type_key = 'district' WHERE code = '00000'",
+            "UPDATE administrative_units_v1 SET type = 'district' WHERE code = '00000'",
             "23503",
         ),
         (
             "v2 rejects v1-only type",
-            "UPDATE administrative_units_v2 SET type_key = 'district' WHERE code = '00'",
+            "UPDATE administrative_units_v2 SET type = 'district' WHERE code = '00'",
             "23503",
         ),
         (
@@ -661,6 +738,30 @@ async fn check_constraints(db: &mut PgConnection) {
         );
     }
 
+    for (table, child, wrong_level_parent) in [
+        ("administrative_units_v1", "00000", "00"),
+        ("administrative_units_v2", "00008", "20333"),
+    ] {
+        let mut tx = db.begin().await.unwrap();
+        let result = sqlx::query(&format!(
+            "UPDATE {table} SET parent_code = $1 WHERE code = $2"
+        ))
+        .bind(wrong_level_parent)
+        .bind(child)
+        .execute(&mut *tx)
+        .await;
+        tx.rollback().await.unwrap();
+        let error =
+            result.expect_err("must reject a parent code that only exists at another level");
+        assert!(
+            matches!(
+                error.as_database_error().and_then(|e| e.code()).as_deref(),
+                Some("23503" | "23514")
+            ),
+            "{table}: wrong-level parent: {error}"
+        );
+    }
+
     let indexes: Vec<(String, Vec<String>)> = sqlx::query_as(
         "SELECT t.relname::text, array_agg(a.attname::text ORDER BY k.ordinality)
          FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid
@@ -675,9 +776,7 @@ async fn check_constraints(db: &mut PgConnection) {
     .unwrap();
     for (table, columns) in [
         ("administrative_units_v2", &["level", "code"][..]),
-        ("administrative_units_v2", &["parent_id", "code"]),
         ("administrative_units_v1", &["level", "code"]),
-        ("administrative_units_v1", &["parent_id", "code"]),
         ("ward_details_v2", &["legal_document_id"]),
     ] {
         assert!(
@@ -687,6 +786,29 @@ async fn check_constraints(db: &mut PgConnection) {
             "missing index on {table} {columns:?}"
         );
     }
+    for table in ["administrative_units_v1", "administrative_units_v2"] {
+        assert!(
+            indexes.iter().any(|(t, keys)| {
+                t == table
+                    && match keys.as_slice() {
+                        [parent, code] => parent == "parent_code" && code == "code",
+                        [level, parent, code] => {
+                            level == "parent_level" && parent == "parent_code" && code == "code"
+                        }
+                        _ => false,
+                    }
+            }),
+            "missing child lookup index on {table}"
+        );
+    }
+}
+
+fn write_fixture(dir: &Path, file: &str, row: &Value) {
+    fs::write(
+        dir.join(file),
+        serde_json::to_vec(std::slice::from_ref(row)).unwrap(),
+    )
+    .unwrap();
 }
 
 async fn check_failed_import(
@@ -696,75 +818,133 @@ async fn check_failed_import(
     v2: &[Vec<Value>; 2],
 ) {
     let root = h.scratch.path().join("corrupt");
-    let corrupt_v1 = root.join("v1");
-    let corrupt = root.join("v2");
-    for (dir, files, data) in [
-        (&corrupt_v1, V1_FILES.as_slice(), v1.as_slice()),
-        (&corrupt, V2_FILES.as_slice(), v2.as_slice()),
-    ] {
-        fs::create_dir_all(dir).unwrap();
-        for (file, rows) in files.iter().zip(data) {
-            fs::write(dir.join(file), serde_json::to_vec(rows).unwrap()).unwrap();
-        }
-    }
-    let mut province = v1[0][0].clone();
-    province["parent_code"] = json!("01");
-    fs::write(
-        corrupt_v1.join(V1_FILES[0]),
-        serde_json::to_vec(&[province]).unwrap(),
-    )
-    .unwrap();
-    h.catalog("import-all", &root, 1).await;
-    fs::write(
-        corrupt_v1.join(V1_FILES[0]),
-        serde_json::to_vec(&v1[0]).unwrap(),
-    )
-    .unwrap();
-    let mut ward_v1 = v1[2][0].clone();
-    ward_v1["parent_code"] = json!("000");
-    fs::write(
-        corrupt_v1.join(V1_FILES[2]),
-        serde_json::to_vec(&[ward_v1]).unwrap(),
-    )
-    .unwrap();
-    h.catalog("import-all", &root, 1).await;
-    assert_database(db, v1, v2).await;
+    let v1_dir = root.join("v1");
+    let v2_dir = root.join("v2");
 
-    fs::write(
-        corrupt_v1.join(V1_FILES[2]),
-        serde_json::to_vec(&v1[2]).unwrap(),
-    )
-    .unwrap();
-    let mut ward = v2[1][0].clone();
-    let original_parent = ward["parent_code"].clone();
-    let mut province = v2[0]
+    let ward_v1 = &v1[2][0];
+    let district = v1[1]
         .iter()
-        .find(|row| row["code"] == original_parent)
+        .find(|row| row["code"] == ward_v1["parent_code"])
+        .unwrap();
+    let province_v1 = v1[0]
+        .iter()
+        .find(|row| row["code"] == district["parent_code"])
+        .unwrap();
+    let mut ward_v2 = v2[1][0].clone();
+    let mut province_v2 = v2[0]
+        .iter()
+        .find(|row| row["code"] == ward_v2["parent_code"])
         .unwrap()
         .clone();
-    province["reported_ward_count"] = json!(1);
-    fs::write(
-        corrupt.join(V2_FILES[0]),
-        serde_json::to_vec(&[province]).unwrap(),
-    )
-    .unwrap();
-    ward["parent_code"] = json!("00");
-    fs::write(
-        corrupt.join(V2_FILES[1]),
-        serde_json::to_vec(&[&ward]).unwrap(),
-    )
-    .unwrap();
-    h.catalog("import-all", &root, 1).await;
-    assert_database(db, v1, v2).await;
+    province_v2["reported_child_count"] = json!(1);
+    for (dir, files, rows) in [
+        (
+            &v1_dir,
+            V1_FILES.as_slice(),
+            &[province_v1, district, ward_v1][..],
+        ),
+        (&v2_dir, V2_FILES.as_slice(), &[&province_v2, &ward_v2][..]),
+    ] {
+        fs::create_dir_all(dir).unwrap();
+        for (file, row) in files.iter().zip(rows) {
+            write_fixture(dir, file, row);
+        }
+    }
 
-    ward["parent_code"] = original_parent;
-    ward["postal_code"] = json!("00000");
-    ward["source_citation"] = json!("acceptance failed import only");
-    fs::write(
-        corrupt.join(V2_FILES[1]),
-        serde_json::to_vec(&[&ward]).unwrap(),
-    )
-    .unwrap();
+    // Each import replaces its catalog, but v1 may commit before a v2 failure.
+    let v1_image = "SELECT jsonb_agg(u ORDER BY id) FROM administrative_units_v1 u";
+    let v2_image = "SELECT jsonb_build_array(
+         (SELECT jsonb_agg(u ORDER BY id) FROM administrative_units_v2 u),
+         (SELECT jsonb_agg(p ORDER BY unit_id) FROM province_details_v2 p),
+         (SELECT jsonb_agg(w ORDER BY unit_id) FROM ward_details_v2 w),
+         (SELECT jsonb_agg(d ORDER BY id) FROM legal_documents_v2 d))";
+    let before_v1 = database_image(db, v1_image).await;
+    let before_v2 = database_image(db, v2_image).await;
+
+    for (dir, file, original, field, value) in [
+        (
+            &v1_dir,
+            V1_FILES[0],
+            province_v1,
+            "parent_code",
+            Some(json!("01")),
+        ),
+        (&v1_dir, V1_FILES[0], province_v1, "parent_code", None),
+        (
+            &v1_dir,
+            V1_FILES[2],
+            ward_v1,
+            "parent_code",
+            Some(json!("999")),
+        ),
+        (
+            &v1_dir,
+            V1_FILES[2],
+            ward_v1,
+            "slug",
+            Some(json!("stale-slug")),
+        ),
+        (&v1_dir, V1_FILES[2], ward_v1, "slug", None),
+        (&v2_dir, V2_FILES[0], &province_v2, "parent_code", None),
+        (
+            &v2_dir,
+            V2_FILES[0],
+            &province_v2,
+            "slug",
+            Some(json!("stale-slug")),
+        ),
+        (
+            &v2_dir,
+            V2_FILES[1],
+            &ward_v2,
+            "parent_code",
+            Some(json!("99")),
+        ),
+        (
+            &v2_dir,
+            V2_FILES[1],
+            &ward_v2,
+            "slug",
+            Some(json!("stale-slug")),
+        ),
+        (&v2_dir, V2_FILES[1], &ward_v2, "slug", None),
+        (&v2_dir, V2_FILES[1], &ward_v2, "reported_population", None),
+    ] {
+        let mut invalid = original.clone();
+        let missing = value.is_none();
+        if let Some(value) = value {
+            invalid[field] = value;
+        } else {
+            invalid.as_object_mut().unwrap().remove(field).unwrap();
+        }
+        write_fixture(dir, file, &invalid);
+        let failed = h.catalog("import-all", &root, 1).await;
+        let diagnostic = String::from_utf8_lossy(&failed.stderr);
+        assert!(diagnostic.contains(file), "{}: {diagnostic}", dir.display());
+        if field == "slug" || missing {
+            assert!(diagnostic.contains(field), "{file}: {diagnostic}");
+        }
+        if field == "slug" && !missing {
+            assert!(diagnostic.contains(code(original)), "{file}: {diagnostic}");
+        }
+        if dir == &v1_dir {
+            assert_eq!(
+                database_image(db, v1_image).await,
+                before_v1,
+                "{file}: failed import changed v1"
+            );
+        }
+        assert_eq!(
+            database_image(db, v2_image).await,
+            before_v2,
+            "{file}: failed import changed v2"
+        );
+        write_fixture(dir, file, original);
+    }
+
+    ward_v2["postal_code"] = json!("00000");
+    ward_v2["source_citation"] = json!("acceptance failed import only");
+    write_fixture(&v2_dir, V2_FILES[1], &ward_v2);
     execute(db, "ALTER TABLE ward_details_v2 ADD CONSTRAINT acceptance_import_postal_check CHECK (postal_code <> '00000') NOT VALID").await;
     let failed = h.catalog("import-all", &root, 1).await;
     let diagnostic = String::from_utf8_lossy(&failed.stderr);
@@ -772,7 +952,7 @@ async fn check_failed_import(
         diagnostic.contains("acceptance_import_postal_check"),
         "{diagnostic}"
     );
-    assert_database(db, v1, v2).await;
+    assert_eq!(database_image(db, v2_image).await, before_v2);
     execute(
         db,
         "ALTER TABLE ward_details_v2 DROP CONSTRAINT acceptance_import_postal_check",
@@ -843,11 +1023,11 @@ async fn postgres_dataset_end_to_end() {
 
     let mut server = api::Server::start(&h).await;
     server.check_migrated_fixture().await;
+    check_failed_import(&h, &mut db, &v1, &v2).await;
     h.catalog("import-all", &data, 0).await;
     assert_database(&mut db, &v1, &v2).await;
     server.check_catalogs(&v1, &v2).await;
     server.stop().await;
     check_slug_updates(&mut db).await;
-    check_failed_import(&h, &mut db, &v1, &v2).await;
     check_export(&h, &v1, &v2).await;
 }

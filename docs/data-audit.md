@@ -13,7 +13,14 @@
 
 Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 tồn tại dưới hai bản (nguồn gốc và bản xuất). Sau chuẩn hóa có 14.149 dòng vật lý. Không mất mã đơn vị ở bất kỳ cấp nào. Mã là chuỗi ASCII rộng 2/3/5 chữ số theo cấp, giữ số `0` đầu.
 
-## Nguồn và kết quả đối chiếu
+## Đối chiếu v2 với Cục Thống kê
+
+- Danh mục [Đơn vị hành chính của Cục Thống kê](https://danhmuchanhchinh.nso.gov.vn/Default.aspx), tra cứu ngày 14/12/2026: khớp mã, loại và tên đầy đủ của 34 đơn vị cấp tỉnh; khớp mã, loại và tỉnh trực thuộc của 3.321 đơn vị cấp xã. Số đơn vị cấp xã của từng tỉnh cũng khớp.
+- Đồng bộ cách viết tên của 25 đơn vị cấp xã theo danh mục tra cứu (ví dụ `00922` → `Xã Thuận Hoà`, `24184` → `Xã Ea H’Leo`). Chuẩn hóa khoảng trắng, Unicode NFC và viết hoa danh xưng đầu tên. Đây là đối chiếu cách viết, không phải đổi tên pháp lý; không đổi mã, loại hay tỉnh trực thuộc.
+- Bổ sung [388/NQ-UBTVQH16](https://vanban.chinhphu.vn/?docid=219223&pageid=27160) cho 12 phường ở Bắc Ninh và [237/NQ-UBTVQH16](https://vanban.chinhphu.vn/?classid=2&docid=217876&pageid=27160) cho 10 phường ở Đồng Nai. `source_citation` ghi nghị quyết thành lập phường hiện hành trước, rồi giữ nghị quyết năm 2025 từ nguồn ban đầu sau dấu chấm phẩy. Mã bưu chính, diện tích và dân số báo cáo vẫn lấy từ Địa Chỉ Việt; không coi đó là số liệu điều tra mới.
+- Chưa áp dụng [62/2026/QH16 và 478/NQ-UBTVQH16](https://xaydungchinhsach.chinhphu.vn/dieu-chinh-dia-gioi-don-vi-hanh-chinh-cap-tinh-cap-xa-119261126224954866.htm) về điều chỉnh một phần địa giới Hà Nội–Phú Thọ, có hiệu lực từ 01/01/2027. V1 vẫn là danh mục lịch sử trước 01/07/2025.
+
+## Nguồn và kết quả đối chiếu ban đầu
 
 - V2: đối chiếu đủ 34 tỉnh, 3.321 wards với [Địa Chỉ Việt, CC BY 4.0](https://diachiviet.com/du-lieu-mo/) tại commit [`17bc7dd`](https://github.com/HuyChuong/vietnam-administrative-units/tree/17bc7dd44aa71b1aff671664c6ccb2bd21ed5e32/data). Không phát hiện khác biệt trong mã, tên, loại, cha, mã bưu chính, diện tích, dân số hoặc trích dẫn ở các trường nguồn đã nhập. Ngày dựng: 02/11/2026; mốc bao phủ của nguồn: 20/09/2026. Đây là đối chiếu với nguồn dự án dùng, không phải xác nhận độc lập từng văn bản pháp luật.
 - Trước migration, PostgreSQL khớp từng dòng với 10.794 đơn vị v1 và 3.355 đơn vị v2 đang phục vụ, kể cả 34 trích dẫn văn bản khác nhau. Bản xuất v2 cũ khớp với dữ liệu nhập sau quy đổi các kiểu tương ứng.
@@ -24,16 +31,16 @@ Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 t�
 
 | Tệp | Kết quả |
 |---|---|
-| `data/v1/provinces.json`, `data/v1/districts.json`, `data/v1/wards.json` | Khớp schema nhập v1; giữ nguyên trường, nội dung và quan hệ. |
-| `data/v2/provinces.json` | Nguồn chuẩn v2, 34 dòng; giữ tên, mã, loại và số wards báo cáo. |
-| `data/v2/wards.json` | Nguồn chuẩn v2, 3.321 dòng. Tách đúng một tiền tố đã kiểm tra theo loại: `Phường`, `Xã` hoặc `Đặc khu`; giữ nguyên toàn bộ tên nguồn trong `full_name`. |
+| `data/v1/provinces.json`, `data/v1/districts.json`, `data/v1/wards.json` | Giữ dữ liệu lịch sử và quan hệ cha; bổ sung `slug`. |
+| `data/v2/provinces.json` | 34 dòng; bổ sung `level`, `parent_code`, `slug`. Số đơn vị cấp xã theo nguồn lưu ở `reported_child_count`. |
+| `data/v2/wards.json` | 3.321 dòng; bổ sung `level` và `slug`. `full_name` có danh xưng `Phường`, `Xã` hoặc `Đặc khu`; `name` bỏ danh xưng. |
 | `data/provinces.json`, `data/wards.json` | Gộp vào nguồn chuẩn dưới `data/v2/`; bỏ bản sao. |
 | `data/manifest.json`, `data/v2/manifest.json` | Đã bỏ; thông tin xuất xứ v2 được ghi ở mục trên. |
 | `package.json` | Manifest lệnh dự án, không chứa bản ghi địa giới; cập nhật lệnh nạp danh mục. |
 
 Tệp ward v2 giữ `type` và `parent_code` để nhập dữ liệu và thiết lập quan hệ. Bỏ `parent_full_name` vì 3.321/3.321 dòng khớp với tên tỉnh tham chiếu. `area_km2` là số JSON. Nguồn để trống dân số của `20333` (Đặc khu Hoàng Sa); lưu `null`, không gán `0` hay suy đoán. Giữ đủ mã bưu chính, diện tích, dân số nguồn và trích dẫn trong các hồ sơ PostgreSQL, dù không trả `profile` trong API.
 
-Ví dụ đã đối chiếu: `00004` → `Ba Đình` / `Phường Ba Đình`; `20333` → `Hoàng Sa` / `Đặc khu Hoàng Sa`.
+Ví dụ v2: `00004` → `Ba Đình` / `Phường Ba Đình` / `ba-dinh`; `20333` → `Hoàng Sa` / `Đặc khu Hoàng Sa` / `hoang-sa`.
 
 ## Xác nhận sau migration
 
