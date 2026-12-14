@@ -1,56 +1,117 @@
-name: Bump Rust version
+name: Release Rust version
 
 on:
-  push:
-    branches: [patch, minor, major]
-
-concurrency:
-  group: rust-version-${{ github.ref }}
-  queue: max
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment
+        required: true
+        type: choice
+        options: [patch, minor, major]
+  pull_request:
+    branches: [main]
+    types: [closed]
 
 jobs:
-  bump:
-    if: ${{ !github.event.deleted }}
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: prepare-rust-release
     permissions:
       contents: write
+      pull-requests: write
     env:
       RUST_TOOLCHAIN: '1.100'
     steps:
+      - name: Check for an open release PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open_prs=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f base=main -f state=open -F per_page=100 \
+            --jq '.[] | select(.head.repo.full_name == .base.repo.full_name and (.head.ref | startswith("release/v"))) | .html_url')
+          if [[ -n "$open_prs" ]]; then
+            echo '::error::Merge or close the open release PR before preparing another release.'
+            printf '%s\n' "$open_prs"
+            exit 1
+          fi
       - name: Install cargo set-version
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           cargo +"$RUST_TOOLCHAIN" install cargo-edit --version 0.13.14 --locked --bin cargo-set-version
-      - name: Check out the current branch tip
+      - name: Check out the latest main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.ref }}
-      - name: Bump, tag, and push the version
+          ref: refs/heads/main
+      - name: Open a release PR
         shell: bash
+        env:
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cargo +"$RUST_TOOLCHAIN" set-version --bump "$GITHUB_REF_NAME"
+          cargo +"$RUST_TOOLCHAIN" set-version --bump "$BUMP"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          tag="v$version"
+          existing_tag=$(git ls-remote --refs origin "refs/tags/$tag")
+          if [[ -n "$existing_tag" ]]; then
+            echo "::error::Tag $tag already exists. Reconcile the published version with main before releasing it again."
+            exit 1
+          fi
+
+          branch="release/$tag/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- Cargo.toml Cargo.lock
-          git commit -m "chore: bump $GITHUB_REF_NAME version"
+          git commit -m "chore: release $tag"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "chore: release $tag" \
+            --body "Bumps the Rust package version to $version ($BUMP). Merge this PR to publish the annotated tag $tag."
 
+  tag:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'github-actions[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the merged release commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Publish the annotated tag
+        shell: bash
+        env:
+          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          commit=$(git rev-parse HEAD)
           version=$(git show HEAD:Cargo.toml | python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["package"]["version"])')
           tag="v$version"
           tag_ref="refs/tags/$tag"
-          remote_tag=$(git ls-remote --refs origin "$tag_ref")
-
-          # Checkout uses GITHUB_TOKEN, so these pushes do not trigger another workflow run.
-          if [[ -z "$remote_tag" ]] && ! git show-ref --verify --quiet "$tag_ref"; then
-            git tag --annotate "$tag" --message "Release $version" HEAD
-            if git push --atomic origin "HEAD:$GITHUB_REF" "$tag_ref"; then
-              exit 0
-            fi
-
-            # Another branch may have published the same version since the first check.
-            remote_tag=$(git ls-remote --refs origin "$tag_ref")
-            [[ -n "$remote_tag" ]] || exit 1
+          if [[ "${RELEASE_BRANCH%/*}" != "release/$tag" ]]; then
+            echo "::error::The version in the merged commit ($tag) does not match the release branch ($RELEASE_BRANCH)."
+            exit 1
           fi
 
-          echo "::notice::Tag $tag already exists; leaving it unchanged."
-          git push origin "HEAD:$GITHUB_REF"
+          remote_tag=$(git ls-remote --tags origin "$tag_ref" "$tag_ref^{}")
+          if [[ -n "$remote_tag" ]]; then
+            if awk -v ref="$tag_ref^{}" -v commit="$commit" '$1 == commit && $2 == ref { found=1 } END { exit !found }' <<< "$remote_tag"; then
+              echo "Tag $tag is already published for $commit."
+              exit 0
+            fi
+            echo "::error::Tag $tag already exists and is not an annotated tag for $commit."
+            exit 1
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag --annotate "$tag" --message "Release $tag" "$commit"
+          git push origin "$tag_ref"
