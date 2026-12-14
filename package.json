@@ -5,7 +5,7 @@
     "dev": "cargo run --locked",
     "start": "cargo run --release --locked",
     "ready": "bun --env-file=.env scripts/read-api.js",
-    "check": "cargo check --locked --all-targets",
+    "check": "cargo check --locked --all-targets --target-dir target/check",
     "test": "cargo test --locked",
     "migrate": "cargo run --locked --bin migrate_database -- migrations",
     "dataset:import": "bun scripts/import-all.js",

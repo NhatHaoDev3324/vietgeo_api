@@ -155,9 +155,11 @@ Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun in
 | Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` (thay `3000` bằng `APP_PORT` trong `.env` nếu khác mặc định) |
 | Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import` | `bun scripts/import-all.js` |
 | Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
-| Kiểm tra code sau khi sửa | `bun run check` | `cargo check --locked --all-targets` |
+| Kiểm tra code sau khi sửa | `bun check` | `cargo check --locked --all-targets --target-dir target/check` |
 | Chạy test | `bun run test` | `cargo test --locked` |
 | Cập nhật schema khi có migration mới | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
+
+`bun check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
 
 `bun run dataset:import --data <dir>` dùng thư mục chứa `v1/` và `v2/` thay cho `data/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
 
@@ -285,7 +287,7 @@ Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) đ�
 
 ```sh
 cargo fmt --check
-cargo check --locked --all-targets
+cargo check --locked --all-targets --target-dir target/check
 cargo clippy --locked --all-targets
 cargo test --locked
 ```
