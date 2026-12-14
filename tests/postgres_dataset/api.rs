@@ -111,11 +111,15 @@ impl Server {
         assert_eq!(self.client.data("/ready").await["status"], "ready");
         assert_eq!(
             self.client.array("/api/v2/w/00008").await,
-            [json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "ward", "slug": "mau"})]
+            [
+                json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "ward", "slug": "mau"})
+            ]
         );
         assert_eq!(
             self.client.array("/api/v2/w/00000").await,
-            [json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "commune", "slug": "so-khong"})]
+            [
+                json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "commune", "slug": "so-khong"})
+            ]
         );
         let legacy_ward = self.client.array("/api/v1/w/00000").await;
         assert_eq!(legacy_ward.len(), 1);

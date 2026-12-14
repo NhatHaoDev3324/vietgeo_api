@@ -551,11 +551,12 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
         &provinces,
     );
     assert_rows("upgraded wards", &database_rows(db, V2_WARDS).await, &wards);
-    let docs: Vec<String> =
-        sqlx::query_scalar("SELECT source_citation FROM legal_documents_v2 ORDER BY source_citation")
-            .fetch_all(&mut *db)
-            .await
-            .unwrap();
+    let docs: Vec<String> = sqlx::query_scalar(
+        "SELECT source_citation FROM legal_documents_v2 ORDER BY source_citation",
+    )
+    .fetch_all(&mut *db)
+    .await
+    .unwrap();
     assert_eq!(docs, ["active only", "shared"]);
     for (level, code, parent, full_name, kind) in [
         (1, "00", None, "Tỉnh Di sản", "province"),
@@ -565,8 +566,10 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
         assert_rows(
             "upgraded v1 units",
             &historical_rows(db, level).await,
-            &[json!({"level":level, "code":code, "name":"Di sản", "full_name":full_name,
-                     "type":kind, "parent_code":parent, "slug":"di-san"})],
+            &[
+                json!({"level":level, "code":code, "name":"Di sản", "full_name":full_name,
+                     "type":kind, "parent_code":parent, "slug":"di-san"}),
+            ],
         );
     }
 }
@@ -748,7 +751,8 @@ async fn check_constraints(db: &mut PgConnection) {
         .execute(&mut *tx)
         .await;
         tx.rollback().await.unwrap();
-        let error = result.expect_err("must reject a parent code that only exists at another level");
+        let error =
+            result.expect_err("must reject a parent code that only exists at another level");
         assert!(
             matches!(
                 error.as_database_error().and_then(|e| e.code()).as_deref(),
