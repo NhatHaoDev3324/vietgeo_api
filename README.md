@@ -70,12 +70,11 @@ docker compose --env-file .env.docker config --quiet
 docker compose --env-file .env.docker build
 docker compose --env-file .env.docker up -d --wait db
 docker compose --env-file .env.docker run --rm migrate
-docker compose --env-file .env.docker run --rm catalog import-v1 data/v1
-docker compose --env-file .env.docker run --rm catalog import-v2 data/v2
+docker compose --env-file .env.docker run --rm catalog import-all data
 docker compose --env-file .env.docker up -d --wait api
 ```
 
-`migrate` và `catalog` là service one-shot trong profile `tools`; `run` service tường minh không cần bật profile. API không tự migration/import khi restart. Init PostgreSQL tạo role `vietgeo_api` chỉ có quyền đọc, kể cả bảng được owner tạo qua các migration sau. CLI dùng credential owner riêng. Mỗi lệnh import vẫn là một transaction riêng.
+`migrate` và `catalog` là service one-shot trong profile `tools`; `run` service tường minh không cần bật profile. API không tự migration/import khi restart. Init PostgreSQL tạo role `vietgeo_api` chỉ có quyền đọc, kể cả bảng được owner tạo qua các migration sau. CLI dùng credential owner riêng.
 
 Image có healthcheck `/ready`; chưa migration/nạp đủ hai danh mục thì API không healthy. Khi đã khởi tạo, dùng `docker compose --env-file .env.docker up -d --wait` để chạy lại mà không nạp lại dữ liệu.
 
@@ -134,13 +133,12 @@ Hai mẫu Compose truyền cấu hình pool PostgreSQL, cache RAM, log, rate lim
 
 - **CI/CD:** [release.sh](deploy/release.sh) pull đúng image cho `migrate` và `api`, chạy `migrate_database migrations` tới khi thành công, rồi mới cập nhật `api` và chờ `/ready`. Migration lỗi thì pipeline dừng trước bước cập nhật API. Khi chạy mẫu bằng `docker compose up` thủ công, `depends_on: service_completed_successfully` cũng giữ thứ tự này.
 - **DB trống:** chạy quy trình dưới đây một lần trên VPS sau khi xác nhận DB đích. Pipeline không tự import. Nếu chưa có dữ liệu v1/v2, `/ready` sẽ không đạt dù migration thành công.
-- **DB đang được sử dụng:** không chạy hai lệnh import bên dưới. Backup và diễn tập restore trước khi deploy migration có thay đổi schema; nếu schema mới không tương thích với API cũ, chủ động dừng API trong cửa sổ bảo trì trước khi chạy workflow.
+- **DB đang được sử dụng:** không chạy lệnh import bên dưới. Backup và diễn tập restore trước khi deploy migration có thay đổi schema; nếu schema mới không tương thích với API cũ, chủ động dừng API trong cửa sổ bảo trì trước khi chạy workflow.
 
 ```sh
 docker compose pull api migrate
 docker compose run --rm --no-deps migrate
-docker compose run --rm --no-deps migrate catalog_data import-v1 data/v1
-docker compose run --rm --no-deps migrate catalog_data import-v2 data/v2
+docker compose run --rm --no-deps migrate catalog_data import-all data
 docker compose up -d --wait api
 ```
 
@@ -155,9 +153,7 @@ Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun in
 | Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
 | Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
 | Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` (thay `3000` bằng `APP_PORT` trong `.env` nếu khác mặc định) |
-| Nạp danh mục v1 | `bun run dataset:import-v1` | `cargo run --locked --bin catalog_data -- import-v1 data/v1` |
-| Nạp danh mục v2 | `bun run dataset:import-v2` | `cargo run --locked --bin catalog_data -- import-v2 data/v2` |
-| Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import-all` | `bun scripts/import-all.js` (migrate → import-v1 → import-v2) |
+| Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import-all` | `bun scripts/import-all.js` |
 | Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
 | Kiểm tra code sau khi sửa | `bun run check` | `cargo check --locked --all-targets` |
 | Chạy test | `bun run test` | `cargo test --locked` |
@@ -194,11 +190,10 @@ Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồ
 ### Nạp danh mục
 
 ```sh
-cargo run --locked --bin catalog_data -- import-v1 data/v1
-cargo run --locked --bin catalog_data -- import-v2 data/v2
+bun run dataset:import-all
 ```
 
-Có thể dùng `bun run dataset:import-v1` và `bun run dataset:import-v2`. Mỗi lệnh thay toàn bộ danh mục tương ứng trong một giao dịch PostgreSQL; không đổi danh mục còn lại. Các mảng đầu vào phải có dữ liệu; với v2, `reported_ward_count` phải khớp số dòng xã thuộc từng tỉnh. Nếu nạp thất bại, DB giữ danh mục đã commit trước đó. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại. `bun run dataset:import-all` chạy migrations, nạp v1 rồi nạp v2; đây không phải một giao dịch chung cho cả ba bước.
+Lệnh chạy migrations rồi gọi `catalog_data import-all data`. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_ward_count` phải khớp số dòng xã thuộc từng tỉnh. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
 
 ### Xuất danh mục từ PostgreSQL
 
@@ -214,7 +209,7 @@ Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số x�
 
 Migration 0006 giữ nguyên danh mục v1 và giữ dữ liệu hiện hành v2 cùng hồ sơ đi kèm, đồng thời chuẩn hóa tên v2. Sau khi commit, các snapshot v2 không hoạt động, các bản ghi đăng ký/audit của cơ chế snapshot cũ và cột URL nguồn tùy chọn cũ `administrative_units.source_url` không còn trong DB live. Trích dẫn văn bản của dữ liệu hiện hành vẫn được giữ. Muốn tra cứu hoặc khôi phục dữ liệu đã bỏ, phải giữ bản sao lưu DB trước migration; JSON xuất từ CLI không thay thế bản sao lưu.
 
-Migration `0007` đổi tên bảng để phân biệt v1/v2; `0008` cho hai danh mục dùng chung `unit_types`; `0009` đồng nhất cột và chuyển liên kết cha v1 từ `parent_code` sang `parent_id`, giữ nguyên quan hệ hiện có. Xem [schema hiện hành](docs/architecture/api.md#hai-danh-mục-postgresql). Không cần nạp lại dữ liệu. Cập nhật các truy vấn SQL bên ngoài ứng dụng dùng tên bảng/cột cũ, và dùng binary mới sau khi chạy migration.
+Migration `0007` đổi tên bảng để phân biệt v1/v2; `0008` cho hai danh mục dùng chung `unit_types`; `0009` đồng nhất cột và chuyển liên kết cha v1 từ `parent_code` sang `parent_id`, giữ nguyên quan hệ hiện có; `0010` thêm và điền `slug` từ `name` cho cả hai danh mục. Xem [schema hiện hành](docs/architecture/api.md#hai-danh-mục-postgresql). Không cần nạp lại dữ liệu. Cập nhật các truy vấn SQL bên ngoài ứng dụng dùng tên bảng/cột cũ, và dùng binary mới sau khi chạy migration.
 
 1. Lên lịch cửa sổ bảo trì. Ngừng tiến trình import và mọi ghi khác vào DB; rút lưu lượng và dừng API cũ trước khi áp dụng schema mới. Dùng công cụ PostgreSQL cùng major với máy chủ hoặc bản mới hơn có hỗ trợ máy chủ đó. Chuẩn bị kết nối trực tiếp có quyền đọc toàn bộ DB để sao lưu, và kết nối có quyền DDL để chạy migration.
 2. Sao lưu toàn bộ database production bằng `pg_dump` định dạng custom rồi kiểm tra mục lục với `pg_restore --list`. Ví dụ dưới đây dùng dịch vụ libpq `vietgeo-prod` đã cấu hình trỏ đúng DB đích; cấp mật khẩu qua cơ chế xác thực đã cấu hình, không ghi vào lệnh. Dùng tên tệp mới và giữ bản sao ở nơi hạn chế truy cập.
@@ -228,7 +223,7 @@ Migration `0007` đổi tên bảng để phân biệt v1/v2; `0008` cho hai dan
    cargo run --locked --bin migrate_database -- migrations
    ```
    Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận migration `0009` trong `_sqlx_migrations`, khởi động binary API mới và kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Không cần nạp lại hai danh mục chỉ vì nâng cấp nếu trước đó cả hai đã có dữ liệu. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
+4. Xác nhận migration `0010` trong `_sqlx_migrations`, khởi động binary API mới và kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Không cần nạp lại hai danh mục chỉ vì nâng cấp nếu trước đó cả hai đã có dữ liệu. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
 
 ## Endpoint
 
@@ -244,7 +239,7 @@ Tất cả đều là `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/a
 | Danh sách cấp xã | `/api/v1/w/` | `/api/v2/w/` |
 | Chi tiết cấp xã | `/api/v1/w/{code}` | `/api/v2/w/{code}` |
 
-Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Tra cứu theo mã trả mảng có đúng một phần tử; mã không tồn tại vẫn trả `404`. Đơn vị chỉ có `code`, `name`, `full_name`; nhánh cây có thêm mảng con tương ứng. Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness cho cả hai danh mục), `/docs` và `/openapi.yaml`.
+Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Tra cứu theo mã trả mảng có đúng một phần tử; mã không tồn tại vẫn trả `404`. Đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con tương ứng. Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness cho cả hai danh mục), `/docs` và `/openapi.yaml`.
 
 ## Cấu hình và vận hành
 

@@ -340,6 +340,11 @@ async fn export(root: &Path) -> Result<()> {
     Ok(())
 }
 
+async fn import_all(dir: &Path) -> Result<()> {
+    import_v1(&dir.join("v1")).await?;
+    import_v2(&dir.join("v2")).await
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
@@ -350,11 +355,10 @@ async fn main() -> ExitCode {
         dir,
         args.next(),
     ) {
-        (Some("import-v1"), Some(dir), None) => import_v1(&dir).await,
-        (Some("import-v2"), Some(dir), None) => import_v2(&dir).await,
+        (Some("import-all"), Some(dir), None) => import_all(&dir).await,
         (Some("export"), Some(dir), None) => export(&dir).await,
         _ => {
-            eprintln!("Usage: catalog_data <import-v1|import-v2|export> <data-dir>");
+            eprintln!("Usage: catalog_data <import-all|export> <data-dir>");
             return ExitCode::from(2);
         }
     };

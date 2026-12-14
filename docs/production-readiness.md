@@ -28,7 +28,7 @@
 | Body chậm | PASS | Một GET tới `/health` với Content-Length 4 nhưng chỉ gửi 1 byte; ingress trả 408 sau 5,005 s |
 | Client ngừng nhận | PASS với fixture | TLS tới origin thử nghiệm trả 64 MiB; dừng đọc, receive buffer 1.024 byte; ingress ngắt sau 10,011 s, chỉ gửi 147.298 byte. Đây là kiểm chứng send_timeout, không giả dữ liệu danh mục thành 64 MiB |
 | Connection cap | PASS | Giữ 32 request đã có header và body chưa đủ; request thứ 33 bị ingress trả 503, không có request ID origin |
-| Cache/import | PASS | Làm nóng bốn route; import-v1 từ process riêng làm mới hai cache v1, không đổi v2; import-v2 làm mới hai cache v2; API không restart |
+| Cache/import | PASS | Kiểm tra với CLI cũ: nạp lần lượt từng danh mục từ process riêng; mỗi lần chỉ làm mới hai cache của danh mục tương ứng, API không restart |
 | PostgreSQL mất kết nối | PASS | Dừng cluster test khi cache nóng: `/health` 200, `/ready` 503 NOT_READY, cây v1 và danh sách xã v2 trả 503 DATABASE_UNAVAILABLE cùng no-store. Khởi động DB lại: readiness phục hồi |
 | Secrets/schema/dữ liệu | PASS theo phạm vi thao tác | Không đọc `.env` repo; chỉ dùng credentials test tự sinh. Không sửa migration hoặc JSON nguồn; không thêm Redis |
 | Linux/VPS thật | CHƯA KIỂM CHỨNG | Cần chạy lại với ingress, DNS/chứng chỉ, filesystem log, supervisor và tài nguyên đích |

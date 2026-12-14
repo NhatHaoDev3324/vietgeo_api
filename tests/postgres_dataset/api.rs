@@ -111,15 +111,16 @@ impl Server {
         assert_eq!(self.client.data("/ready").await["status"], "ready");
         assert_eq!(
             self.client.array("/api/v2/w/00008").await,
-            [json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu"})]
+            [json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "ward", "slug": "mau"})]
         );
         assert_eq!(
             self.client.array("/api/v2/w/00000").await,
-            [json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không"})]
+            [json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "commune", "slug": "so-khong"})]
         );
         let legacy_ward = self.client.array("/api/v1/w/00000").await;
         assert_eq!(legacy_ward.len(), 1);
         assert_eq!(legacy_ward[0]["code"], "00000");
+        assert_eq!(legacy_ward[0]["slug"], "di-san");
         for (route, first_code) in [
             ("/api/v1/", "00"),
             ("/api/v2/", "00"),
@@ -339,21 +340,42 @@ fn code(unit: &Value) -> &str {
     unit["code"].as_str().unwrap()
 }
 
+fn expected_slug(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+
+    name.nfd()
+        .map(|c| match c {
+            'Đ' | 'đ' => 'd',
+            _ => c.to_ascii_lowercase(),
+        })
+        .filter(|c| c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || *c == '-')
+        .collect::<String>()
+        .split(|c: char| c.is_ascii_whitespace() || c == '-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn assert_unit(actual: &Value, expected: &Value, children: Option<&str>) {
     let code = code(expected);
     let object = actual.as_object().expect("unit must be an object");
     assert_eq!(
         object.len(),
-        if children.is_some() { 4 } else { 3 },
+        if children.is_some() { 6 } else { 5 },
         "unit {code}: {actual}"
     );
-    for field in ["code", "name", "full_name"] {
+    for field in ["code", "name", "full_name", "type"] {
         assert!(
             actual[field].is_string(),
             "unit {code} field {field}: {actual}"
         );
         assert_eq!(actual[field], expected[field], "unit {code} field {field}");
     }
+    assert_eq!(
+        actual["slug"],
+        expected_slug(expected["name"].as_str().unwrap()),
+        "unit {code} field slug"
+    );
     if let Some(key) = children {
         assert!(actual[key].is_array(), "unit {code}: expected {key} array");
     }

@@ -269,6 +269,8 @@ mod tests {
                         code: "01".into(),
                         name: "Test".into(),
                         full_name: "Test".into(),
+                        type_key: "province".into(),
+                        slug: "test".into(),
                     },
                 )
             })

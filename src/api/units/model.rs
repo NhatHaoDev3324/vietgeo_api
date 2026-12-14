@@ -4,6 +4,8 @@ pub(super) struct UnitRow {
     pub code: String,
     pub name: String,
     pub full_name: String,
+    pub type_key: String,
+    pub slug: String,
 }
 
 #[derive(Clone, Copy)]

@@ -43,5 +43,4 @@ function run(binary, ...args) {
 }
 
 if (!options['skip-migrate']) run('migrate_database', 'migrations');
-run('catalog_data', 'import-v1', path.join(dataDir, 'v1'));
-run('catalog_data', 'import-v2', path.join(dataDir, 'v2'));
+run('catalog_data', 'import-all', dataDir);

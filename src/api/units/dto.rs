@@ -22,6 +22,9 @@ pub(super) struct HistoricalUnit {
     pub code: String,
     pub name: String,
     pub full_name: String,
+    #[serde(rename = "type")]
+    pub type_key: String,
+    pub slug: String,
 }
 
 impl From<UnitRow> for HistoricalUnit {
@@ -30,12 +33,16 @@ impl From<UnitRow> for HistoricalUnit {
             code,
             name,
             full_name,
+            type_key,
+            slug,
         }: UnitRow,
     ) -> Self {
         Self {
             code,
             name,
             full_name,
+            type_key,
+            slug,
         }
     }
 }
@@ -45,6 +52,9 @@ pub(super) struct CurrentUnit {
     pub code: String,
     pub name: String,
     pub full_name: String,
+    #[serde(rename = "type")]
+    pub type_key: String,
+    pub slug: String,
 }
 
 impl From<UnitRow> for CurrentUnit {
@@ -53,12 +63,16 @@ impl From<UnitRow> for CurrentUnit {
             code,
             name,
             full_name,
+            type_key,
+            slug,
         }: UnitRow,
     ) -> Self {
         Self {
             code,
             name,
             full_name,
+            type_key,
+            slug,
         }
     }
 }

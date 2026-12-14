@@ -249,18 +249,30 @@ async fn assert_catalog_schema(db: &mut PgConnection) {
             "name",
             "parent_id",
             "parent_level",
+            "slug",
             "type_key"
         ]),
     );
 }
 
 async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_dir: &Path) {
+    let partial = h.scratch.path().join("partial");
+    fs::create_dir_all(partial.join("v1")).unwrap();
+    for file in V1_FILES {
+        fs::copy(v1_dir.join(file), partial.join("v1").join(file)).unwrap();
+    }
     h.migrate(migrations, 0).await;
-    assert_tracking(&tracking(db).await, 9);
+    assert_tracking(&tracking(db).await, 10);
     assert_catalog_schema(db).await;
     let mut server = api::Server::start(h).await;
     server.check_empty().await;
-    h.catalog("import-v1", v1_dir, 0).await;
+    let failed = h.catalog("import-all", &partial, 1).await;
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("v2"));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM administrative_units_v1")
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+    assert_eq!(count, 63 + 696 + 10035);
     server.check_not_ready().await;
     server.stop().await;
 
@@ -268,7 +280,8 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
         db,
         "DROP TABLE public.ward_details_v2, public.province_details_v2, public.legal_documents_v2,
                  public.administrative_units_v2, public.unit_types, public.administrative_units_v1,
-                 public._sqlx_migrations",
+                 public._sqlx_migrations;
+         DROP FUNCTION public.administrative_unit_slug(text)",
     )
     .await;
 }
@@ -435,7 +448,7 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
 
     h.migrate(migrations, 0).await;
     let upgraded = tracking(db).await;
-    assert_tracking(&upgraded, 9);
+    assert_tracking(&upgraded, 10);
     assert_eq!(&upgraded[..8], before_align.as_slice());
     h.migrate(migrations, 0).await;
     assert_eq!(tracking(db).await, upgraded);
@@ -682,10 +695,17 @@ async fn check_failed_import(
     v1: &[Vec<Value>; 3],
     v2: &[Vec<Value>; 2],
 ) {
-    let corrupt_v1 = h.scratch.path().join("corrupt-v1");
-    fs::create_dir(&corrupt_v1).unwrap();
-    for (file, rows) in V1_FILES.into_iter().zip(v1) {
-        fs::write(corrupt_v1.join(file), serde_json::to_vec(rows).unwrap()).unwrap();
+    let root = h.scratch.path().join("corrupt");
+    let corrupt_v1 = root.join("v1");
+    let corrupt = root.join("v2");
+    for (dir, files, data) in [
+        (&corrupt_v1, V1_FILES.as_slice(), v1.as_slice()),
+        (&corrupt, V2_FILES.as_slice(), v2.as_slice()),
+    ] {
+        fs::create_dir_all(dir).unwrap();
+        for (file, rows) in files.iter().zip(data) {
+            fs::write(dir.join(file), serde_json::to_vec(rows).unwrap()).unwrap();
+        }
     }
     let mut province = v1[0][0].clone();
     province["parent_code"] = json!("01");
@@ -694,7 +714,7 @@ async fn check_failed_import(
         serde_json::to_vec(&[province]).unwrap(),
     )
     .unwrap();
-    h.catalog("import-v1", &corrupt_v1, 1).await;
+    h.catalog("import-all", &root, 1).await;
     fs::write(
         corrupt_v1.join(V1_FILES[0]),
         serde_json::to_vec(&v1[0]).unwrap(),
@@ -707,11 +727,14 @@ async fn check_failed_import(
         serde_json::to_vec(&[ward_v1]).unwrap(),
     )
     .unwrap();
-    h.catalog("import-v1", &corrupt_v1, 1).await;
+    h.catalog("import-all", &root, 1).await;
     assert_database(db, v1, v2).await;
 
-    let corrupt = h.scratch.path().join("corrupt-v2");
-    fs::create_dir(&corrupt).unwrap();
+    fs::write(
+        corrupt_v1.join(V1_FILES[2]),
+        serde_json::to_vec(&v1[2]).unwrap(),
+    )
+    .unwrap();
     let mut ward = v2[1][0].clone();
     let original_parent = ward["parent_code"].clone();
     let mut province = v2[0]
@@ -731,7 +754,7 @@ async fn check_failed_import(
         serde_json::to_vec(&[&ward]).unwrap(),
     )
     .unwrap();
-    h.catalog("import-v2", &corrupt, 1).await;
+    h.catalog("import-all", &root, 1).await;
     assert_database(db, v1, v2).await;
 
     ward["parent_code"] = original_parent;
@@ -743,7 +766,7 @@ async fn check_failed_import(
     )
     .unwrap();
     execute(db, "ALTER TABLE ward_details_v2 ADD CONSTRAINT acceptance_import_postal_check CHECK (postal_code <> '00000') NOT VALID").await;
-    let failed = h.catalog("import-v2", &corrupt, 1).await;
+    let failed = h.catalog("import-all", &root, 1).await;
     let diagnostic = String::from_utf8_lossy(&failed.stderr);
     assert!(
         diagnostic.contains("acceptance_import_postal_check"),
@@ -789,6 +812,21 @@ async fn check_export(h: &Harness, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
     }
 }
 
+async fn check_slug_updates(db: &mut PgConnection) {
+    let mut tx = db.begin().await.unwrap();
+    for table in ["administrative_units_v1", "administrative_units_v2"] {
+        let updated: Vec<String> = sqlx::query_scalar(&format!(
+            "UPDATE {table} SET name = $1 WHERE level = 1 AND code IN ('01', '04') RETURNING slug"
+        ))
+        .bind(" -- Đa\u{306}\u{323}k!\t  LẮK.& -- ")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(updated, ["dak-lak", "dak-lak"], "{table}");
+    }
+    tx.rollback().await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "requires a fresh loopback PostgreSQL database named vietgeo_verify"]
 async fn postgres_dataset_end_to_end() {
@@ -805,11 +843,11 @@ async fn postgres_dataset_end_to_end() {
 
     let mut server = api::Server::start(&h).await;
     server.check_migrated_fixture().await;
-    h.catalog("import-v1", &data.join("v1"), 0).await;
-    h.catalog("import-v2", &data.join("v2"), 0).await;
+    h.catalog("import-all", &data, 0).await;
     assert_database(&mut db, &v1, &v2).await;
     server.check_catalogs(&v1, &v2).await;
     server.stop().await;
+    check_slug_updates(&mut db).await;
     check_failed_import(&h, &mut db, &v1, &v2).await;
     check_export(&h, &v1, &v2).await;
 }

@@ -9,11 +9,11 @@ flowchart LR
     I[Migration và importer CLI] --> P
 ```
 
-`server.rs` lắp config, logging, PostgreSQL và HTTP; `main.rs` chỉ khởi động runtime. Router gắn đường dẫn với handler. Handler giải mã path/query và gọi service. Tất cả phản hồi thành công của v1/v2 là mảng JSON trực tiếp; tra cứu theo mã trả đúng một phần tử. Đối tượng đơn vị chỉ có `code`, `name`, `full_name`; nhánh cây có thêm mảng con. V1 và v2 dùng chung hợp đồng lỗi, validation và quy tắc tìm kiếm (`response/`, `api/query.rs`, `api/search_sql.rs`). Không có phân trang.
+`server.rs` lắp config, logging, PostgreSQL và HTTP; `main.rs` chỉ khởi động runtime. Router gắn đường dẫn với handler. Handler giải mã path/query và gọi service. Tất cả phản hồi thành công của v1/v2 là mảng JSON trực tiếp; tra cứu theo mã trả đúng một phần tử. Đối tượng đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con. V1 và v2 dùng chung hợp đồng lỗi, validation và quy tắc tìm kiếm (`response/`, `api/query.rs`, `api/search_sql.rs`). Không có phân trang.
 
 ## Hai danh mục PostgreSQL
 
-`public.administrative_units_v1` và `public.administrative_units_v2` có cùng các cột: `id`, `level`, `code`, `name`, `full_name`, `type_key`, `parent_id`, `parent_level`. `id` là khóa chính tự sinh; `(level, code)` là duy nhất trong mỗi bảng. Khóa ngoại `(parent_id, parent_level)` trỏ tới `(id, level)` trong chính bảng đó. `parent_level` được sinh từ `level`; tỉnh không có cha.
+`public.administrative_units_v1` và `public.administrative_units_v2` có cùng các cột: `id`, `level`, `code`, `name`, `full_name`, `type_key`, `parent_id`, `parent_level`, `slug`. `id` là khóa chính tự sinh; `(level, code)` là duy nhất trong mỗi bảng. Khóa ngoại `(parent_id, parent_level)` trỏ tới `(id, level)` trong chính bảng đó. `parent_level` được sinh từ `level`; tỉnh không có cha. PostgreSQL tính và lưu `slug` từ `name` khi ghi dữ liệu; slug không duy nhất và không nằm trong định dạng JSON nhập/xuất.
 
 | Danh mục | Cấp và độ dài mã | Quan hệ |
 |---|---|---|
@@ -26,7 +26,7 @@ Tệp nhập/xuất vẫn dùng `parent_code`. Khi nhập, CLI tra mã cha để
 
 Các bảng bổ trợ v2: `province_details_v2` lưu số đơn vị cấp xã theo nguồn; `ward_details_v2` lưu mã bưu chính, diện tích, dân số và liên kết đến trích dẫn trong `legal_documents_v2`. API không trả dữ liệu từ các bảng này.
 
-V1 và v2 nạp từ `data/v1/` và `data/v2/` bằng `catalog_data import-v1` và `catalog_data import-v2`. Mỗi lệnh thay danh mục tương ứng trong một giao dịch. `catalog_data export` đọc cùng một snapshot PostgreSQL và công bố cả bộ tệp ở một đường dẫn mới sau khi ghi xong; không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
+`catalog_data import-all data` nạp lần lượt `data/v1/` và `data/v2/`, mỗi danh mục trong một giao dịch riêng. `catalog_data export` đọc cùng một snapshot PostgreSQL và công bố cả bộ tệp ở một đường dẫn mới sau khi ghi xong; không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
 
 ## Đường đọc và hiệu năng
 

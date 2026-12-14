@@ -25,10 +25,12 @@
           "const path = pm.request.url.getPath();",
           "const body = pm.response.json();",
           "function assertUnit(unit, width, children = []) {",
-          "  pm.expect(Object.keys(unit).sort()).to.eql(['code', 'name', 'full_name', ...children].sort());",
+          "  pm.expect(Object.keys(unit)).to.eql(['code', 'name', 'full_name', 'type', 'slug', ...children]);",
           "  pm.expect(unit.code).to.be.a('string').and.match(new RegExp('^[0-9]{' + width + '}$'));",
           "  pm.expect(unit.name).to.be.a('string').and.not.be.empty;",
           "  pm.expect(unit.full_name).to.be.a('string').and.not.be.empty;",
+          "  pm.expect(unit.type).to.be.a('string').and.not.be.empty;",
+          "  pm.expect(unit.slug).to.match(/^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/);",
           "}",
           "function assertWard(unit) {",
           "  assertUnit(unit, 5);",
@@ -126,7 +128,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"districts\": [\n      {\n        \"code\": \"001\",\n        \"name\": \"Ba Đình\",\n        \"full_name\": \"Quận Ba Đình\",\n        \"wards\": [\n          {\n            \"code\": \"00008\",\n            \"name\": \"Liễu Giai\",\n            \"full_name\": \"Phường Liễu Giai\"\n          }\n        ]\n      }\n    ]\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\",\n    \"districts\": [\n      {\n        \"code\": \"001\",\n        \"name\": \"Ba Đình\",\n        \"full_name\": \"Quận Ba Đình\",\n        \"type\": \"urban_district\",\n        \"slug\": \"ba-dinh\",\n        \"wards\": [\n          {\n            \"code\": \"00008\",\n            \"name\": \"Liễu Giai\",\n            \"full_name\": \"Phường Liễu Giai\",\n            \"type\": \"ward\",\n            \"slug\": \"lieu-giai\"\n          }\n        ]\n      }\n    ]\n  }\n]"
             }
           ]
         },
@@ -239,7 +241,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -314,7 +316,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -427,7 +429,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"urban_district\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
             }
           ]
         },
@@ -502,7 +504,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"urban_district\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
             }
           ]
         },
@@ -627,7 +629,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"ward\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
             }
           ]
         },
@@ -702,7 +704,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"ward\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
             }
           ]
         }
@@ -766,7 +768,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"wards\": [\n      {\n        \"code\": \"00008\",\n        \"name\": \"Ngọc Hà\",\n        \"full_name\": \"Phường Ngọc Hà\"\n      }\n    ]\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\",\n    \"wards\": [\n      {\n        \"code\": \"00008\",\n        \"name\": \"Ngọc Hà\",\n        \"full_name\": \"Phường Ngọc Hà\",\n        \"type\": \"ward\",\n        \"slug\": \"ngoc-ha\"\n      }\n    ]\n  }\n]"
             }
           ]
         },
@@ -879,7 +881,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -954,7 +956,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -1079,7 +1081,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"ward\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
             }
           ]
         },
@@ -1154,7 +1156,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"ward\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
             }
           ]
         }

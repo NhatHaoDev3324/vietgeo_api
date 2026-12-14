@@ -710,10 +710,19 @@ components:
       enum: [province, central_city, commune, ward, special_zone]
     UnitFields:
       type: object
-      required: [code, name, full_name]
+      required: [code, name, full_name, type, slug]
       properties:
         name: { type: string, description: Tên không có danh xưng. }
         full_name: { type: string, description: Tên có danh xưng. }
+        type:
+          description: Khóa loại của đơn vị hành chính trong danh mục v1 hoặc v2.
+          anyOf:
+            - $ref: '#/components/schemas/TypeV1'
+            - $ref: '#/components/schemas/TypeV2'
+        slug:
+          type: string
+          description: Dạng chuẩn hóa từ name, viết thường, không dấu và không duy nhất.
+          example: ha-noi
     ProvinceUnit:
       $ref: '#/components/schemas/UnitFields'
       properties:

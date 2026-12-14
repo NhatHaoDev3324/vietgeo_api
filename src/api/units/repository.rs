@@ -7,7 +7,7 @@ use crate::api::{
 
 use super::model::{Filter, Sort, UnitRow};
 
-const CURRENT_SELECT: &str = "SELECT u.code, u.name, u.full_name
+const CURRENT_SELECT: &str = "SELECT u.code, u.name, u.full_name, u.type_key, u.slug
     FROM (VALUES (1)) anchor(n) LEFT JOIN administrative_units_v2 u ON u.level = ";
 const CURRENT_PRESENCE: &str =
     " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM administrative_units_v2)";
@@ -30,6 +30,8 @@ fn unit(row: PgRow) -> Result<UnitRow, sqlx::Error> {
         code: row.try_get("code")?,
         name: row.try_get("name")?,
         full_name: row.try_get("full_name")?,
+        type_key: row.try_get("type_key")?,
+        slug: row.try_get("slug")?,
     })
 }
 
@@ -45,6 +47,8 @@ fn current_unit(row: PgRow) -> Result<Option<UnitRow>, sqlx::Error> {
         code,
         name: row.try_get("name")?,
         full_name: row.try_get("full_name")?,
+        type_key: row.try_get("type_key")?,
+        slug: row.try_get("slug")?,
     }))
 }
 
@@ -52,7 +56,7 @@ pub(super) async fn historical_tree_rows(
     pool: &PgPool,
 ) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name
+        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, u.slug
          FROM public.administrative_units_v1 u
          LEFT JOIN public.administrative_units_v1 parent ON parent.id = u.parent_id
          LEFT JOIN public.administrative_units_v1 grandparent ON grandparent.id = parent.parent_id
@@ -67,7 +71,7 @@ pub(super) async fn historical_tree_rows(
 
 pub(super) async fn current_tree_rows(pool: &PgPool) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name
+        "SELECT u.level, u.code, u.name, u.full_name, u.type_key, u.slug
          FROM administrative_units_v2 u LEFT JOIN administrative_units_v2 parent ON parent.id = u.parent_id
          ORDER BY COALESCE(parent.code, u.code), u.level, u.code",
     )
@@ -81,7 +85,8 @@ pub(super) async fn historical_list(
     filter: &Filter<'_>,
 ) -> Result<Vec<UnitRow>, sqlx::Error> {
     let mut query = QueryBuilder::new(
-        "SELECT u.code, u.name, u.full_name FROM public.administrative_units_v1 u WHERE u.level = ",
+        "SELECT u.code, u.name, u.full_name, u.type_key, u.slug
+         FROM public.administrative_units_v1 u WHERE u.level = ",
     );
     query.push_bind(filter.level);
     if let Some(code) = filter.parent_code {
@@ -161,7 +166,8 @@ pub(super) async fn historical_detail(
     code: &str,
 ) -> Result<Option<UnitRow>, sqlx::Error> {
     sqlx::query(
-        "SELECT code, name, full_name FROM public.administrative_units_v1 WHERE level = $1 AND code = $2",
+        "SELECT code, name, full_name, type_key, slug
+         FROM public.administrative_units_v1 WHERE level = $1 AND code = $2",
     )
     .bind(level)
     .bind(code)
