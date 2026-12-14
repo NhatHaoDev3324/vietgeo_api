@@ -1,0 +1,38 @@
+name: Bump Rust version
+
+on:
+  push:
+    branches: [patch, minor, major]
+
+concurrency:
+  group: rust-version-${{ github.ref }}
+  queue: max
+
+jobs:
+  bump:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RUST_TOOLCHAIN: '1.100'
+    steps:
+      - name: Install cargo set-version
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          cargo +"$RUST_TOOLCHAIN" install cargo-edit --version 0.13.14 --locked --bin cargo-set-version
+      - name: Check out the current branch tip
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.ref }}
+      - name: Bump and push the version
+        shell: bash
+        run: |
+          cargo +"$RUST_TOOLCHAIN" set-version --bump "$GITHUB_REF_NAME"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- Cargo.toml Cargo.lock
+          git commit -m "chore: bump $GITHUB_REF_NAME version"
+          # Checkout uses GITHUB_TOKEN, so this push does not trigger another workflow run.
+          git push origin "HEAD:$GITHUB_REF"
