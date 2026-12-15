@@ -12,8 +12,11 @@ info:
     Đường dẫn không tồn tại trả 404; phương thức không được hỗ trợ trả 405.
     Các endpoint v1 và v2 từ chối query lạ hoặc trùng, gồm cả limit và offset.
     Mọi phản hồi 200 của v1 và v2 là mảng JSON trực tiếp; chi tiết theo mã có đúng một đơn vị.
-    Cây và chi tiết không nhận tham số query. Danh sách không phân trang; các bộ lọc kết hợp bằng AND
-    và nếu không khớp đơn vị nào trong danh mục đã nạp thì trả 200 với mảng rỗng.
+    Mọi endpoint danh mục nhận local=vn|en. Cây và chi tiết chỉ nhận local.
+    Mặc định, trường type trong phản hồi trả nhãn tiếng Việt (ví dụ Phường) thay vì khóa ward;
+    tên trường JSON không đổi và bộ lọc type vẫn nhận khóa kỹ thuật.
+    Danh sách không phân trang; các bộ lọc kết hợp bằng AND và nếu không khớp đơn vị nào
+    trong danh mục đã nạp thì trả 200 với mảng rỗng.
 servers:
   - url: /
 tags:
@@ -110,11 +113,14 @@ paths:
       operationId: getDivisionTreeV1
       summary: Cây đơn vị hành chính ba cấp trước sáp nhập
       description: Trả mảng nhánh tỉnh. Tỉnh, huyện và xã được xếp theo mã ở từng cấp.
+      parameters:
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/TreeV1' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
@@ -129,6 +135,7 @@ paths:
         - $ref: '#/components/parameters/TypeV1'
         - $ref: '#/components/parameters/SearchV1'
         - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/ProvinceList' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -146,6 +153,7 @@ paths:
       summary: Chi tiết tỉnh hoặc thành phố trước sáp nhập
       parameters:
         - $ref: '#/components/parameters/ProvinceCodePath'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/ProvinceDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -170,6 +178,7 @@ paths:
         - $ref: '#/components/parameters/TypeV1'
         - $ref: '#/components/parameters/SearchV1'
         - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/DistrictList' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -191,6 +200,7 @@ paths:
           required: true
           schema: { $ref: '#/components/schemas/DistrictCode' }
           example: '001'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/DistrictDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -222,6 +232,7 @@ paths:
         - $ref: '#/components/parameters/TypeV1'
         - $ref: '#/components/parameters/SearchV1'
         - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/WardList' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -239,6 +250,7 @@ paths:
       summary: Chi tiết xã, phường hoặc thị trấn trước sáp nhập
       parameters:
         - $ref: '#/components/parameters/WardCodePath'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/WardDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -256,11 +268,14 @@ paths:
       operationId: getDivisionTreeV2
       summary: Cây đơn vị hành chính hai cấp hiện hành
       description: Trả mảng nhánh tỉnh. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã ở từng cấp.
+      parameters:
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/TreeV2' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
@@ -275,6 +290,7 @@ paths:
         - $ref: '#/components/parameters/TypeV2'
         - $ref: '#/components/parameters/SearchV2'
         - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/ProvinceList' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -292,6 +308,7 @@ paths:
       summary: Chi tiết tỉnh hoặc thành phố hiện hành
       parameters:
         - $ref: '#/components/parameters/ProvinceCodePath'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/ProvinceDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -317,6 +334,7 @@ paths:
         - $ref: '#/components/parameters/TypeV2'
         - $ref: '#/components/parameters/SearchV2'
         - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/WardList' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -334,6 +352,7 @@ paths:
       summary: Chi tiết xã, phường hoặc đặc khu hiện hành
       parameters:
         - $ref: '#/components/parameters/WardCodePath'
+        - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/WardDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -362,6 +381,11 @@ components:
       description: Chỉ có khi mã lỗi là SERVER_BUSY; số giây nên chờ trước khi thử lại.
       schema: { type: integer, minimum: 1 }
   parameters:
+    Local:
+      name: local
+      in: query
+      description: vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.
+      schema: { type: string, enum: [vn, en], default: vn }
     ProvinceCodePath:
       name: code
       in: path
@@ -377,29 +401,29 @@ components:
     TypeV1:
       name: type
       in: query
-      description: Khóa loại đơn vị của danh mục ba cấp.
+      description: Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.
       schema: { $ref: '#/components/schemas/TypeV1' }
     TypeV2:
       name: type
       in: query
-      description: Khóa loại đơn vị của danh mục hiện hành.
+      description: Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.
       schema: { $ref: '#/components/schemas/TypeV2' }
     SearchV1:
       name: q
       in: query
-      description: Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.
+      description: Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.
       schema: { $ref: '#/components/schemas/SearchText' }
       example: '001'
     SearchV2:
       name: q
       in: query
-      description: Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.
+      description: Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo local trong name hoặc full_name ở cấp tỉnh, chỉ trong full_name ở cấp xã.
       schema: { $ref: '#/components/schemas/SearchText' }
       example: Hà Nội
     Sort:
       name: sort
       in: query
-      description: code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.
+      description: code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.
       schema: { type: string, enum: [code, name], default: code }
   responses:
     TreeV1:
@@ -712,16 +736,14 @@ components:
       type: object
       required: [code, name, full_name, type, slug]
       properties:
-        name: { type: string, description: Tên không có danh xưng. }
-        full_name: { type: string, description: Tên có danh xưng. }
+        name: { type: string, description: Tên theo local; tiếng Anh bỏ dấu và bỏ tiền tố TP. của thành phố trực thuộc trung ương. }
+        full_name: { type: string, description: Tên có danh xưng theo local. }
         type:
-          description: Khóa loại của đơn vị hành chính trong danh mục v1 hoặc v2.
-          anyOf:
-            - $ref: '#/components/schemas/TypeV1'
-            - $ref: '#/components/schemas/TypeV2'
+          type: string
+          description: Nhãn loại theo local, ví dụ Phường (vn, mặc định) hoặc Ward (en), không phải khóa ward.
         slug:
           type: string
-          description: Dạng chuẩn hóa từ name, viết thường, không dấu và không duy nhất.
+          description: Dạng chuẩn hóa từ name của local đã chọn, viết thường, không dấu và không duy nhất.
           example: ha-noi
     ProvinceUnit:
       $ref: '#/components/schemas/UnitFields'

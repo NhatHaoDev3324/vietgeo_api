@@ -6,7 +6,7 @@ use crate::{
         catalog::{
             cache::{CatalogJson, Slot},
             dto::ListQuery,
-            model::UnitRow,
+            model::{Locale, UnitRow},
             query::Catalog,
         },
     },
@@ -19,9 +19,14 @@ use super::{
     repository,
 };
 
-pub(super) async fn tree(state: &ApiState, get: bool) -> Result<CatalogJson, ApiError> {
-    catalog_json(state, get.then_some(Slot::HistoricalTree), async {
-        build_tree(repository::tree_rows(&state.pool).await?)
+pub(super) async fn tree(
+    state: &ApiState,
+    get: bool,
+    locale: Locale,
+) -> Result<CatalogJson, ApiError> {
+    let slot = (get && locale == Locale::Vn).then_some(Slot::HistoricalTree);
+    catalog_json(state, slot, async {
+        build_tree(repository::tree_rows(&state.pool, locale).await?)
     })
     .await
 }
@@ -33,7 +38,8 @@ pub(super) async fn list(
     get: bool,
 ) -> Result<CatalogJson, ApiError> {
     let filter = Catalog::Historical.filter(query, level)?;
-    let slot = (get && level == WARD && filter.is_default()).then_some(Slot::HistoricalWard);
+    let slot = (get && level == WARD && filter.locale == Locale::Vn && filter.is_default())
+        .then_some(Slot::HistoricalWard);
     catalog_json(state, slot, async {
         let items = repository::list(&state.pool, &filter).await?;
         Ok(items.into_iter().map(Unit::from).collect::<Vec<_>>())
@@ -41,9 +47,14 @@ pub(super) async fn list(
     .await
 }
 
-pub(super) async fn detail(state: &ApiState, code: &str, level: i16) -> Result<Unit, ApiError> {
+pub(super) async fn detail(
+    state: &ApiState,
+    code: &str,
+    level: i16,
+    locale: Locale,
+) -> Result<Unit, ApiError> {
     Catalog::Historical.validate_detail_code(code, level)?;
-    repository::detail(&state.pool, level, code)
+    repository::detail(&state.pool, level, code, locale)
         .await?
         .map(Unit::from)
         .ok_or_else(ApiError::not_found)

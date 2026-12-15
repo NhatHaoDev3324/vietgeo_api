@@ -249,6 +249,7 @@ async fn assert_catalog_schema(db: &mut PgConnection) {
             "id",
             "level",
             "name",
+            "name_en",
             "parent_code",
             "parent_level",
             "slug",
@@ -312,7 +313,7 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
         fs::copy(v1_dir.join(file), partial.join("v1").join(file)).unwrap();
     }
     h.migrate(migrations, 0).await;
-    assert_tracking(&tracking(db).await, 11);
+    assert_tracking(&tracking(db).await, 12);
     assert_catalog_schema(db).await;
     let mut server = api::Server::start(h).await;
     server.check_empty().await;
@@ -331,7 +332,8 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
         "DROP TABLE public.ward_details_v2, public.province_details_v2, public.legal_documents_v2,
                  public.administrative_units_v2, public.unit_types, public.administrative_units_v1,
                  public._sqlx_migrations;
-         DROP FUNCTION public.administrative_unit_slug(text)",
+         DROP FUNCTION public.administrative_unit_slug(text);
+         DROP FUNCTION public.administrative_unit_name_en(text, text)",
     )
     .await;
 }
@@ -504,9 +506,9 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
     assert_tracking(&before_sync, 10);
     assert_eq!(&before_sync[..8], before_align.as_slice());
     let retained_columns = "SELECT jsonb_build_array(
-         (SELECT jsonb_agg(to_jsonb(u) - ARRAY['type_key', 'type', 'parent_id', 'parent_code'] ORDER BY id)
+         (SELECT jsonb_agg(to_jsonb(u) - ARRAY['type_key', 'type', 'parent_id', 'parent_code', 'name_en'] ORDER BY id)
           FROM administrative_units_v1 u),
-         (SELECT jsonb_agg(to_jsonb(u) - ARRAY['type_key', 'type', 'parent_id', 'parent_code'] ORDER BY id)
+         (SELECT jsonb_agg(to_jsonb(u) - ARRAY['type_key', 'type', 'parent_id', 'parent_code', 'name_en'] ORDER BY id)
           FROM administrative_units_v2 u),
          (SELECT jsonb_agg(to_jsonb(p) - ARRAY['reported_ward_count', 'reported_child_count'] ORDER BY unit_id)
           FROM province_details_v2 p),
@@ -516,7 +518,7 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
 
     h.migrate(migrations, 0).await;
     let upgraded = tracking(db).await;
-    assert_tracking(&upgraded, 11);
+    assert_tracking(&upgraded, 12);
     assert_eq!(
         &upgraded[..10],
         before_sync.as_slice(),
@@ -525,7 +527,7 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
     assert_eq!(
         database_image(db, retained_columns).await,
         before_image,
-        "0011 changed retained columns or normalized IDs"
+        "0011–0012 changed retained columns or normalized IDs"
     );
     h.migrate(migrations, 0).await;
     assert_eq!(tracking(db).await, upgraded);
@@ -995,14 +997,15 @@ async fn check_export(h: &Harness, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
 async fn check_slug_updates(db: &mut PgConnection) {
     let mut tx = db.begin().await.unwrap();
     for table in ["administrative_units_v1", "administrative_units_v2"] {
-        let updated: Vec<String> = sqlx::query_scalar(&format!(
-            "UPDATE {table} SET name = $1 WHERE level = 1 AND code IN ('01', '04') RETURNING slug"
+        let updated: Vec<(String, String)> = sqlx::query_as(&format!(
+            "UPDATE {table} SET name = $1 WHERE level = 1 AND code IN ('01', '04') RETURNING name_en, slug"
         ))
         .bind(" -- Đa\u{306}\u{323}k!\t  LẮK.& -- ")
         .fetch_all(&mut *tx)
         .await
         .unwrap();
-        assert_eq!(updated, ["dak-lak", "dak-lak"], "{table}");
+        let expected = (" -- Dak!\t  LAK.& -- ".to_owned(), "dak-lak".to_owned());
+        assert_eq!(updated, [expected.clone(), expected], "{table}");
     }
     tx.rollback().await.unwrap();
 }

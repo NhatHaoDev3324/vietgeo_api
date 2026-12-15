@@ -6,7 +6,7 @@ use crate::{
         catalog::{
             cache::{CatalogJson, Slot},
             dto::ListQuery,
-            model::UnitRow,
+            model::{Locale, UnitRow},
             query::Catalog,
         },
     },
@@ -19,9 +19,14 @@ use super::{
     repository,
 };
 
-pub(super) async fn tree(state: &ApiState, get: bool) -> Result<CatalogJson, ApiError> {
-    catalog_json(state, get.then_some(Slot::CurrentTree), async {
-        build_tree(repository::tree_rows(&state.pool).await?)
+pub(super) async fn tree(
+    state: &ApiState,
+    get: bool,
+    locale: Locale,
+) -> Result<CatalogJson, ApiError> {
+    let slot = (get && locale == Locale::Vn).then_some(Slot::CurrentTree);
+    catalog_json(state, slot, async {
+        build_tree(repository::tree_rows(&state.pool, locale).await?)
     })
     .await
 }
@@ -33,7 +38,8 @@ pub(super) async fn list(
     get: bool,
 ) -> Result<CatalogJson, ApiError> {
     let filter = Catalog::Current.filter(query, level)?;
-    let slot = (get && level == WARD && filter.is_default()).then_some(Slot::CurrentWard);
+    let slot = (get && level == WARD && filter.locale == Locale::Vn && filter.is_default())
+        .then_some(Slot::CurrentWard);
     catalog_json(state, slot, async {
         let items = repository::list(&state.pool, &filter).await?;
         if matches!(items.as_slice(), [None]) {
@@ -48,9 +54,14 @@ pub(super) async fn list(
     .await
 }
 
-pub(super) async fn detail(state: &ApiState, code: &str, level: i16) -> Result<Unit, ApiError> {
+pub(super) async fn detail(
+    state: &ApiState,
+    code: &str,
+    level: i16,
+    locale: Locale,
+) -> Result<Unit, ApiError> {
     Catalog::Current.validate_detail_code(code, level)?;
-    match repository::detail(&state.pool, level, code).await? {
+    match repository::detail(&state.pool, level, code, locale).await? {
         Some(Some(unit)) => Ok(unit.into()),
         Some(None) => Err(ApiError::dataset_unavailable()),
         None => Err(ApiError::not_found()),

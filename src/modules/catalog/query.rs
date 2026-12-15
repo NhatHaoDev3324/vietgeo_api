@@ -2,7 +2,7 @@ use crate::response::{ApiError, ValidationErrors};
 
 use super::{
     dto::ListQuery,
-    model::{Filter, Search, Sort},
+    model::{Filter, Locale, Search, Sort},
 };
 
 const MAX_QUERY_LENGTH: usize = 120;
@@ -33,6 +33,7 @@ impl Catalog {
         query: &ListQuery,
         level: i16,
     ) -> Result<Filter<'_>, ApiError> {
+        let locale = parse_locale(query.local.as_deref())?;
         let historical = self.includes_districts();
         let ward_level = if historical { 3 } else { 2 };
         let parent_code = query.parent_code.as_deref();
@@ -71,6 +72,7 @@ impl Catalog {
         };
         Ok(Filter {
             level,
+            locale,
             parent_code,
             type_key,
             search: parse_search(query.q.as_deref(), historical)?,
@@ -92,6 +94,14 @@ impl Catalog {
             return Err(validation("code", message));
         }
         Ok(())
+    }
+}
+
+pub(in crate::modules) fn parse_locale(value: Option<&str>) -> Result<Locale, ApiError> {
+    match value {
+        None | Some("vn") => Ok(Locale::Vn),
+        Some("en") => Ok(Locale::En),
+        _ => Err(validation("local", "Use vn or en")),
     }
 }
 

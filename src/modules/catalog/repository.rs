@@ -1,6 +1,6 @@
 use sqlx::{Postgres, QueryBuilder, Row, postgres::PgRow};
 
-use super::model::{Filter, Search, Sort, UnitRow};
+use super::model::{Filter, Locale, Search, Sort, UnitRow};
 
 const UPPER_VI: &str = "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ";
 const LOWER_VI: &str = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ";
@@ -17,13 +17,48 @@ pub(in crate::modules) fn unit_row_with_code(
         code,
         name: row.try_get("name")?,
         full_name: row.try_get("full_name")?,
-        type_key: row.try_get("type")?,
+        type_label: row.try_get("type")?,
         slug: row.try_get("slug")?,
     })
 }
 
 pub(in crate::modules) fn tree_row(row: PgRow) -> Result<(i16, UnitRow), sqlx::Error> {
     Ok((row.try_get("level")?, unit_row(row)?))
+}
+
+fn name_expr(locale: Locale) -> &'static str {
+    match locale {
+        Locale::Vn => "u.name",
+        Locale::En => "u.name_en",
+    }
+}
+
+fn full_name_expr(locale: Locale) -> &'static str {
+    match locale {
+        Locale::Vn => "u.full_name",
+        Locale::En => {
+            "(CASE WHEN u.name_en COLLATE \"C\" ~ '^[0-9]+$'
+                THEN COALESCE(t.name_suffix_en, t.label_en) || ' ' || u.name_en
+                ELSE u.name_en || ' ' || COALESCE(t.name_suffix_en, t.label_en) END)"
+        }
+    }
+}
+
+pub(in crate::modules) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres>, locale: Locale) {
+    let (type_label, slug) = match locale {
+        Locale::Vn => ("t.source_label", "u.slug"),
+        Locale::En => ("t.label_en", "public.administrative_unit_slug(u.name_en)"),
+    };
+    query
+        .push("u.code, ")
+        .push(name_expr(locale))
+        .push(" AS name, ")
+        .push(full_name_expr(locale))
+        .push(" AS full_name, ")
+        .push(type_label)
+        .push(" AS type, ")
+        .push(slug)
+        .push(" AS slug");
 }
 
 pub(in crate::modules) fn push_filters<'args>(
@@ -41,10 +76,10 @@ pub(in crate::modules) fn push_filters<'args>(
         Some(Search::Name(name)) => {
             query.push(" AND (");
             if match_short_name {
-                push_name_match(query, "u.name", name);
+                push_name_match(query, name_expr(filter.locale), name);
                 query.push(" OR ");
             }
-            push_name_match(query, "u.full_name", name);
+            push_name_match(query, full_name_expr(filter.locale), name);
             query.push(")");
         }
         None => {}
@@ -54,7 +89,7 @@ pub(in crate::modules) fn push_filters<'args>(
 pub(in crate::modules) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filter: &Filter<'_>) {
     query.push(" ORDER BY ");
     if matches!(filter.sort, Sort::Name) {
-        push_folded_name(query, "u.name");
+        push_folded_name(query, name_expr(filter.locale));
         query.push(", ");
     }
     query.push("u.code");
