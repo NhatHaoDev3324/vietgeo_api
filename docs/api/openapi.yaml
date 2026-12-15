@@ -22,6 +22,7 @@ servers:
 tags:
   - name: Service
   - name: Administrative units
+  - name: Address conversion
 paths:
   /:
     get:
@@ -364,6 +365,58 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/cv/old-to-new:
+    post:
+      tags: [Address conversion]
+      operationId: convertOldToNew
+      summary: Chuyển địa chỉ v1 sang danh mục v2
+      description: Tra theo đơn vị sâu nhất đã gửi. Trả mảng địa chỉ v2 có căn cứ; không tự chọn một địa chỉ khi nguồn chia tách.
+      parameters:
+        - $ref: '#/components/parameters/Local'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OldAddressRequest' }
+            example: { province_code: '96', ward_code: '32092' }
+      responses:
+        '200': { $ref: '#/components/responses/AddressConversion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ConversionValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ConversionUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/cv/new-to-old:
+    post:
+      tags: [Address conversion]
+      operationId: convertNewToOld
+      summary: Tra tiền thân của địa chỉ v2 trong danh mục v1
+      description: Tra theo mã cấp xã cùng tỉnh trực thuộc. Trả mảng địa chỉ v1 có căn cứ.
+      parameters:
+        - $ref: '#/components/parameters/Local'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAddressRequest' }
+            example: { province_code: '01', ward_code: '00004' }
+      responses:
+        '200': { $ref: '#/components/responses/AddressConversion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ConversionValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ConversionUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
 components:
   headers:
     RequestId:
@@ -426,6 +479,60 @@ components:
       description: code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.
       schema: { type: string, enum: [code, name], default: code }
   responses:
+    AddressConversion:
+      description: Mảng địa chỉ đích trực tiếp. Không có đích trả mảng rỗng.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        X-Conversion-Status:
+          required: true
+          description: incomplete cảnh báo mảng có thể thiếu đích chưa xác minh.
+          schema: { $ref: '#/components/schemas/ConversionStatus' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ConversionAddress' }
+    ConversionValidationError:
+      description: Sai local; body không đúng schema, mã không đúng định dạng, thiếu trường hoặc các cấp không thuộc cùng địa chỉ.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ValidationError'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: VALIDATION_ERROR }
+                      message: { const: Invalid input data }
+    ConversionUnavailable:
+      description: Ít nhất một danh mục chưa được nạp, PostgreSQL không khả dụng hoặc máy chủ hết slot.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfterWhenBusy' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/DatabaseUnavailable'
+              - $ref: '#/components/schemas/ServerBusy'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: DATASET_UNAVAILABLE }
+                      message: { const: No dataset has been published }
+    UnsupportedMediaType:
+      description: Gửi body JSON với Content-Type application/json.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: UNSUPPORTED_MEDIA_TYPE }
     TreeV1:
       description: Mảng nhánh tỉnh của danh mục ba cấp trước sáp nhập.
       headers:
@@ -513,7 +620,7 @@ components:
             maxItems: 1
             items: { $ref: '#/components/schemas/WardUnit' }
     BadRequest:
-      description: Không giải mã được kiểu dữ liệu path/query hoặc có trường query lạ/trùng.
+      description: Không giải mã được path, query hoặc cú pháp JSON; hoặc query có trường lạ/trùng.
       headers:
         X-Request-ID: { $ref: '#/components/headers/RequestId' }
       content:
@@ -719,6 +826,43 @@ components:
       pattern: '^[0-9]{5}$'
       description: Mã cấp xã 5 chữ số ASCII, giữ số 0 đầu.
       examples: ['00008']
+    OldAddressRequest:
+      type: object
+      required: [province_code]
+      additionalProperties: false
+      properties:
+        province_code: { $ref: '#/components/schemas/ProvinceCode' }
+        district_code:
+          anyOf:
+            - $ref: '#/components/schemas/DistrictCode'
+            - type: 'null'
+        ward_code:
+          anyOf:
+            - $ref: '#/components/schemas/WardCode'
+            - type: 'null'
+    NewAddressRequest:
+      type: object
+      required: [province_code, ward_code]
+      additionalProperties: false
+      properties:
+        province_code: { $ref: '#/components/schemas/ProvinceCode' }
+        ward_code: { $ref: '#/components/schemas/WardCode' }
+    ConversionAddress:
+      type: object
+      required: [province]
+      additionalProperties: false
+      properties:
+        province:
+          $ref: '#/components/schemas/ProvinceUnit'
+          unevaluatedProperties: false
+        district:
+          $ref: '#/components/schemas/DistrictUnit'
+          unevaluatedProperties: false
+        ward: { $ref: '#/components/schemas/WardUnit' }
+    ConversionStatus:
+      type: string
+      enum: [mapped, no_mapping, incomplete]
+      description: Có quan hệ đối chiếu; không có chứng cứ; hoặc có căn cứ nhưng một phần kết quả không thể xác minh với danh mục đang nạp.
     SearchText:
       type: string
       minLength: 1

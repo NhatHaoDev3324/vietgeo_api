@@ -60,6 +60,44 @@ fn assert_busy(response: &Response) {
     assert!(Uuid::parse_str(headers[REQUEST_ID].to_str().unwrap()).is_ok());
 }
 
+#[tokio::test]
+async fn allows_post_preflight_only_for_conversion_routes() {
+    let app = single_slot(Router::new().route("/api/v1/", get(|| async { StatusCode::OK })));
+    for (path, method, status, allowed) in [
+        (
+            "/api/cv/old-to-new",
+            "POST",
+            StatusCode::NO_CONTENT,
+            Some("POST"),
+        ),
+        (
+            "/api/cv/new-to-old",
+            "POST",
+            StatusCode::NO_CONTENT,
+            Some("POST"),
+        ),
+        ("/api/v1/", "POST", StatusCode::METHOD_NOT_ALLOWED, None),
+        ("/api/v1/", "GET", StatusCode::NO_CONTENT, Some("GET, HEAD")),
+    ] {
+        let mut request = request(path);
+        *request.method_mut() = Method::OPTIONS;
+        request.headers_mut().insert(
+            header::ACCESS_CONTROL_REQUEST_METHOD,
+            HeaderValue::from_static(method),
+        );
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{path} {method}");
+        assert_eq!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_METHODS)
+                .map(|value| value.to_str().unwrap()),
+            allowed,
+            "{path} {method}",
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn rejects_saturation_before_body_collection_and_releases_after_completion() {
     let release = Arc::new(Notify::new());

@@ -111,7 +111,7 @@ fn validation(field: &'static str, message: &'static str) -> ApiError {
     ApiError::validation_error(errors)
 }
 
-fn is_code(text: &str, width: usize) -> bool {
+pub(in crate::modules) fn is_code(text: &str, width: usize) -> bool {
     text.len() == width && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 

@@ -237,11 +237,11 @@ Migration `0011` đồng bộ tên cột với dataset: `type_key` → `type`, `
    cargo run --locked --bin migrate_database -- migrations
    ```
    Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận migration `0012` trong `_sqlx_migrations` trước khi khởi động binary API mới. Không cần nạp lại danh mục để dùng `local=en`. Kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
+4. Xác nhận migration `0014` trong `_sqlx_migrations` trước khi khởi động binary API mới. Không cần nạp lại danh mục nếu đã có v1 và v2. Kiểm tra `/ready` cùng các yêu cầu đại diện của v1, v2 và API chuyển đổi trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
 
 ## Endpoint
 
-Tất cả đều là `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết bộ lọc, schema và lỗi.
+Các endpoint tra cứu dưới đây dùng `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết bộ lọc, schema và lỗi.
 
 | Tài nguyên | V1 trước 01/07/2025 | V2 từ 01/07/2025 |
 |---|---|---|
@@ -258,6 +258,8 @@ Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, khô
 Mọi endpoint danh mục nhận `?local=vn|en`. Bỏ `local` tương đương `local=vn`: giữ nguyên mã, tên và slug. **Giá trị `type` mặc định nay là nhãn tiếng Việt** (ví dụ `Phường` thay vì `ward`), không đổi tên trường JSON. `local=en` trả tên và nhãn loại tiếng Anh, tạo slug từ tên tiếng Anh. Bộ lọc `type` và tệp dataset vẫn dùng khóa kỹ thuật như `ward`.
 
 Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness cho cả hai danh mục), `/docs` và `/openapi.yaml`.
+
+[Chuyển đổi địa chỉ có căn cứ](docs/api/conversion.md): `POST /api/cv/old-to-new` và `POST /api/cv/new-to-old` chỉ trả mảng địa chỉ đích cho API gateway (trạng thái ở header `X-Conversion-Status`). Cả hai nhận `local=vn|en` và mã hành chính dạng chuỗi trong body JSON; không tự chọn đích cho xã bị chia.
 
 ## Cấu hình và vận hành
 

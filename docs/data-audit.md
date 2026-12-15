@@ -47,3 +47,16 @@ Ví dụ v2: `00004` → `Ba Đình` / `Phường Ba Đình` / `ba-dinh`; `20333
 Đã tạo và phục hồi thử bản sao lưu PostgreSQL trước khi chạy migration `0006` trên database local. Sau migration, xuất và đối chiếu từng trường của cả 14.149 đơn vị với JSON chuẩn: **0 sai lệch**. Còn đủ 34 hồ sơ tỉnh, 3.321 hồ sơ cấp xã và 34 trích dẫn; không có ward mồ côi hoặc thiếu `full_name`. Có 994 mã ward v2 bắt đầu bằng `0`, được giữ nguyên dưới dạng chuỗi. Truy vấn chi tiết ward `00004` dùng chỉ mục duy nhất `(level, code)`.
 
 Bộ acceptance kiểm tra cả DB trống và DB từ migration `0005`, tính nguyên tử khi migration/import lỗi, ràng buộc khóa và dữ liệu, cùng toàn bộ 12 endpoint v1/v2.
+
+## Đối chiếu hành chính hai chiều
+
+Đọc trực tiếp [workbook của Cục Thống kê](https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoi%C4%90VHCmoi_cu_final.xlsx), SHA-256 `213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2`. Đối chiếu bằng mã chính thức, cấp và quan hệ cha trước/sau. Khác biệt cách viết địa danh không thay mã đã kiểm chứng; tên trả về lấy từ danh mục v1/v2, không lấy từ workbook. Đối chiếu tên và loại hiện hành của v2 vẫn theo các nguồn ở trên.
+
+Seed có **10.632 cặp có căn cứ**: 63 cấp tỉnh theo Nghị quyết `202/2025/QH15`, 10.564 cấp xã và 5 huyện chuyển thành đặc khu. Các dòng workbook 426, 912, 1260, 6211, 8914 và 10030 được điều chỉnh theo văn bản và mã danh mục; seed giữ tham chiếu dòng và văn bản. Dòng 5723 dùng [Nghị định 07/NĐ-CP](https://vanban.chinhphu.vn/default.aspx?docid=83293&pageid=27160) để nối tên Hưng Yên trong v1 với Hưng Yên Nam, rồi dùng Nghị quyết `1678/NQ-UBTVQH15` cho quan hệ sang xã Yên Trung. Không dùng bản dữ liệu tổng hợp của bên thứ ba.
+
+Các trường hợp được đánh dấu `incomplete` thay vì đoán:
+
+- Dòng 4179: workbook ghi Kim Trung nhưng danh mục v1 ghi Kim Chung cho mã `12664`; không gán quan hệ với xã Hưng Hà (`12586`) từ dòng này.
+- Dòng 4748: xã Kim Đông (`14698`) nhận khu vực bãi bồi chưa có mã đơn vị hành chính nguồn. Vẫn trả các tiền thân có mã và đã đối chiếu.
+
+Các huyện không có quan hệ kế thừa trực tiếp và không phải năm huyện chuyển thành đặc khu trả `no_mapping`. Xem [hợp đồng API chuyển đổi](api/conversion.md).

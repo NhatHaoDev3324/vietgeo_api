@@ -16,8 +16,9 @@ flowchart LR
 - `src/modules/v1/`: danh mục lịch sử theo cây tỉnh → huyện → xã.
 - `src/modules/v2/`: danh mục hiện hành theo cây tỉnh → xã.
 - `src/modules/app_check/`: `/`, `/health` và `/ready`.
+- `src/modules/convert/`: chuyển đổi địa chỉ hai chiều dựa trên hồ sơ lịch sử.
 
-Ba module có cùng bố cục:
+Các module nghiệp vụ dùng bố cục sau:
 
 | Tệp | Trách nhiệm |
 |---|---|
@@ -46,6 +47,10 @@ V1 và v2 dùng chung hợp đồng lỗi trong `src/response/`. Tất cả ph�
 Các trường v2 bổ sung giữ cùng tên khi xuất JSON từ các bảng chuẩn hóa: `province_details_v2.reported_child_count`; `ward_details_v2.postal_code`, `area_km2`, `reported_population`; và `legal_documents_v2.source_citation`. Các khóa nội bộ `unit_id` và `legal_document_id` liên kết hồ sơ, không xuất ra JSON. API không trả các trường bổ sung.
 
 `catalog_data import-all data` nạp lần lượt `data/v1/` và `data/v2/`, mỗi danh mục trong một giao dịch riêng. `catalog_data export` đọc cùng một snapshot PostgreSQL và công bố cả bộ tệp ở một đường dẫn mới sau khi ghi xong; không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
+
+## Quan hệ chuyển đổi hành chính
+
+`administrative_conversion_units` lưu định danh tại hai danh mục đã đối chiếu. `administrative_conversion_edges` liên kết mã v1 và v2 nhiều-nhiều và trỏ tới `administrative_conversion_sources`. Khóa cặp mã loại bỏ đích trùng; chỉ mục theo mã cũ và mã mới phục vụ hai hướng. Hồ sơ tách khỏi vòng lặp thay toàn bộ các bảng tra cứu khi import. Khi đọc, API kiểm tra mã, cấp, tên đầy đủ và cấp cha của hồ sơ với danh mục đang nạp; một mã tái sử dụng không tự tạo quan hệ. API gateway chỉ nhận mảng địa chỉ đích qua `/api/cv/*` (không kèm quan hệ/căn cứ trong dữ liệu đối chiếu). Xem [nguồn và phạm vi](../api/conversion.md#nguồn-và-phạm-vi).
 
 ## Đường đọc và hiệu năng
 

@@ -8,9 +8,9 @@
     "check": "cargo check --locked --all-targets --target-dir target/check",
     "test": "cargo test --locked",
     "migrate": "cargo run --locked --bin migrate_database -- migrations",
-    "dataset:import": "bun scripts/import-all.js",
+    "dataset:import": "bun --env-file=.env scripts/import-all.js",
     "dataset:export": "cargo run --locked --bin catalog_data -- export",
-    "postman:sync": "bun scripts/sync-postman.js",
-    "postman:watch": "bun scripts/sync-postman.js --watch"
+    "postman:sync": "bun --env-file=.env scripts/sync-postman.js",
+    "postman:watch": "bun --env-file=.env scripts/sync-postman.js --watch"
   }
 }

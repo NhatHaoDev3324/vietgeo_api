@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "VietGeo API v1/v2",
-    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Ví dụ 200 của cây và danh sách được rút gọn; response thực tế là mảng đầy đủ theo bộ lọc. Mọi request gửi local={{country}}. Đặt biến collection country thành vn (mặc định) hoặc en. Ví dụ 200 dùng mặc định vn: type là nhãn tiếng Việt, còn bộ lọc type vẫn dùng khóa kỹ thuật.",
+    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Ví dụ 200 của cây và danh sách được rút gọn; response thực tế là mảng đầy đủ theo bộ lọc. Các request dùng local={{country}}. Các request chuyển đổi gửi body JSON; /api/cv chỉ trả địa chỉ đích. Đặt biến collection country thành vn (mặc định) hoặc en. Ví dụ 200 dùng mặc định vn: type là nhãn tiếng Việt, còn bộ lọc type vẫn dùng khóa kỹ thuật.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -49,6 +49,17 @@
           "  }",
           "}",
           "pm.test('Đúng cấu trúc phản hồi VietGeo', () => {",
+          "  if (path.startsWith('/api/cv/')) {",
+          "    pm.expect(pm.response.headers.get('X-Conversion-Status')).to.be.oneOf(['mapped', 'no_mapping', 'incomplete']);",
+          "    pm.expect(body).to.be.an('array');",
+          "    for (const address of body) {",
+          "      pm.expect(Object.keys(address)).to.have.members(['province', ...(address.district ? ['district'] : []), ...(address.ward ? ['ward'] : [])]);",
+          "      assertUnit(address.province, 2);",
+          "      if (address.district) assertUnit(address.district, 3);",
+          "      if (address.ward) assertUnit(address.ward, 5);",
+          "    }",
+          "    return;",
+          "  }",
           "  pm.expect(body).to.be.an('array');",
           "  if (/^\\/api\\/v[12]\\/$/.test(path)) {",
           "    const historical = path.startsWith('/api/v1/');",
@@ -1327,6 +1338,99 @@
               "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "Chuyển đổi địa chỉ",
+      "item": [
+        {
+          "name": "Chuyển địa chỉ v1 sang danh mục v2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"province_code\": \"96\",\n  \"ward_code\": \"32092\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/cv/old-to-new?local={{country}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cv",
+                "old-to-new"
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "Ngôn ngữ: vn hoặc en."
+                }
+              ]
+            },
+            "description": "Trả mảng địa chỉ v2 có căn cứ, không kèm envelope, địa chỉ nguồn hoặc metadata."
+          }
+        },
+        {
+          "name": "Tra tiền thân của địa chỉ v2 trong danh mục v1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"province_code\": \"01\",\n  \"ward_code\": \"00004\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/cv/new-to-old?local={{country}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cv",
+                "new-to-old"
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "Ngôn ngữ: vn hoặc en."
+                }
+              ]
+            },
+            "description": "Trả mảng địa chỉ v1 có căn cứ, không kèm envelope, địa chỉ nguồn hoặc metadata."
+          }
         }
       ]
     }

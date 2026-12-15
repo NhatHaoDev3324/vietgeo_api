@@ -36,7 +36,7 @@ const INITIALIZER: &str = r##"SwaggerUIBundle({
   queryConfigEnabled: false,
   validatorUrl: null,
   presets: [SwaggerUIBundle.presets.apis],
-  supportedSubmitMethods: ["get"]
+  supportedSubmitMethods: ["get", "post"]
 });
 "##;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \

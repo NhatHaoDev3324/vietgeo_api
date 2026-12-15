@@ -44,21 +44,28 @@ fn full_name_expr(locale: Locale) -> &'static str {
     }
 }
 
-pub(in crate::modules) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres>, locale: Locale) {
+pub(in crate::modules) fn unit_fields(locale: Locale) -> [(&'static str, &'static str); 5] {
     let (type_label, slug) = match locale {
         Locale::Vn => ("t.source_label", "u.slug"),
         Locale::En => ("t.label_en", "public.administrative_unit_slug(u.name_en)"),
     };
-    query
-        .push("u.code, ")
-        .push(name_expr(locale))
-        .push(" AS name, ")
-        .push(full_name_expr(locale))
-        .push(" AS full_name, ")
-        .push(type_label)
-        .push(" AS type, ")
-        .push(slug)
-        .push(" AS slug");
+    [
+        ("code", "u.code"),
+        ("name", name_expr(locale)),
+        ("full_name", full_name_expr(locale)),
+        ("type", type_label),
+        ("slug", slug),
+    ]
+}
+
+pub(in crate::modules) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres>, locale: Locale) {
+    let mut fields = query.separated(", ");
+    for (name, expr) in unit_fields(locale) {
+        fields
+            .push(expr)
+            .push_unseparated(" AS ")
+            .push_unseparated(name);
+    }
 }
 
 pub(in crate::modules) fn push_filters<'args>(

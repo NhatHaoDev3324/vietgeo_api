@@ -313,7 +313,7 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
         fs::copy(v1_dir.join(file), partial.join("v1").join(file)).unwrap();
     }
     h.migrate(migrations, 0).await;
-    assert_tracking(&tracking(db).await, 12);
+    assert_tracking(&tracking(db).await, 14);
     assert_catalog_schema(db).await;
     let mut server = api::Server::start(h).await;
     server.check_empty().await;
@@ -329,9 +329,10 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
 
     execute(
         db,
-        "DROP TABLE public.ward_details_v2, public.province_details_v2, public.legal_documents_v2,
-                 public.administrative_units_v2, public.unit_types, public.administrative_units_v1,
-                 public._sqlx_migrations;
+        "DROP TABLE public.administrative_conversion_edges, public.administrative_conversion_units,
+                 public.administrative_conversion_sources, public.ward_details_v2, public.province_details_v2,
+                 public.legal_documents_v2, public.administrative_units_v2, public.unit_types,
+                 public.administrative_units_v1, public._sqlx_migrations;
          DROP FUNCTION public.administrative_unit_slug(text);
          DROP FUNCTION public.administrative_unit_name_en(text, text)",
     )
@@ -518,7 +519,7 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
 
     h.migrate(migrations, 0).await;
     let upgraded = tracking(db).await;
-    assert_tracking(&upgraded, 12);
+    assert_tracking(&upgraded, 14);
     assert_eq!(
         &upgraded[..10],
         before_sync.as_slice(),
@@ -527,7 +528,7 @@ async fn check_upgrade(h: &Harness, db: &mut PgConnection, migrations: &Path) {
     assert_eq!(
         database_image(db, retained_columns).await,
         before_image,
-        "0011–0012 changed retained columns or normalized IDs"
+        "0011–0014 changed retained columns or normalized IDs"
     );
     h.migrate(migrations, 0).await;
     assert_eq!(tracking(db).await, upgraded);

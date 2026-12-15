@@ -1,7 +1,11 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
 pub(in crate::modules) struct UnitRow {
     pub code: String,
     pub name: String,
     pub full_name: String,
+    #[serde(rename = "type")]
     pub type_label: String,
     pub slug: String,
 }
