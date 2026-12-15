@@ -81,18 +81,25 @@ impl Server {
             json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})
         );
         client.error("/ready", 503, "NOT_READY").await;
-        for path in ["/api/v1/", "/api/v1/p/", "/api/v1/d/", "/api/v1/w/"] {
-            assert!(client.array(path).await.is_empty(), "{path}");
-        }
-        client.error("/api/v1/w/00000", 404, "NOT_FOUND").await;
-        for path in [
-            "/api/v2/",
-            "/api/v2/p/",
-            "/api/v2/p/01",
-            "/api/v2/w/",
-            "/api/v2/w/00008",
-        ] {
-            client.error(path, 503, "DATASET_UNAVAILABLE").await;
+        for query in ["?local=en", ""] {
+            for route in ["/api/v1/", "/api/v1/p/", "/api/v1/d/", "/api/v1/w/"] {
+                let path = format!("{route}{query}");
+                assert!(client.array(&path).await.is_empty(), "{path}");
+            }
+            client
+                .error(&format!("/api/v1/w/00000{query}"), 404, "NOT_FOUND")
+                .await;
+            for route in [
+                "/api/v2/",
+                "/api/v2/p/",
+                "/api/v2/p/01",
+                "/api/v2/w/",
+                "/api/v2/w/00008",
+            ] {
+                client
+                    .error(&format!("{route}{query}"), 503, "DATASET_UNAVAILABLE")
+                    .await;
+            }
         }
         client.validation("/api/v2/w/001", "code").await;
         client
@@ -112,32 +119,39 @@ impl Server {
         assert_eq!(
             self.client.array("/api/v2/w/00008").await,
             [
-                json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "ward", "slug": "mau"})
+                json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "Phường", "slug": "mau"})
+            ]
+        );
+        assert_eq!(
+            self.client.array("/api/v2/w/00008?local=en").await,
+            [
+                json!({"code": "00008", "name": "Mau", "full_name": "Mau Ward", "type": "Ward", "slug": "mau"})
             ]
         );
         assert_eq!(
             self.client.array("/api/v2/w/00000").await,
             [
-                json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "commune", "slug": "so-khong"})
+                json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "Xã", "slug": "so-khong"})
             ]
         );
         let legacy_ward = self.client.array("/api/v1/w/00000").await;
         assert_eq!(legacy_ward.len(), 1);
         assert_eq!(legacy_ward[0]["code"], "00000");
         assert_eq!(legacy_ward[0]["slug"], "di-san");
-        for (route, first_code) in [
-            ("/api/v1/", "00"),
-            ("/api/v2/", "00"),
-            ("/api/v1/w/", "00000"),
-            ("/api/v2/w/", "00000"),
+        for (route, first_code, label_en) in [
+            ("/api/v1/", "00", "Province"),
+            ("/api/v2/", "00", "Province"),
+            ("/api/v1/w/", "00000", "Commune"),
+            ("/api/v2/w/", "00000", "Commune"),
         ] {
-            for _ in 0..2 {
-                assert_eq!(
-                    self.client.array(route).await[0]["code"],
-                    first_code,
-                    "{route}"
-                );
-            }
+            let default = self.client.array(route).await;
+            assert_eq!(default[0]["code"], first_code, "{route}");
+            let english = self.client.array(&format!("{route}?local=en")).await;
+            assert_eq!(english[0]["code"], first_code, "{route}");
+            assert_eq!(english[0]["type"], label_en, "{route}");
+            let vietnamese = format!("{route}?local=vn");
+            assert_eq!(self.client.array(&vietnamese).await, default, "{route}");
+            self.client.request("HEAD", &vietnamese, 200).await;
         }
         self.check_cache_statistics().await;
     }
@@ -187,6 +201,7 @@ impl Server {
         }
         check_trees(client, v1, v2).await;
         check_filters(client, v1, v2).await;
+        check_locales(client).await;
         check_invalid_requests(client).await;
 
         let address = client.address;
@@ -262,11 +277,14 @@ impl Client {
                     }
                 }
             }
-            let mut body = vec![0; length.expect("JSON response must have a content length")];
-            connection
-                .read_exact(&mut body)
-                .await
-                .expect("read HTTP body");
+            let mut body = Vec::new();
+            if method != "HEAD" {
+                body.resize(length.expect("JSON response must have a content length"), 0);
+                connection
+                    .read_exact(&mut body)
+                    .await
+                    .expect("read HTTP body");
+            }
             (code, content_type, body)
         })
         .await
@@ -278,6 +296,9 @@ impl Client {
             String::from_utf8_lossy(&body)
         );
         assert_eq!(content_type.as_deref(), Some("application/json"), "{path}");
+        if method == "HEAD" {
+            return Value::Null;
+        }
         serde_json::from_slice(&body).unwrap_or_else(|error| panic!("{path}: {error}"))
     }
 
@@ -368,13 +389,26 @@ fn assert_unit(actual: &Value, expected: &Value, children: Option<&str>) {
         if children.is_some() { 6 } else { 5 },
         "unit {code}: {actual}"
     );
-    for field in ["code", "name", "full_name", "type"] {
+    for field in ["code", "name", "full_name"] {
         assert!(
             actual[field].is_string(),
             "unit {code} field {field}: {actual}"
         );
         assert_eq!(actual[field], expected[field], "unit {code} field {field}");
     }
+    let label = match expected["type"].as_str().unwrap() {
+        "province" => "Tỉnh",
+        "central_city" | "provincial_city" | "municipal_city" => "Thành phố",
+        "district" => "Huyện",
+        "urban_district" => "Quận",
+        "town" => "Thị xã",
+        "commune" => "Xã",
+        "ward" => "Phường",
+        "township" => "Thị trấn",
+        "special_zone" => "Đặc khu",
+        key => panic!("unknown fixture type: {key}"),
+    };
+    assert_eq!(actual["type"], label, "unit {code} field type");
     assert_eq!(
         actual["slug"],
         expected_slug(expected["name"].as_str().unwrap()),
@@ -561,7 +595,128 @@ async fn check_filters(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Valu
     }
 }
 
+async fn check_locales(client: &mut Client) {
+    let hanoi = json!({"code":"01", "name":"Ha Noi", "full_name":"Ha Noi City", "type":"Centrally Governed City", "slug":"ha-noi"});
+    let ba_dinh = json!({"code":"001", "name":"Ba Dinh", "full_name":"Ba Dinh District", "type":"Urban District", "slug":"ba-dinh"});
+    let phuc_xa = json!({"code":"00001", "name":"Phuc Xa", "full_name":"Phuc Xa Ward", "type":"Ward", "slug":"phuc-xa"});
+    let ngoc_ha = json!({"code":"00008", "name":"Ngoc Ha", "full_name":"Ngoc Ha Ward", "type":"Ward", "slug":"ngoc-ha"});
+
+    let historical = client.array("/api/v1/?local=en").await;
+    let historical_hanoi = find(&historical, "01");
+    let district = find(historical_hanoi["districts"].as_array().unwrap(), "001");
+    let ward = find(district["wards"].as_array().unwrap(), "00001");
+    let current = client.array("/api/v2/?local=en").await;
+    let current_hanoi = find(&current, "01");
+    let current_ward = find(current_hanoi["wards"].as_array().unwrap(), "00008");
+    for (node, fields) in [
+        (historical_hanoi, &hanoi),
+        (district, &ba_dinh),
+        (current_hanoi, &hanoi),
+    ] {
+        assert_eq!(node.as_object().unwrap().len(), 6, "unit {}", code(node));
+        for (key, expected) in fields.as_object().unwrap() {
+            assert_eq!(&node[key], expected, "unit {} field {key}", code(node));
+        }
+    }
+    assert_eq!(ward, &phuc_xa);
+    assert_eq!(current_ward, &ngoc_ha);
+
+    let ho_chi_minh = json!({"code":"79", "name":"Ho Chi Minh", "full_name":"Ho Chi Minh City", "type":"Centrally Governed City", "slug":"ho-chi-minh"});
+    let hoang_sa = json!({"code":"20333", "name":"Hoang Sa", "full_name":"Hoang Sa Special Zone", "type":"Special Zone", "slug":"hoang-sa"});
+    let numbered_ward =
+        json!({"code":"19333", "name":"1", "full_name":"Ward 1", "type":"Ward", "slug":"1"});
+    for (path, expected) in [
+        ("/api/v1/p/?local=en&q=01", &hanoi),
+        ("/api/v1/p/01?local=en", &hanoi),
+        (
+            "/api/v1/d/?local=en&type=urban_district&q=BA+DINH+DISTRICT",
+            &ba_dinh,
+        ),
+        ("/api/v1/d/001?local=en", &ba_dinh),
+        (
+            "/api/v1/w/?local=en&parent_code=001&type=ward&q=00001",
+            &phuc_xa,
+        ),
+        ("/api/v1/w/00001?local=en", &phuc_xa),
+        ("/api/v2/p/?local=en&q=ho+chi+minh+city", &ho_chi_minh),
+        ("/api/v2/p/79?local=en", &ho_chi_minh),
+        (
+            "/api/v2/w/?local=en&parent_code=01&type=ward&q=NGOC+HA+WARD",
+            &ngoc_ha,
+        ),
+        ("/api/v2/w/00008?local=en", &ngoc_ha),
+        ("/api/v2/w/20333?local=en", &hoang_sa),
+        ("/api/v1/w/19333?local=en", &numbered_ward),
+    ] {
+        assert_eq!(
+            client.array(path).await.as_slice(),
+            std::slice::from_ref(expected),
+            "{path}"
+        );
+    }
+
+    let default = client.array("/api/v1/w/00001").await;
+    assert_eq!(
+        default,
+        [
+            json!({"code":"00001", "name":"Phúc Xá", "full_name":"Phường Phúc Xá", "type":"Phường", "slug":"phuc-xa"})
+        ]
+    );
+    assert_eq!(client.array("/api/v1/w/00001?local=vn").await, default);
+    let vietnamese_city = client.array("/api/v2/p/79?local=vn").await;
+    assert_eq!(find(&vietnamese_city, "79")["name"], "TP. Hồ Chí Minh");
+    assert_eq!(find(&vietnamese_city, "79")["slug"], "tp-ho-chi-minh");
+
+    for (locale, first, second) in [("en", "11", "01"), ("vn", "01", "11")] {
+        let rows = client
+            .array(&format!("/api/v2/p/?local={locale}&sort=name"))
+            .await;
+        let position = |target| rows.iter().position(|unit| code(unit) == target).unwrap();
+        assert!(
+            position(first) < position(second),
+            "{locale}: {first} before {second}"
+        );
+    }
+    for path in [
+        "/api/v2/w/?local=en&parent_code=99",
+        "/api/v2/p/?local=vn&q=DA+NANG",
+    ] {
+        assert!(client.array(path).await.is_empty(), "{path}");
+    }
+    client
+        .error("/api/v2/w/00000?local=en", 404, "NOT_FOUND")
+        .await;
+}
+
 async fn check_invalid_requests(client: &mut Client) {
+    for route in [
+        "/api/v1/",
+        "/api/v1/w/",
+        "/api/v1/w/00001",
+        "/api/v2/",
+        "/api/v2/w/",
+        "/api/v2/w/00008",
+    ] {
+        for value in ["fr", "", "EN", "vi", "%20"] {
+            let path = format!("{route}?local={value}");
+            assert_eq!(
+                client.error(&path, 422, "VALIDATION_ERROR").await,
+                json!({"local": ["Use vn or en"]}),
+                "{path}"
+            );
+        }
+        for query in ["local=en&local=vn", "locale=en", "local=en&unknown=1"] {
+            client
+                .error(&format!("{route}?{query}"), 400, "BAD_REQUEST")
+                .await;
+        }
+        client
+            .request("HEAD", &format!("{route}?local=en"), 200)
+            .await;
+        client
+            .request("HEAD", &format!("{route}?local=fr"), 422)
+            .await;
+    }
     for path in [
         "/api/v1/administrative-units",
         "/api/v1/administrative-units/01",
@@ -616,6 +771,7 @@ async fn check_invalid_requests(client: &mut Client) {
         ("/api/v1/w/?parent_code=00001", "parent_code"),
         ("/api/v1/w/?parent_code=00a&level=2", "parent_code"),
         ("/api/v1/w/?type=special_zone", "type"),
+        ("/api/v1/w/?type=Ward&local=en", "type"),
         ("/api/v1/d/?q=0001", "q"),
         ("/api/v1/d/?sort=rank", "sort"),
         ("/api/v2/p/00008", "code"),
@@ -625,6 +781,7 @@ async fn check_invalid_requests(client: &mut Client) {
         ("/api/v2/w/?level=1", "level"),
         ("/api/v2/w/?parent_code=001", "parent_code"),
         ("/api/v2/w/?type=township", "type"),
+        ("/api/v2/w/?type=Ward&local=en", "type"),
         ("/api/v2/w/?q=001", "q"),
         ("/api/v2/w/?q=+", "q"),
         ("/api/v2/w/?q=a%09b", "q"),

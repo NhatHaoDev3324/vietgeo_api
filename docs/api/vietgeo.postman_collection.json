@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "VietGeo API v1/v2",
-    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Ví dụ 200 của cây và danh sách được rút gọn; response thực tế là mảng đầy đủ theo bộ lọc.",
+    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Ví dụ 200 của cây và danh sách được rút gọn; response thực tế là mảng đầy đủ theo bộ lọc. Mọi request gửi local={{country}}. Đặt biến collection country thành vn (mặc định) hoặc en. Ví dụ 200 dùng mặc định vn: type là nhãn tiếng Việt, còn bộ lọc type vẫn dùng khóa kỹ thuật.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -9,6 +9,12 @@
       "key": "baseUrl",
       "value": "http://127.0.0.1:3000",
       "type": "string"
+    },
+    {
+      "key": "country",
+      "value": "vn",
+      "type": "string",
+      "description": "Ngôn ngữ danh mục: vn (mặc định) hoặc en."
     }
   ],
   "event": [
@@ -23,6 +29,8 @@
           "});",
           "",
           "const path = pm.request.url.getPath();",
+          "const local = pm.request.url.query.all().find(param => param.key === 'local' && !param.disabled)?.value;",
+          "const vietnamese = local === undefined || pm.variables.replaceIn(local) === 'vn';",
           "const body = pm.response.json();",
           "function assertUnit(unit, width, children = []) {",
           "  pm.expect(Object.keys(unit)).to.eql(['code', 'name', 'full_name', 'type', 'slug', ...children]);",
@@ -34,7 +42,7 @@
           "}",
           "function assertWard(unit) {",
           "  assertUnit(unit, 5);",
-          "  if (path.startsWith('/api/v2/')) {",
+          "  if (vietnamese && path.startsWith('/api/v2/')) {",
           "    pm.expect(unit.name).not.to.match(/^(Phường|Xã|Đặc khu) /);",
           "    pm.expect(unit.full_name).to.match(/^(Phường|Xã|Đặc khu) /);",
           "    pm.expect(unit.full_name.replace(/^(Phường|Xã|Đặc khu) /, '')).to.eql(unit.name);",
@@ -84,7 +92,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/",
+              "raw": "{{baseUrl}}/api/v1/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -92,6 +100,13 @@
                 "api",
                 "v1",
                 ""
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
+                }
               ]
             },
             "description": "Trả mảng nhánh tỉnh. Tỉnh, huyện và xã được xếp theo mã ở từng cấp.\n\nMảng nhánh tỉnh của danh mục ba cấp trước sáp nhập."
@@ -116,6 +131,14 @@
                     "api",
                     "v1",
                     ""
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Trả mảng nhánh tỉnh. Tỉnh, huyện và xã được xếp theo mã ở từng cấp.\n\nMảng nhánh tỉnh của danh mục ba cấp trước sáp nhập."
@@ -128,7 +151,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\",\n    \"districts\": [\n      {\n        \"code\": \"001\",\n        \"name\": \"Ba Đình\",\n        \"full_name\": \"Quận Ba Đình\",\n        \"type\": \"urban_district\",\n        \"slug\": \"ba-dinh\",\n        \"wards\": [\n          {\n            \"code\": \"00008\",\n            \"name\": \"Liễu Giai\",\n            \"full_name\": \"Phường Liễu Giai\",\n            \"type\": \"ward\",\n            \"slug\": \"lieu-giai\"\n          }\n        ]\n      }\n    ]\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\",\n    \"districts\": [\n      {\n        \"code\": \"001\",\n        \"name\": \"Ba Đình\",\n        \"full_name\": \"Quận Ba Đình\",\n        \"type\": \"Quận\",\n        \"slug\": \"ba-dinh\",\n        \"wards\": [\n          {\n            \"code\": \"00008\",\n            \"name\": \"Liễu Giai\",\n            \"full_name\": \"Phường Liễu Giai\",\n            \"type\": \"Phường\",\n            \"slug\": \"lieu-giai\"\n          }\n        ]\n      }\n    ]\n  }\n]"
             }
           ]
         },
@@ -143,7 +166,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/p/",
+              "raw": "{{baseUrl}}/api/v1/p/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -163,20 +186,25 @@
                 {
                   "key": "type",
                   "value": "central_city",
-                  "description": "Khóa loại đơn vị của danh mục ba cấp.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
+                  "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
                   "disabled": true
                 },
                 {
                   "key": "q",
                   "value": "01",
-                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
                   "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
                   "disabled": true
+                },
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -214,19 +242,25 @@
                     {
                       "key": "type",
                       "value": "central_city",
-                      "description": "Khóa loại đơn vị của danh mục ba cấp.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
+                      "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
                       "disabled": true
                     },
                     {
                       "key": "q",
                       "value": "01",
-                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.",
                       "disabled": true
                     },
                     {
                       "key": "sort",
                       "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "disabled": true
+                    },
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
                       "disabled": true
                     }
                   ]
@@ -241,7 +275,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -256,7 +290,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/p/:code",
+              "raw": "{{baseUrl}}/api/v1/p/:code?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -271,6 +305,13 @@
                   "key": "code",
                   "value": "01",
                   "description": "Mã tỉnh 2 chữ số ASCII, giữ số 0 đầu."
+                }
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -304,6 +345,14 @@
                       "value": "01",
                       "description": "Mã tỉnh 2 chữ số ASCII, giữ số 0 đầu."
                     }
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Mảng chứa đúng một đơn vị cấp tỉnh theo mã."
@@ -316,7 +365,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -331,7 +380,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/d/",
+              "raw": "{{baseUrl}}/api/v1/d/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -351,20 +400,25 @@
                 {
                   "key": "type",
                   "value": "urban_district",
-                  "description": "Khóa loại đơn vị của danh mục ba cấp.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
+                  "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
                   "disabled": true
                 },
                 {
                   "key": "q",
                   "value": "001",
-                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
                   "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
                   "disabled": true
+                },
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -402,19 +456,25 @@
                     {
                       "key": "type",
                       "value": "urban_district",
-                      "description": "Khóa loại đơn vị của danh mục ba cấp.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
+                      "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
                       "disabled": true
                     },
                     {
                       "key": "q",
                       "value": "001",
-                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.",
                       "disabled": true
                     },
                     {
                       "key": "sort",
                       "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "disabled": true
+                    },
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
                       "disabled": true
                     }
                   ]
@@ -429,7 +489,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"urban_district\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
             }
           ]
         },
@@ -444,7 +504,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/d/:code",
+              "raw": "{{baseUrl}}/api/v1/d/:code?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -459,6 +519,13 @@
                   "key": "code",
                   "value": "001",
                   "description": "Mã huyện chính thức của GSO, 3 chữ số ASCII, giữ số 0 đầu."
+                }
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -492,6 +559,14 @@
                       "value": "001",
                       "description": "Mã huyện chính thức của GSO, 3 chữ số ASCII, giữ số 0 đầu."
                     }
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Mảng chứa đúng một đơn vị cấp huyện theo mã."
@@ -504,7 +579,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"urban_district\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
             }
           ]
         },
@@ -519,7 +594,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/w/",
+              "raw": "{{baseUrl}}/api/v1/w/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -545,20 +620,25 @@
                 {
                   "key": "type",
                   "value": "ward",
-                  "description": "Khóa loại đơn vị của danh mục ba cấp.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
+                  "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
                   "disabled": true
                 },
                 {
                   "key": "q",
                   "value": "00008",
-                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
                   "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
                   "disabled": true
+                },
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -602,19 +682,25 @@
                     {
                       "key": "type",
                       "value": "ward",
-                      "description": "Khóa loại đơn vị của danh mục ba cấp.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
+                      "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
                       "disabled": true
                     },
                     {
                       "key": "q",
                       "value": "00008",
-                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2, 3 hoặc 5 chữ số; giá trị khác tìm trong name hoặc full_name theo local.",
                       "disabled": true
                     },
                     {
                       "key": "sort",
                       "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "disabled": true
+                    },
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
                       "disabled": true
                     }
                   ]
@@ -629,7 +715,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"ward\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"Phường\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
             }
           ]
         },
@@ -644,7 +730,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/w/:code",
+              "raw": "{{baseUrl}}/api/v1/w/:code?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -659,6 +745,13 @@
                   "key": "code",
                   "value": "00008",
                   "description": "Mã cấp xã 5 chữ số ASCII, giữ số 0 đầu."
+                }
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -692,6 +785,14 @@
                       "value": "00008",
                       "description": "Mã cấp xã 5 chữ số ASCII, giữ số 0 đầu."
                     }
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Mảng chứa đúng một đơn vị cấp xã theo mã."
@@ -704,7 +805,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"ward\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"Phường\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
             }
           ]
         }
@@ -724,7 +825,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/",
+              "raw": "{{baseUrl}}/api/v2/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -732,6 +833,13 @@
                 "api",
                 "v2",
                 ""
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
+                }
               ]
             },
             "description": "Trả mảng nhánh tỉnh. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã ở từng cấp.\n\nMảng nhánh tỉnh của danh mục hai cấp hiện hành."
@@ -756,6 +864,14 @@
                     "api",
                     "v2",
                     ""
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Trả mảng nhánh tỉnh. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã ở từng cấp.\n\nMảng nhánh tỉnh của danh mục hai cấp hiện hành."
@@ -768,7 +884,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\",\n    \"wards\": [\n      {\n        \"code\": \"00008\",\n        \"name\": \"Ngọc Hà\",\n        \"full_name\": \"Phường Ngọc Hà\",\n        \"type\": \"ward\",\n        \"slug\": \"ngoc-ha\"\n      }\n    ]\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\",\n    \"wards\": [\n      {\n        \"code\": \"00008\",\n        \"name\": \"Ngọc Hà\",\n        \"full_name\": \"Phường Ngọc Hà\",\n        \"type\": \"Phường\",\n        \"slug\": \"ngoc-ha\"\n      }\n    ]\n  }\n]"
             }
           ]
         },
@@ -783,7 +899,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/p/",
+              "raw": "{{baseUrl}}/api/v2/p/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -803,20 +919,25 @@
                 {
                   "key": "type",
                   "value": "central_city",
-                  "description": "Khóa loại đơn vị của danh mục hiện hành.\nGiá trị: province, central_city, commune, ward, special_zone",
+                  "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, commune, ward, special_zone",
                   "disabled": true
                 },
                 {
                   "key": "q",
                   "value": "01",
-                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo local trong name hoặc full_name ở cấp tỉnh, chỉ trong full_name ở cấp xã.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
                   "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
                   "disabled": true
+                },
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -854,19 +975,25 @@
                     {
                       "key": "type",
                       "value": "central_city",
-                      "description": "Khóa loại đơn vị của danh mục hiện hành.\nGiá trị: province, central_city, commune, ward, special_zone",
+                      "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, commune, ward, special_zone",
                       "disabled": true
                     },
                     {
                       "key": "q",
                       "value": "01",
-                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo local trong name hoặc full_name ở cấp tỉnh, chỉ trong full_name ở cấp xã.",
                       "disabled": true
                     },
                     {
                       "key": "sort",
                       "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "disabled": true
+                    },
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
                       "disabled": true
                     }
                   ]
@@ -881,7 +1008,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -896,7 +1023,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/p/:code",
+              "raw": "{{baseUrl}}/api/v2/p/:code?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -911,6 +1038,13 @@
                   "key": "code",
                   "value": "01",
                   "description": "Mã tỉnh 2 chữ số ASCII, giữ số 0 đầu."
+                }
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -944,6 +1078,14 @@
                       "value": "01",
                       "description": "Mã tỉnh 2 chữ số ASCII, giữ số 0 đầu."
                     }
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Mảng chứa đúng một đơn vị cấp tỉnh theo mã."
@@ -956,7 +1098,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"central_city\",\n    \"slug\": \"ha-noi\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
@@ -971,7 +1113,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/w/",
+              "raw": "{{baseUrl}}/api/v2/w/?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -997,20 +1139,25 @@
                 {
                   "key": "type",
                   "value": "ward",
-                  "description": "Khóa loại đơn vị của danh mục hiện hành.\nGiá trị: province, central_city, commune, ward, special_zone",
+                  "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, commune, ward, special_zone",
                   "disabled": true
                 },
                 {
                   "key": "q",
                   "value": "00008",
-                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                  "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo local trong name hoặc full_name ở cấp tỉnh, chỉ trong full_name ở cấp xã.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
                   "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
                   "disabled": true
+                },
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -1054,19 +1201,25 @@
                     {
                       "key": "type",
                       "value": "ward",
-                      "description": "Khóa loại đơn vị của danh mục hiện hành.\nGiá trị: province, central_city, commune, ward, special_zone",
+                      "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, commune, ward, special_zone",
                       "disabled": true
                     },
                     {
                       "key": "q",
                       "value": "00008",
-                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo tên hoặc tên đầy đủ.",
+                      "description": "Toàn chữ số ASCII thì khớp chính xác mã 2 hoặc 5 chữ số; giá trị khác tìm theo local trong name hoặc full_name ở cấp tỉnh, chỉ trong full_name ở cấp xã.",
                       "disabled": true
                     },
                     {
                       "key": "sort",
                       "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên không phân biệt hoa/thường rồi theo mã, không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
+                      "disabled": true
+                    },
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
                       "disabled": true
                     }
                   ]
@@ -1081,7 +1234,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"ward\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
             }
           ]
         },
@@ -1096,7 +1249,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/w/:code",
+              "raw": "{{baseUrl}}/api/v2/w/:code?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1111,6 +1264,13 @@
                   "key": "code",
                   "value": "00008",
                   "description": "Mã cấp xã 5 chữ số ASCII, giữ số 0 đầu."
+                }
+              ],
+              "query": [
+                {
+                  "key": "local",
+                  "value": "{{country}}",
+                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en"
                 }
               ]
             },
@@ -1144,6 +1304,14 @@
                       "value": "00008",
                       "description": "Mã cấp xã 5 chữ số ASCII, giữ số 0 đầu."
                     }
+                  ],
+                  "query": [
+                    {
+                      "key": "local",
+                      "value": "en",
+                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
+                      "disabled": true
+                    }
                   ]
                 },
                 "description": "Mảng chứa đúng một đơn vị cấp xã theo mã."
@@ -1156,7 +1324,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"ward\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
             }
           ]
         }

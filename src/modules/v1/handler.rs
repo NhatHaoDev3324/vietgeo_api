@@ -5,7 +5,8 @@ use crate::{
         ApiState,
         catalog::{
             cache::CatalogJson,
-            dto::{ListQuery, NoQuery},
+            dto::{ListQuery, LocaleQuery},
+            query::parse_locale,
         },
         extractors::{ApiPath, ApiQuery},
     },
@@ -17,9 +18,10 @@ use super::{dto::Unit, service};
 pub(super) async fn tree(
     State(state): State<ApiState>,
     method: Method,
-    ApiQuery(_): ApiQuery<NoQuery>,
+    ApiQuery(query): ApiQuery<LocaleQuery>,
 ) -> Result<CatalogJson, ApiError> {
-    service::tree(&state, method == Method::GET).await
+    let locale = parse_locale(query.local.as_deref())?;
+    service::tree(&state, method == Method::GET, locale).await
 }
 
 pub(super) async fn list<const LEVEL: i16>(
@@ -33,9 +35,10 @@ pub(super) async fn list<const LEVEL: i16>(
 pub(super) async fn detail<const LEVEL: i16>(
     State(state): State<ApiState>,
     ApiPath(code): ApiPath<String>,
-    ApiQuery(_): ApiQuery<NoQuery>,
+    ApiQuery(query): ApiQuery<LocaleQuery>,
 ) -> Result<Json<[Unit; 1]>, ApiError> {
-    service::detail(&state, &code, LEVEL)
+    let locale = parse_locale(query.local.as_deref())?;
+    service::detail(&state, &code, LEVEL, locale)
         .await
         .map(|unit| Json([unit]))
 }

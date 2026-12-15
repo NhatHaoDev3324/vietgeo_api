@@ -1,8 +1,8 @@
 use sqlx::{PgPool, QueryBuilder};
 
 use crate::modules::catalog::{
-    model::{Filter, UnitRow},
-    repository::{push_filters, push_sort, tree_row, unit_row},
+    model::{Filter, Locale, UnitRow},
+    repository::{push_filters, push_sort, push_unit_fields, tree_row, unit_row},
 };
 
 pub(super) async fn generation(pool: &PgPool) -> Result<Option<i64>, sqlx::Error> {
@@ -11,26 +11,31 @@ pub(super) async fn generation(pool: &PgPool) -> Result<Option<i64>, sqlx::Error
         .await
 }
 
-pub(super) async fn tree_rows(pool: &PgPool) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
-    sqlx::query(
-        "SELECT u.level, u.code, u.name, u.full_name, u.type, u.slug
-         FROM public.administrative_units_v1 u
-         LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
-         ORDER BY COALESCE(district.parent_code, u.parent_code, u.code),
-                  CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END NULLS FIRST,
-                  u.level, u.code",
-    )
-    .try_map(tree_row)
-    .fetch_all(pool)
-    .await
+const UNITS: &str =
+    " FROM public.administrative_units_v1 u JOIN public.unit_types t ON t.key = u.type";
+
+pub(super) async fn tree_rows(
+    pool: &PgPool,
+    locale: Locale,
+) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
+    let mut query = QueryBuilder::new("SELECT u.level, ");
+    push_unit_fields(&mut query, locale);
+    query.push(UNITS).push(
+        " LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
+          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code),
+                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END NULLS FIRST,
+                   u.level, u.code",
+    );
+    query.build().try_map(tree_row).fetch_all(pool).await
 }
 
 pub(super) async fn list(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<UnitRow>, sqlx::Error> {
-    let mut query = QueryBuilder::new(
-        "SELECT u.code, u.name, u.full_name, u.type, u.slug
-         FROM public.administrative_units_v1 u WHERE u.level = ",
-    );
-    query.push_bind(filter.level);
+    let mut query = QueryBuilder::new("SELECT ");
+    push_unit_fields(&mut query, filter.locale);
+    query
+        .push(UNITS)
+        .push(" WHERE u.level = ")
+        .push_bind(filter.level);
     if let Some(code) = filter.parent_code {
         if code.len() == 2 {
             query
@@ -53,14 +58,15 @@ pub(super) async fn detail(
     pool: &PgPool,
     level: i16,
     code: &str,
+    locale: Locale,
 ) -> Result<Option<UnitRow>, sqlx::Error> {
-    sqlx::query(
-        "SELECT code, name, full_name, type, slug
-         FROM public.administrative_units_v1 WHERE level = $1 AND code = $2",
-    )
-    .bind(level)
-    .bind(code)
-    .try_map(unit_row)
-    .fetch_optional(pool)
-    .await
+    let mut query = QueryBuilder::new("SELECT ");
+    push_unit_fields(&mut query, locale);
+    query
+        .push(UNITS)
+        .push(" WHERE u.level = ")
+        .push_bind(level)
+        .push(" AND u.code = ")
+        .push_bind(code);
+    query.build().try_map(unit_row).fetch_optional(pool).await
 }

@@ -2,8 +2,14 @@ pub(in crate::modules) struct UnitRow {
     pub code: String,
     pub name: String,
     pub full_name: String,
-    pub type_key: String,
+    pub type_label: String,
     pub slug: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::modules) enum Locale {
+    Vn,
+    En,
 }
 
 #[derive(Clone, Copy)]
@@ -19,6 +25,7 @@ pub(super) enum Search<'a> {
 
 pub(in crate::modules) struct Filter<'a> {
     pub level: i16,
+    pub locale: Locale,
     pub parent_code: Option<&'a str>,
     pub(super) type_key: Option<&'a str>,
     pub(super) search: Option<Search<'a>>,
@@ -45,7 +52,7 @@ pub(in crate::modules) fn test_tree_rows(levels: &[i16]) -> Vec<(i16, UnitRow)> 
                     code: "01".into(),
                     name: "Test".into(),
                     full_name: "Test".into(),
-                    type_key: "province".into(),
+                    type_label: "Tỉnh".into(),
                     slug: "test".into(),
                 },
             )

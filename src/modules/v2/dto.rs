@@ -8,7 +8,7 @@ pub(super) struct Unit {
     name: String,
     full_name: String,
     #[serde(rename = "type")]
-    type_key: String,
+    type_label: String,
     slug: String,
 }
 
@@ -18,7 +18,7 @@ impl From<UnitRow> for Unit {
             code: row.code,
             name: row.name,
             full_name: row.full_name,
-            type_key: row.type_key,
+            type_label: row.type_label,
             slug: row.slug,
         }
     }
