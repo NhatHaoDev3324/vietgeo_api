@@ -1,6 +1,9 @@
 use sqlx::{Postgres, QueryBuilder, Row, postgres::PgRow};
 
-use super::model::{Filter, Locale, Search, Sort, UnitRow};
+use super::{
+    model::{Filter, Locale, Sort, UnitRow},
+    snapshot::SnapshotRow,
+};
 
 const UPPER_VI: &str = "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ";
 const LOWER_VI: &str = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ";
@@ -24,6 +27,15 @@ pub(in crate::modules) fn unit_row_with_code(
 
 pub(in crate::modules) fn tree_row(row: PgRow) -> Result<(i16, UnitRow), sqlx::Error> {
     Ok((row.try_get("level")?, unit_row(row)?))
+}
+pub(in crate::modules) fn snapshot_row(row: PgRow) -> Result<SnapshotRow, sqlx::Error> {
+    Ok(SnapshotRow {
+        level: row.try_get("level")?,
+        parent_code: row.try_get("parent_code")?,
+        type_key: row.try_get("type_key")?,
+        folded_name: row.try_get("folded_name")?,
+        unit: unit_row(row)?,
+    })
 }
 
 fn name_expr(locale: Locale) -> &'static str {
@@ -71,25 +83,21 @@ pub(in crate::modules) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres
 pub(in crate::modules) fn push_filters<'args>(
     query: &mut QueryBuilder<'args, Postgres>,
     filter: &'args Filter<'_>,
-    match_short_name: bool,
 ) {
     if let Some(key) = filter.type_key {
         query.push(" AND u.type = ").push_bind(key);
     }
-    match &filter.search {
-        Some(Search::Code(code)) => {
-            query.push(" AND u.code = ").push_bind(*code);
-        }
-        Some(Search::Name(name)) => {
-            query.push(" AND (");
-            if match_short_name {
-                push_name_match(query, name_expr(filter.locale), name);
-                query.push(" OR ");
+    if let Some(slug) = filter.slug {
+        match filter.locale {
+            Locale::Vn => {
+                query.push(" AND u.slug = ");
+                query.push_bind(slug);
             }
-            push_name_match(query, full_name_expr(filter.locale), name);
-            query.push(")");
+            Locale::En => {
+                query.push(" AND public.administrative_unit_slug(u.name_en) = ");
+                query.push_bind(slug);
+            }
         }
-        None => {}
     }
 }
 
@@ -102,7 +110,10 @@ pub(in crate::modules) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filt
     query.push("u.code");
 }
 
-fn push_folded_name(query: &mut QueryBuilder<'_, Postgres>, column: &'static str) {
+pub(in crate::modules) fn push_folded_name(
+    query: &mut QueryBuilder<'_, Postgres>,
+    column: &'static str,
+) {
     query
         .push("(CASE WHEN ")
         .push(column)
@@ -117,14 +128,4 @@ fn push_folded_name(query: &mut QueryBuilder<'_, Postgres>, column: &'static str
         .push(") COLLATE \"C\") ELSE lower(")
         .push(column)
         .push(" COLLATE \"C\") END COLLATE \"C\")");
-}
-
-fn push_name_match<'args>(
-    query: &mut QueryBuilder<'args, Postgres>,
-    column: &'static str,
-    folded: &'args str,
-) {
-    query.push("strpos(");
-    push_folded_name(query, column);
-    query.push(", ").push_bind(folded).push(") > 0");
 }

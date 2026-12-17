@@ -17,13 +17,17 @@ use crate::response::ApiError;
 pub(in crate::modules) struct CatalogJson(Bytes);
 
 impl CatalogJson {
-    fn encode(body: impl Serialize) -> Result<Self, ApiError> {
+    pub(in crate::modules) fn encode(body: impl Serialize) -> Result<Self, ApiError> {
         serde_json::to_vec(&body)
             .map(|bytes| Self(bytes.into()))
             .map_err(|error| {
                 tracing::error!(%error, "cannot encode catalog response");
                 ApiError::internal_server_error()
             })
+    }
+
+    pub(in crate::modules) fn len(&self) -> usize {
+        self.0.len()
     }
 }
 
@@ -80,6 +84,15 @@ impl CatalogCache {
             ttl,
             entries: std::array::from_fn(|_| Mutex::new(None)),
             counters: std::array::from_fn(|_| Counters::default()),
+        }
+    }
+
+    pub(in crate::modules) fn observe(&self, slot: Slot, hit: bool) {
+        let counters = &self.counters[slot as usize];
+        if hit {
+            counters.hits.fetch_add(1, Relaxed);
+        } else {
+            counters.misses.fetch_add(1, Relaxed);
         }
     }
 

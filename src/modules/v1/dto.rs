@@ -37,3 +37,11 @@ pub(super) struct District {
     pub unit: Unit,
     pub wards: Vec<Unit>,
 }
+
+#[derive(Serialize)]
+pub(super) struct Path {
+    pub province: Unit,
+    pub district: Unit,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ward: Option<Unit>,
+}

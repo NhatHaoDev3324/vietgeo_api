@@ -1,4 +1,4 @@
-use axum::{Json, extract::State, http::Method};
+use axum::{extract::State, http::Method};
 
 use crate::{
     modules::{
@@ -13,7 +13,7 @@ use crate::{
     response::ApiError,
 };
 
-use super::{dto::Unit, service};
+use super::service;
 
 pub(super) async fn tree(
     State(state): State<ApiState>,
@@ -36,9 +36,16 @@ pub(super) async fn detail<const LEVEL: i16>(
     State(state): State<ApiState>,
     ApiPath(code): ApiPath<String>,
     ApiQuery(query): ApiQuery<LocaleQuery>,
-) -> Result<Json<[Unit; 1]>, ApiError> {
+) -> Result<CatalogJson, ApiError> {
     let locale = parse_locale(query.local.as_deref())?;
-    service::detail(&state, &code, LEVEL, locale)
-        .await
-        .map(|unit| Json([unit]))
+    service::detail(&state, &code, LEVEL, locale).await
+}
+
+pub(super) async fn path<const LEVEL: i16>(
+    State(state): State<ApiState>,
+    ApiPath(code): ApiPath<String>,
+    ApiQuery(query): ApiQuery<LocaleQuery>,
+) -> Result<CatalogJson, ApiError> {
+    let locale = parse_locale(query.local.as_deref())?;
+    service::path(&state, &code, LEVEL, locale).await
 }

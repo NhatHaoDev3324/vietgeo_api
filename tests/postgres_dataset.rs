@@ -98,7 +98,9 @@ impl Harness {
             .env("DATABASE_URL", &self.url)
             .env("APP_HOST", "127.0.0.1")
             .env("APP_PORT", "0")
-            .env("CATALOG_CACHE_TTL_SECONDS", "300");
+            .env("CATALOG_CACHE_TTL_SECONDS", "300")
+            // Các kịch bản import kế tiếp phải nhìn thấy generation mới ngay.
+            .env("CATALOG_REFRESH_INTERVAL_MS", "0");
         command
     }
 
@@ -316,7 +318,9 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
     assert_tracking(&tracking(db).await, 14);
     assert_catalog_schema(db).await;
     let mut server = api::Server::start(h).await;
+    let mut sql_server = api::Server::start_with_config(h, 0, 0).await;
     server.check_empty().await;
+    sql_server.check_empty().await;
     let failed = h.catalog("import-all", &partial, 1).await;
     assert!(String::from_utf8_lossy(&failed.stderr).contains("v2"));
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM administrative_units_v1")
@@ -325,7 +329,9 @@ async fn check_fresh(h: &Harness, db: &mut PgConnection, migrations: &Path, v1_d
         .unwrap();
     assert_eq!(count, 63 + 696 + 10035);
     server.check_not_ready().await;
+    sql_server.check_not_ready().await;
     server.stop().await;
+    sql_server.stop().await;
 
     execute(
         db,
@@ -1025,13 +1031,17 @@ async fn postgres_dataset_end_to_end() {
     check_upgrade(&h, &mut db, &migrations).await;
     check_constraints(&mut db).await;
 
-    let mut server = api::Server::start(&h).await;
+    let mut server = api::Server::start_with_config(&h, 300, 50).await;
     server.check_migrated_fixture().await;
     check_failed_import(&h, &mut db, &v1, &v2).await;
     h.catalog("import-all", &data, 0).await;
     assert_database(&mut db, &v1, &v2).await;
+    server.wait_for_import().await;
     server.check_catalogs(&v1, &v2).await;
+    let mut sql_server = api::Server::start_with_config(&h, 0, 0).await;
+    server.check_snapshot_parity(&mut sql_server).await;
     server.stop().await;
+    sql_server.stop().await;
     check_slug_updates(&mut db).await;
     check_export(&h, &v1, &v2).await;
 }

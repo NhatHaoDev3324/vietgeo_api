@@ -7,14 +7,15 @@ use crate::{
             cache::{CatalogJson, Slot},
             dto::ListQuery,
             model::{Locale, UnitRow},
-            query::Catalog,
+            query::{Catalog, DetailValue},
+            snapshot::{CatalogSnapshot, Dataset, ResponseKey},
         },
     },
     response::ApiError,
 };
 
 use super::{
-    dto::{District, Province, Unit},
+    dto::{District, Path, Province, Unit},
     model::{DISTRICT, PROVINCE, WARD},
     repository,
 };
@@ -25,6 +26,21 @@ pub(super) async fn tree(
     locale: Locale,
 ) -> Result<CatalogJson, ApiError> {
     let slot = (get && locale == Locale::Vn).then_some(Slot::HistoricalTree);
+    if let Some(snapshot) = snapshot(state, locale).await? {
+        let (json, hit) = snapshot.json(ResponseKey::Tree { get }, || {
+            build_tree(
+                snapshot
+                    .tree_rows()
+                    .into_iter()
+                    .map(|(level, unit)| (level, unit.clone()))
+                    .collect(),
+            )
+        })?;
+        if let Some(slot) = slot {
+            state.cache.observe(slot, hit);
+        }
+        return Ok(json);
+    }
     catalog_json(state, slot, async {
         build_tree(repository::tree_rows(&state.pool, locale).await?)
     })
@@ -40,6 +56,21 @@ pub(super) async fn list(
     let filter = Catalog::Historical.filter(query, level)?;
     let slot = (get && level == WARD && filter.locale == Locale::Vn && filter.is_default())
         .then_some(Slot::HistoricalWard);
+    if let Some(snapshot) = snapshot(state, filter.locale).await? {
+        let key = ResponseKey::List {
+            get,
+            level,
+            parent_code: filter.parent_code.map(str::to_owned),
+            type_key: filter.type_key.map(str::to_owned),
+            slug: filter.slug.map(str::to_owned),
+            sort: filter.sort,
+        };
+        let (json, hit) = snapshot.json(key, || Ok(snapshot.list(&filter)))?;
+        if let Some(slot) = slot {
+            state.cache.observe(slot, hit);
+        }
+        return Ok(json);
+    }
     catalog_json(state, slot, async {
         let items = repository::list(&state.pool, &filter).await?;
         Ok(items.into_iter().map(Unit::from).collect::<Vec<_>>())
@@ -49,15 +80,108 @@ pub(super) async fn list(
 
 pub(super) async fn detail(
     state: &ApiState,
+    value: &str,
+    level: i16,
+    locale: Locale,
+) -> Result<CatalogJson, ApiError> {
+    let detail = Catalog::Historical.classify_detail(value, level)?;
+    if let Some(snapshot) = snapshot(state, locale).await? {
+        let rows = match detail {
+            DetailValue::Code(code) => snapshot.detail_code(level, code).into_iter().collect(),
+            DetailValue::Slug(slug) => snapshot.detail_slug(level, slug),
+        };
+        if rows.is_empty() {
+            return Err(ApiError::not_found());
+        }
+        return snapshot
+            .json(
+                ResponseKey::Detail {
+                    level,
+                    value: value.to_owned(),
+                },
+                || Ok(rows),
+            )
+            .map(|(json, _)| json);
+    }
+    let units = match detail {
+        DetailValue::Code(code) => repository::detail(&state.pool, level, code, locale)
+            .await?
+            .map(|unit| vec![unit])
+            .ok_or_else(ApiError::not_found)?,
+        DetailValue::Slug(slug) => {
+            let rows = repository::detail_by_slug(&state.pool, level, slug, locale).await?;
+            if rows.is_empty() {
+                return Err(ApiError::not_found());
+            }
+            rows
+        }
+    };
+    CatalogJson::encode(units)
+}
+
+pub(super) async fn path(
+    state: &ApiState,
     code: &str,
     level: i16,
     locale: Locale,
-) -> Result<Unit, ApiError> {
+) -> Result<CatalogJson, ApiError> {
     Catalog::Historical.validate_detail_code(code, level)?;
-    repository::detail(&state.pool, level, code, locale)
-        .await?
-        .map(Unit::from)
-        .ok_or_else(ApiError::not_found)
+    if let Some(snapshot) = snapshot(state, locale).await? {
+        let rows = snapshot
+            .path(level, code)
+            .into_iter()
+            .map(|(row_level, unit)| (row_level, unit.clone()))
+            .collect();
+        let path = build_path(rows, level)?;
+        return snapshot
+            .json(
+                ResponseKey::Path {
+                    level,
+                    code: code.to_owned(),
+                },
+                || Ok([path]),
+            )
+            .map(|(json, _)| json);
+    }
+    let rows = repository::path(&state.pool, level, code, locale).await?;
+    CatalogJson::encode([build_path(rows, level)?])
+}
+
+fn build_path(rows: Vec<(i16, UnitRow)>, level: i16) -> Result<Path, ApiError> {
+    let mut province = None;
+    let mut district = None;
+    let mut ward = None;
+    for (row_level, unit) in rows {
+        match row_level {
+            PROVINCE if province.is_none() => province = Some(Unit::from(unit)),
+            DISTRICT if district.is_none() => district = Some(Unit::from(unit)),
+            WARD if ward.is_none() && level == WARD => ward = Some(Unit::from(unit)),
+            _ => return Err(ApiError::internal_server_error()),
+        }
+    }
+    match (province, district, ward) {
+        (Some(province), Some(district), ward) => Ok(Path {
+            province,
+            district,
+            ward,
+        }),
+        _ => Err(ApiError::not_found()),
+    }
+}
+
+async fn snapshot(
+    state: &ApiState,
+    locale: Locale,
+) -> Result<Option<std::sync::Arc<CatalogSnapshot>>, ApiError> {
+    state
+        .snapshots
+        .get(
+            Dataset::Historical,
+            locale,
+            || repository::generation(&state.pool),
+            |locale| repository::snapshot_rows(&state.pool, locale),
+        )
+        .await
 }
 
 async fn catalog_json<T: Serialize>(

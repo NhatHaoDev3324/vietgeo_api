@@ -1,0 +1,65 @@
+# AGENTS.md
+
+VietGeo API: REST API **chỉ đọc** danh mục đơn vị hành chính Việt Nam (v1 trước 01/07/2025, v2 từ 01/07/2025). Rust 2024 + Axum + SQLx + PostgreSQL.
+
+Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs/api/{v1,v2,conversion}.md` + `docs/api/openapi.yaml` (hợp đồng), `docs/architecture/api.md` (kiến trúc, schema, cache). Đọc các file này trước khi sửa hành vi API.
+
+## Ngôn ngữ
+
+- Tài liệu, comment, output CLI: **tiếng Việt**. Identifier, tên bảng/cột, commit message: tiếng Anh, Conventional Commits (`feat(convert): ...`).
+- Message lỗi trả client nằm ở `src/response/business_code.rs` và là tiếng Anh; sửa ở đó, không hard-code trong handler.
+
+## Lệnh
+
+| Việc | Lệnh |
+|---|---|
+| Verify khớp CI | `cargo fmt --check` → `cargo clippy --locked --all-targets -- -D warnings` → `cargo test --locked` |
+| Chạy API | `bun run dev` hoặc `cargo run --locked --bin vietgeo_api` |
+| Migration | `bun run migrate` hoặc `cargo run --locked --bin migrate_database -- migrations` |
+| Nạp v1+v2 | `bun run dataset:import` (`--data <dir>`, `--skip-migrate`, `--dry-run`) |
+| Xuất JSON | `bun run dataset:export <thư-mục-mới>` |
+| Check nhanh | `bun check` (dùng `--target-dir target/check`) |
+| Benchmark HTTP release | `bun scripts/bench.js http://127.0.0.1:3000` (30 giây hoặc 10.000 request/case; `BENCH_*`) |
+
+- CI chạy clippy với `-D warnings` trên Rust **1.100** — README chỉ ghi `cargo clippy`, đừng bỏ `-D warnings`.
+- `bun check` dùng target dir riêng để tránh lock file trên Windows khi `dev`/`test` đang chạy. Nếu linker không ghi được `target`: `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'VietGeo\cargo-target'`.
+- `sqlx` (`=0.8.6`) và `utoipa-swagger-ui` (`=9.0.2`) pin chính xác; nâng version là thay đổi có chủ đích.
+
+## Kiểm thử
+
+- Unit test nằm inline `#[cfg(test)]`; `cargo test --locked` **không** chạy acceptance test.
+- Acceptance test cần DB Postgres **mới, riêng**, tên đúng `vietgeo_verify`, host là IP loopback tường minh, cộng thư mục scratch tồn tại **ngoài repo**:
+  `VIETGEO_TEST_DATABASE_URL` + `VIETGEO_TEST_SCRATCH`, rồi
+  `cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --nocapture`.
+  Test spawn binary thật và chạy migration/import lên DB đó → tuyệt đối không trỏ vào DB project.
+- `tests/postgres_dataset.rs` hard-code `assert_tracking(..., 14)` và danh sách migration 0001–0010 cho kịch bản nâng cấp → **thêm migration mới phải cập nhật test này**.
+
+## Migration và dữ liệu
+
+- Migration đã áp dụng là bất biến (SQLx checksum): không sửa file cũ, không sửa `_sqlx_migrations`; thêm `00NN_*.sql` mới.
+- API không migrate/import lúc khởi động; hai việc đó chỉ qua CLI.
+- `data/v1/*.json`, `data/v2/*.json` là nguồn chuẩn. `catalog_data import-all` thay toàn bộ danh mục (mỗi version một transaction). `slug` do PostgreSQL sinh (`public.administrative_unit_slug`) và importer từ chối slug sai → đổi `name` phải tính lại slug.
+- `migrations/0014_seed_administrative_conversions.sql` sinh từ `scripts/build-conversion-migration.py` (workbook pin SHA-256) — không sửa tay.
+- Không thêm endpoint ghi/sửa/xóa danh mục; dữ liệu chỉ vào qua importer.
+
+## Hợp đồng API
+
+- v1/v2 trả **mảng JSON trần** khi thành công: không envelope, không phân trang. Lỗi dùng envelope trong `src/response/`.
+- Tra theo mã: trả mảng đúng 1 phần tử; mã sai định dạng → 400/422, mã đúng định dạng nhưng không tồn tại → 404; `parent_code` không tồn tại → `[]` (không phải 404).
+- `?local=vn|en` (mặc định `vn`). `type` trong response là **nhãn đã bản địa hóa** (vd `Phường`), nhưng filter `?type=` và dataset dùng key kỹ thuật (`ward`). Đừng "đồng bộ" hai thứ này.
+- `docs/api/openapi.yaml` viết tay, nhúng lúc compile bằng `include_str!` trong `src/modules/documentation/handler.rs` → sửa endpoint phải sửa YAML rồi build lại; `bun run postman:sync` đọc chính file này.
+- Thêm route: khai báo trong `mod.rs` của module, merge ở `src/modules/mod.rs`. Layout module: `handler.rs` (HTTP) / `service.rs` (nghiệp vụ) / `repository.rs` (SQL) / `dto.rs` (JSON) / `model.rs` (kiểu nội bộ); phần dùng chung v1/v2 ở `src/modules/catalog/`.
+- SQL dùng `sqlx::query*` runtime (không có macro `query!`, không có `.sqlx`) → lỗi SQL chỉ lộ khi chạy; luôn bind tham số, không nối chuỗi từ input.
+
+## Cấu hình
+
+- `.env` được đọc từ **thư mục hiện tại** (`Path::new(".env")`), biến môi trường tiến trình thắng `.env`. `bunfig.toml` tắt auto-load `.env` của Bun để giữ đúng thứ tự này.
+- Không còn Redis, `REDIS_*`, `ACTIVE_SNAPSHOT_TTL_MS`; snapshot danh mục nằm trong RAM (`CATALOG_CACHE_TTL_SECONDS`, `0` = tắt và đọc SQL trực tiếp). `CATALOG_REFRESH_INTERVAL_MS` mặc định 1000 gom generation check; `0` kiểm tra mỗi request.
+- Trong container, `DATABASE_URL` do `deploy/docker-entrypoint.sh` dựng từ `DB_*` + `DB_PASSWORD_FILE`; đặt cả `DATABASE_URL` và `DB_PASSWORD_FILE` sẽ bị từ chối.
+
+## Git, CI, deploy
+
+- CI `.github/workflows/deploy.yml`: fmt → clippy `-D warnings` → test trên Rust 1.100. Push `main` build image `sha-<commit>` và deploy bằng digest qua SSH vào `~/nhathaodev/vietgeo`; PR chỉ chạy verify.
+- Bump version qua workflow `version.yml` (workflow_dispatch), không tự sửa `version` trong `Cargo.toml`.
+- Không commit `.env`, `.env.docker`, `secrets/`, `logs/`, `exported-catalogs/`.
+- Không chạy `docker compose down -v` trên DB cần giữ; không chạy migration/import lên DB đang phục vụ khi chưa backup.

@@ -1,0 +1,157 @@
+{
+  "info": {
+    "name": "VietGeo API v2",
+    "description": "Danh mục đơn vị hành chính Việt Nam — v1 trước 01/07/2025, v2 từ 01/07/2025. API chỉ đọc, trả mảng JSON trần.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:3100" }
+  ],
+  "item": [
+    {
+      "name": "v1 — Danh mục trước 01/07/2025",
+      "item": [
+        {
+          "name": "Toàn bộ cây v1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/", "host": ["{{baseUrl}}"], "path": ["api", "v1", ""] }
+          }
+        },
+        {
+          "name": "Danh sách cấp tỉnh v1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/p/", "host": ["{{baseUrl}}"], "path": ["api", "v1", "p", ""] }
+          }
+        },
+        {
+          "name": "Chi tiết tỉnh v1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/p/01", "host": ["{{baseUrl}}"], "path": ["api", "v1", "p", "01"] }
+          }
+        },
+        {
+          "name": "Danh sách cấp huyện v1 (lọc theo tỉnh)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/d/?parent_code=01",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "d", ""],
+              "query": [{ "key": "parent_code", "value": "01" }]
+            }
+          }
+        },
+        {
+          "name": "Chi tiết huyện v1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/d/001", "host": ["{{baseUrl}}"], "path": ["api", "v1", "d", "001"] }
+          }
+        },
+        {
+          "name": "Chuỗi cha cấp huyện v1 (path)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/d/001/path", "host": ["{{baseUrl}}"], "path": ["api", "v1", "d", "001", "path"] }
+          }
+        },
+        {
+          "name": "Danh sách cấp xã v1 (lọc theo huyện)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/w/?parent_code=001",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "w", ""],
+              "query": [{ "key": "parent_code", "value": "001" }]
+            }
+          }
+        },
+        {
+          "name": "Chi tiết xã v1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/w/00001", "host": ["{{baseUrl}}"], "path": ["api", "v1", "w", "00001"] }
+          }
+        },
+        {
+          "name": "Chuỗi cha cấp xã v1 (path)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/w/00001/path", "host": ["{{baseUrl}}"], "path": ["api", "v1", "w", "00001", "path"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "v2 — Danh mục từ 01/07/2025",
+      "item": [
+        {
+          "name": "Toàn bộ cây v2",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v2/", "host": ["{{baseUrl}}"], "path": ["api", "v2", ""] }
+          }
+        },
+        {
+          "name": "Danh sách cấp tỉnh v2",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v2/p/", "host": ["{{baseUrl}}"], "path": ["api", "v2", "p", ""] }
+          }
+        },
+        {
+          "name": "Chi tiết tỉnh v2",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v2/p/01", "host": ["{{baseUrl}}"], "path": ["api", "v2", "p", "01"] }
+          }
+        },
+        {
+          "name": "Danh sách cấp xã v2 (lọc theo tỉnh)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/w/?parent_code=01",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "w", ""],
+              "query": [{ "key": "parent_code", "value": "01" }]
+            }
+          }
+        },
+        {
+          "name": "Chi tiết xã v2",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v2/w/00008", "host": ["{{baseUrl}}"], "path": ["api", "v2", "w", "00008"] }
+          }
+        },
+        {
+          "name": "Chuỗi cha cấp xã v2 (path)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v2/w/00008/path", "host": ["{{baseUrl}}"], "path": ["api", "v2", "w", "00008", "path"] }
+          }
+        }
+      ]
+    }
+  ]
+}

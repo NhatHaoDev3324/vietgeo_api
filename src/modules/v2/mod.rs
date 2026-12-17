@@ -16,4 +16,5 @@ pub(super) fn routes() -> Router<ApiState> {
         .route("/api/v2/p/{code}", get(handler::detail::<PROVINCE>))
         .route("/api/v2/w/", get(handler::list::<WARD>))
         .route("/api/v2/w/{code}", get(handler::detail::<WARD>))
+        .route("/api/v2/w/{code}/path", get(handler::path::<WARD>))
 }

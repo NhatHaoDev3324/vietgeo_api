@@ -30,3 +30,9 @@ pub(super) struct Province {
     pub unit: Unit,
     pub wards: Vec<Unit>,
 }
+
+#[derive(Serialize)]
+pub(super) struct Path {
+    pub province: Unit,
+    pub ward: Unit,
+}
