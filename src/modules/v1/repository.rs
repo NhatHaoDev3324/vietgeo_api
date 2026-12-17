@@ -26,9 +26,9 @@ pub(super) async fn tree_rows(
     push_unit_fields(&mut query, locale);
     query.push(UNITS).push(
         " LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
-          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code),
-                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END NULLS FIRST,
-                   u.level, u.code",
+          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code) COLLATE \"C\",
+                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END COLLATE \"C\" NULLS FIRST,
+                   u.level, u.code COLLATE \"C\"",
     );
     query.build().try_map(tree_row).fetch_all(pool).await
 }
@@ -50,9 +50,9 @@ pub(super) async fn snapshot_rows(
     push_unit_fields(&mut query, locale);
     query.push(UNITS).push(
         " LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
-          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code),
-                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END NULLS FIRST,
-                   u.level, u.code",
+          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code) COLLATE \"C\",
+                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END COLLATE \"C\" NULLS FIRST,
+                   u.level, u.code COLLATE \"C\"",
     );
     query.build().try_map(snapshot_row).fetch_all(pool).await
 }
@@ -120,7 +120,7 @@ pub(super) async fn detail_by_slug(
             query.push_bind(slug);
         }
     }
-    query.push(" ORDER BY u.code");
+    query.push(" ORDER BY u.code COLLATE \"C\"");
     query.build().try_map(unit_row).fetch_all(pool).await
 }
 

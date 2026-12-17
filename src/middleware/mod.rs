@@ -23,6 +23,7 @@ use axum::{
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use ipnet::IpNet;
 use tokio::sync::Semaphore;
+use tower_http::compression::CompressionLayer;
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -55,7 +56,7 @@ pub(crate) fn apply(router: Router, config: &HttpConfig) -> Router {
             .rate_limit
             .then(|| RateLimiter::new(config.requests_per_second, config.burst)),
         in_flight: Semaphore::new(config.max_in_flight),
-        ready_in_flight: Semaphore::new(1),
+        ready_in_flight: Semaphore::new(READY_IN_FLIGHT),
         trusted_proxies: config
             .trusted_proxies
             .iter()
@@ -66,8 +67,13 @@ pub(crate) fn apply(router: Router, config: &HttpConfig) -> Router {
         request_timeout: config.request_timeout,
         max_body_bytes: config.max_body_bytes,
     };
-    router.layer(from_fn_with_state(Arc::new(policy), request_policy))
+    router
+        .layer(CompressionLayer::new())
+        .layer(from_fn_with_state(Arc::new(policy), request_policy))
 }
+
+/// Cho phép vài probe `/ready` chạy đồng thời mà không mở đường cho bão probe.
+const READY_IN_FLIGHT: usize = 4;
 
 async fn request_policy(
     State(policy): State<Arc<Policy>>,

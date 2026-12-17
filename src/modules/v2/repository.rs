@@ -25,10 +25,9 @@ pub(super) async fn tree_rows(
 ) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     let mut query = QueryBuilder::new("SELECT u.level, ");
     push_unit_fields(&mut query, locale);
-    query
-        .push(" FROM ")
-        .push(UNITS)
-        .push(" ORDER BY COALESCE(u.parent_code, u.code), u.level, u.code");
+    query.push(" FROM ").push(UNITS).push(
+        " ORDER BY COALESCE(u.parent_code, u.code) COLLATE \"C\", u.level, u.code COLLATE \"C\"",
+    );
     query.build().try_map(tree_row).fetch_all(pool).await
 }
 
@@ -47,10 +46,9 @@ pub(super) async fn snapshot_rows(
     );
     query.push(" AS folded_name, ");
     push_unit_fields(&mut query, locale);
-    query
-        .push(" FROM ")
-        .push(UNITS)
-        .push(" ORDER BY COALESCE(u.parent_code, u.code), u.level, u.code");
+    query.push(" FROM ").push(UNITS).push(
+        " ORDER BY COALESCE(u.parent_code, u.code) COLLATE \"C\", u.level, u.code COLLATE \"C\"",
+    );
     query.build().try_map(snapshot_row).fetch_all(pool).await
 }
 
@@ -111,7 +109,7 @@ pub(super) async fn detail_by_slug(
             query.push_bind(slug);
         }
     }
-    query.push(" ORDER BY u.code");
+    query.push(" ORDER BY u.code COLLATE \"C\"");
     query.build().try_map(unit_row).fetch_all(pool).await
 }
 

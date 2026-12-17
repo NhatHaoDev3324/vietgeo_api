@@ -40,6 +40,8 @@ Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 t�
 
 Tệp ward v2 giữ `type` và `parent_code` để nhập dữ liệu và thiết lập quan hệ. Bỏ `parent_full_name` vì 3.321/3.321 dòng khớp với tên tỉnh tham chiếu. `area_km2` là số JSON. Nguồn để trống dân số của `20333` (Đặc khu Hoàng Sa); lưu `null`, không gán `0` hay suy đoán. Giữ đủ mã bưu chính, diện tích, dân số nguồn và trích dẫn trong các hồ sơ PostgreSQL, dù không trả `profile` trong API.
 
+Lưu ý cho consumer: `postal_code` không duy nhất toàn quốc (cùng mã có thể xuất hiện ở nhiều tỉnh), không dùng làm khóa. Bảy ward v2 có `name_en` chứa dấu nháy cong U+2019 (`Ea H’Leo`, `Cư M’gar`, `Ea M’Droh`, `M’Drắk`, `Cư M’ta`, `B’Lao`, `D’Ran`); giữ nguyên theo nguồn, `slug` vẫn thuần ASCII.
+
 Ví dụ v2: `00004` → `Ba Đình` / `Phường Ba Đình` / `ba-dinh`; `20333` → `Hoàng Sa` / `Đặc khu Hoàng Sa` / `hoang-sa`.
 
 ## Xác nhận sau migration

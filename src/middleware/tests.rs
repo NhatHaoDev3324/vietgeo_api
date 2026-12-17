@@ -144,19 +144,49 @@ async fn readiness_has_its_own_limit_and_liveness_bypasses_both() {
             .route("/ready", get(pending::<StatusCode>))
             .route("/health", get(|| async { StatusCode::OK })),
     );
-    let mut ready = pin!(app.clone().oneshot(request("/ready")));
+    let mut ready_held = Vec::new();
+    for _ in 0..READY_IN_FLIGHT {
+        let mut ready = Box::pin(app.clone().oneshot(request("/ready")));
+        poll_pending(ready.as_mut());
+        ready_held.push(ready);
+    }
     {
         let mut held = pin!(app.clone().oneshot(request("/hold")));
         poll_pending(held.as_mut());
-        poll_pending(ready.as_mut());
 
         let response = app.clone().oneshot(request("/ready")).await.unwrap();
         assert_busy(&response);
         let response = app.clone().oneshot(request("/health")).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
     }
+    drop(ready_held);
     let response = app.oneshot(request("/data")).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn compresses_large_responses_when_gzip_is_accepted() {
+    let app = single_slot(Router::new().route(
+        "/data",
+        get(|| async {
+            (
+                [(header::CONTENT_TYPE, "application/json")],
+                "x".repeat(1024),
+            )
+        }),
+    ));
+    let mut accepted = request("/data");
+    accepted
+        .headers_mut()
+        .insert(header::ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+    let response = app.clone().oneshot(accepted).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert_eq!(&body[..2], &[0x1f, 0x8b]);
+
+    let response = app.oneshot(request("/data")).await.unwrap();
+    assert!(!response.headers().contains_key(header::CONTENT_ENCODING));
 }
 
 #[tokio::test(start_paused = true)]

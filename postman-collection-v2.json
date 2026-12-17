@@ -152,6 +152,43 @@
           }
         }
       ]
+    },
+    {
+      "name": "Chuyển đổi địa chỉ",
+      "item": [
+        {
+          "name": "Chuyển địa chỉ v1 sang danh mục v2",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"province_code\": \"96\",\n  \"ward_code\": \"32092\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/api/cv/old-to-new", "host": ["{{baseUrl}}"], "path": ["api", "cv", "old-to-new"] }
+          }
+        },
+        {
+          "name": "Tra tiền thân của địa chỉ v2 trong danh mục v1",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"province_code\": \"01\",\n  \"ward_code\": \"00004\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/api/cv/new-to-old", "host": ["{{baseUrl}}"], "path": ["api", "cv", "new-to-old"] }
+          }
+        }
+      ]
     }
   ]
 }

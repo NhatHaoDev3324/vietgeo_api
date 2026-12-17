@@ -107,7 +107,7 @@ pub(in crate::modules) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filt
         push_folded_name(query, name_expr(filter.locale));
         query.push(", ");
     }
-    query.push("u.code");
+    query.push("u.code COLLATE \"C\"");
 }
 
 pub(in crate::modules) fn push_folded_name(

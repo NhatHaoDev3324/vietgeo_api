@@ -225,6 +225,7 @@ paths:
         - name: code
           in: path
           required: true
+          description: Mã huyện 3 chữ số ASCII, giữ số 0 đầu.
           schema: { $ref: '#/components/schemas/DistrictCode' }
           example: '001'
         - $ref: '#/components/parameters/Local'
@@ -291,7 +292,12 @@ paths:
       operationId: getWardPathV1
       summary: Chuỗi cha của đơn vị cấp xã trước sáp nhập
       parameters:
-        - $ref: '#/components/parameters/WardCodePath'
+        - name: code
+          in: path
+          required: true
+          description: Mã xã 5 chữ số ASCII, giữ số 0 đầu.
+          schema: { $ref: '#/components/schemas/WardCode' }
+          example: '00008'
         - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/AddressPathV1' }
@@ -410,7 +416,12 @@ paths:
       operationId: getWardPathV2
       summary: Chuỗi cha của đơn vị cấp xã hiện hành
       parameters:
-        - $ref: '#/components/parameters/WardCodePath'
+        - name: code
+          in: path
+          required: true
+          description: Mã xã 5 chữ số ASCII, giữ số 0 đầu.
+          schema: { $ref: '#/components/schemas/WardCode' }
+          example: '00008'
         - $ref: '#/components/parameters/Local'
       responses:
         '200': { $ref: '#/components/responses/AddressPathV2' }
