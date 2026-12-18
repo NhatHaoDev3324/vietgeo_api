@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: '1.100'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: vietgeo_verify
+          POSTGRES_DB: vietgeo_verify
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd="pg_isready -U postgres -d vietgeo_verify"
+          --health-interval=5s --health-timeout=3s --health-retries=10
+    steps:
+      - name: Kiểm tra tiêu đề PR
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          title=$(jq -er '.pull_request.title' "$GITHUB_EVENT_PATH")
+          pattern='^(feat|fix|perf|docs|refactor|test|chore|ci|build|style|revert)(\([[:alnum:]_./-]+\))?!?: [^[:space:]]'
+          if [[ ! "$title" =~ $pattern ]]; then
+            echo '::error::Tiêu đề PR phải theo Conventional Commits, ví dụ fix(catalog): handle missing parent codes.'
+            exit 1
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Cài Rust
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+      - name: Kiểm tra format và Clippy
+        run: |
+          cargo +"$RUST_TOOLCHAIN" fmt --all -- --check
+          cargo +"$RUST_TOOLCHAIN" clippy --locked --all-targets --all-features -- -D warnings
+      - name: Chạy test
+        run: cargo +"$RUST_TOOLCHAIN" test --locked --all-features
+      - name: Chạy acceptance test với PostgreSQL
+        env:
+          VIETGEO_TEST_DATABASE_URL: postgresql://postgres:vietgeo_verify@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/vietgeo_verify
+          VIETGEO_TEST_SCRATCH: ${{ runner.temp }}
+        run: cargo +"$RUST_TOOLCHAIN" test --locked --all-features --test postgres_dataset -- --ignored --test-threads=1 --nocapture
+      - name: Build release
+        run: cargo +"$RUST_TOOLCHAIN" build --locked --release
+      - name: Kiểm tra script deploy
+        run: sh -n deploy/release.sh

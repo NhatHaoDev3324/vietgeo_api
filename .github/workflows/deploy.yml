@@ -1,42 +1,45 @@
-name: CI and deploy VietGeo
+name: Deploy VietGeo
 
 on:
-  pull_request:
+  workflow_run:
+    workflows: [CI]
     branches: [main]
-  push:
-    branches: [main]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  RUST_TOOLCHAIN: '1.100'
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Check Rust and run tests
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
-          cargo +"$RUST_TOOLCHAIN" fmt --check
-          cargo +"$RUST_TOOLCHAIN" clippy --locked --all-targets -- -D warnings
-          cargo +"$RUST_TOOLCHAIN" test --locked
-      - name: Check deployment script
-        run: sh -n deploy/release.sh
+  manual_verify:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
 
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: verify
+    needs: manual_verify
+    if: >-
+      !cancelled() &&
+      (
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.head_repository.full_name == github.repository) ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref == 'refs/heads/main' &&
+         needs.manual_verify.result == 'success')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
       - name: Build and push Linux image
         id: build
         env:
@@ -56,7 +59,7 @@ jobs:
           printf '%s\n' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
           trap 'docker logout >/dev/null' EXIT
           docker buildx build --platform linux/amd64 --push \
-            --tag "$image:sha-$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/image.json" .
+            --tag "$image:sha-$DEPLOY_SHA" --metadata-file "$RUNNER_TEMP/image.json" .
           digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/image.json")
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
@@ -70,6 +73,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
       - name: Deploy by SSH
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$current" != "$GITHUB_SHA" ]]; then
+          if [[ "$current" != "$DEPLOY_SHA" ]]; then
             echo 'A newer main commit exists; skipping this deployment.'
             exit 0
           fi

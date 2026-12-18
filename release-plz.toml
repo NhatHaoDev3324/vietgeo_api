@@ -1,0 +1,16 @@
+[workspace]
+git_only = true
+release_always = false
+changelog_update = true
+git_release_enable = true
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+semver_check = false
+pr_branch_prefix = "release-plz-"
+pr_labels = ["release"]
+features_always_increment_minor = true
+# Chỉ mở Release PR khi có thay đổi cần phát hành; vẫn giữ các commit khác trong changelog.
+release_commits = '\A(?:(?:feat|fix|perf)(?:\([^\r\n)]+\))?!?: |[a-z]+(?:\([^\r\n)]+\))?!: )|(?m)^BREAKING[ -]CHANGE: '
+
+[changelog]
+protect_breaking_commits = true

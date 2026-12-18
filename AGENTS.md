@@ -13,7 +13,7 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 
 | Việc | Lệnh |
 |---|---|
-| Verify khớp CI | `cargo fmt --check` → `cargo clippy --locked --all-targets -- -D warnings` → `cargo test --locked` |
+| Verify khớp CI | `cargo fmt --all -- --check` → `cargo clippy --locked --all-targets --all-features -- -D warnings` → `cargo test --locked --all-features` → `cargo build --locked --release` |
 | Chạy API | `bun run dev` hoặc `cargo run --locked --bin vietgeo_api` |
 | Migration và seed | `bun run migrate` hoặc `cargo run --locked --bin migrate_database -- migrations` |
 | Nạp v1+v2 từ JSON bên ngoài | `bun run dataset:import --data <dir>` (`--skip-migrate`, `--dry-run`) |
@@ -59,7 +59,7 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 
 ## Git, CI, deploy
 
-- CI `.github/workflows/deploy.yml`: fmt → clippy `-D warnings` → test trên Rust 1.100. Push `main` build image `sha-<commit>` và deploy bằng digest qua SSH vào `~/nhathaodev/vietgeo`; PR chỉ chạy verify.
-- Bump version qua workflow `version.yml` (workflow_dispatch), không tự sửa `version` trong `Cargo.toml`.
+- `.github/workflows/ci.yml` kiểm tra PR vào `main` và push `main` trên Rust 1.100, bao gồm acceptance test với PostgreSQL riêng. `.github/workflows/deploy.yml` chỉ build image `sha-<commit>` và deploy theo digest khi CI của commit `main` đạt.
+- release-plz quản lý version phần mềm, changelog, Git tag và GitHub Release. Không tự sửa `version` trong `Cargo.toml`; xem [quy trình phát hành](README.md#phát-hành-phiên-bản-phần-mềm).
 - Không commit `.env`, `.env.docker`, `secrets/`, `logs/`, `exported-catalogs/`.
 - Không chạy `docker compose down -v` trên DB cần giữ; không chạy migration/import lên DB đang phục vụ khi chưa backup.

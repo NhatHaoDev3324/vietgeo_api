@@ -2,6 +2,7 @@
 name = "vietgeo_api"
 version = "0.4.0"
 edition = "2024"
+publish = false
 default-run = "vietgeo_api"
 
 [dependencies]

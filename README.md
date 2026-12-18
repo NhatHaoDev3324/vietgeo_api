@@ -101,9 +101,32 @@ Chọn tên container/đích mới cho lần xuất tiếp theo; không ghi đè
 
 Nếu dùng reverse proxy riêng tại host, peer API thấy có thể là gateway Docker chứ không phải `127.0.0.1`. Chỉ đặt `TRUSTED_PROXY_CIDRS` theo địa chỉ proxy thực tế đã xác minh, không tin toàn bộ mạng. `HTTP_PORT` chỉ đổi cổng host; bên trong container vẫn là `3000`. Compose này dành cho một instance API.
 
+## Phát hành phiên bản phần mềm
+
+Chỉ `main` là nhánh phát hành. Tạo nhánh tính năng hoặc sửa lỗi, commit theo [Conventional Commits](https://www.conventionalcommits.org/), rồi mở PR vào `main`. Không dùng nhánh `patch`, `minor` hoặc `major` để chọn version, không tự sửa version trong `Cargo.toml`.
+
+| Prefix | Mức tăng version |
+|---|---|
+| `feat:` | MINOR, kể cả ở `0.x` |
+| `fix:`, `perf:` | PATCH |
+| `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, `build:`, `style:`, `revert:` | Không tự kích hoạt bản phát hành |
+| `feat!:`, `fix!:` hoặc footer `BREAKING CHANGE:` | MAJOR theo quy ước của dự án; lưu ý ngoại lệ `0.x` bên dưới |
+
+Có thể thêm phạm vi, ví dụ `fix(catalog): handle missing parent codes`. CI kiểm tra tiêu đề PR. Nếu squash PR thông thường, giữ đúng prefix trong tiêu đề commit cuối và giữ footer nếu có. Thay đổi hợp đồng API không tương thích phải có footer `BREAKING CHANGE:`, nêu rõ ảnh hưởng và cách chuyển đổi.
+
+1. Merge PR sau khi check `verify` đạt. Trên `main`, [release-plz](.github/workflows/release-plz.yml) chuẩn bị hoặc cập nhật Release PR có nhãn `release`, với `Cargo.toml`, `Cargo.lock` và `CHANGELOG.md` khi cần.
+2. Duyệt version và changelog. Nếu GitHub hiển thị **Approve workflows to run** trên PR do bot tạo, bấm phê duyệt để chạy CI; không bỏ qua check `verify`. Sau khi CI đạt, dùng **Create a merge commit** cho Release PR.
+3. Chỉ merge Release PR khi sẵn sàng phát hành. release-plz tạo tag `vX.Y.Z` và GitHub Release từ commit tương ứng, không publish lên crates.io.
+
+release-plz 0.5.0 áp dụng quy tắc Cargo cho breaking change ở `0.x`, nên không tự nâng `0.x` lên `1.0.0`. Khi có breaking change đầu tiên, **không merge Release PR nếu version vẫn là `0.x`**: chạy `release-plz set-version 1.0.0` trên nhánh Release PR, kiểm tra lại changelog, cập nhật PR và đợi CI. Từ `1.0.0`, breaking change được tính MAJOR tự động. Đây là version của phần mềm; tăng version không đổi `/api/v1/` hay `/api/v2/`. Chỉ đổi phiên bản endpoint khi có quyết định thay đổi hợp đồng API.
+
+**Thiết lập trên GitHub:** Trong **Settings → Actions → General → Workflow permissions**, bật **Allow GitHub Actions to create and approve pull requests**. Mặc định **Read repository contents and packages permissions** vẫn đủ: workflow cấp quyền ghi riêng cho hai job release. Tạo nhãn `release` nếu chưa có. Trong **Settings → Branches** hoặc **Rulesets**, bảo vệ `main`: yêu cầu PR và check `verify` của GitHub Actions thành công, yêu cầu nhánh cập nhật trước khi merge và không bypass bằng push trực tiếp. Giữ phương thức **Allow merge commits** để merge Release PR.
+
+Local có thể dùng `cargo install --locked --version 0.5.0 release-plz` và `release-plz --version`. Để xem trước mà không tạo PR, tag hay release, chạy `release-plz update` trong **clone tạm có đủ lịch sử và tag**: lệnh sửa file trong clone, không push.
+
 ## Deploy qua GitHub Actions và Docker Hub
 
-Workflow [CI and deploy VietGeo](.github/workflows/deploy.yml) kiểm tra Rust trên PR và `main`. Khi `main` đạt CI, workflow push image `sha-<commit>` cho `linux/amd64` lên Docker Hub, rồi deploy bằng digest qua SSH dưới user `nhathao` vào `~/nhathaodev/vietgeo`. Kiểm tra `uname -m` trên VPS: cấu hình này dành cho `x86_64`. Không cài hoặc cấu hình Nginx.
+Workflow [CI](.github/workflows/ci.yml) kiểm tra format, Clippy, test và build release trên PR vào `main` và push lên `main`. Acceptance test chạy với PostgreSQL riêng; không cần Redis. Workflow [Deploy VietGeo](.github/workflows/deploy.yml) chỉ chạy sau CI thành công của push lên `main`, hoặc chạy thủ công trên `main` và kiểm tra lại CI trước khi deploy. Workflow push image `sha-<commit>` cho `linux/amd64` lên Docker Hub, rồi deploy bằng digest qua SSH dưới user `nhathao` vào `~/nhathaodev/vietgeo`. Kiểm tra `uname -m` trên VPS: cấu hình này dành cho `x86_64`. Không cài hoặc cấu hình Nginx.
 
 ### Thiết lập GitHub và SSH
 
