@@ -1,14 +1,11 @@
 #!/usr/bin/env bun
-// Benchmark HTTP cho VietGeo API. Chạy: bun run scripts/bench.js -- <base_url> [case...]
-// Đo p50/p95/p99, RPS, payload bytes. Warmup trước, concurrency 1/10/50.
-// Không thêm dependency npm/bun.
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:3100";
 const DURATION_MS = Number(process.env.BENCH_DURATION_MS ?? 30000);
 const WARMUP_MS = Number(process.env.BENCH_WARMUP_MS ?? 1000);
 const REPEATS = Number(process.env.BENCH_REPEATS ?? 1);
 const MIN_REQUESTS = Number(process.env.BENCH_MIN_REQUESTS ?? 10000);
-const CONCurrencies = (process.env.BENCH_CONCURRENCY ?? "1,10,50").split(",").map(Number);
+const CONCURRENCIES = (process.env.BENCH_CONCURRENCY ?? "1,10,50").split(",").map(Number);
 
 const CASES = {
   "v1-tree-vn": "/api/v1/",
@@ -78,7 +75,6 @@ async function runCase(name, config, concurrency) {
   const started = performance.now();
 
   const worker = async () => {
-    const controller = new AbortController();
     while (Date.now() < end && latencies.length + errors < MIN_REQUESTS) {
       const start = performance.now();
       try {
@@ -86,7 +82,6 @@ async function runCase(name, config, concurrency) {
           method,
           headers: request.body ? { "content-type": "application/json" } : undefined,
           body: request.body,
-          signal: controller.signal,
         });
         const body = await res.arrayBuffer();
         const ms = performance.now() - start;
@@ -129,7 +124,7 @@ async function warmup(config) {
         body: request.body,
       });
       await res.arrayBuffer();
-    } catch { /* ignore */ }
+    } catch {}
   }
 }
 
@@ -138,7 +133,7 @@ for (const name of names) {
   const config = CASES[name];
   if (!config) { console.error(`Unknown case: ${name}`); continue; }
   await warmup(config);
-  for (const c of CONCurrencies) {
+  for (const c of CONCURRENCIES) {
     for (let repeat = 0; repeat < REPEATS; repeat++) {
       const r = await runCase(name, config, c);
       results.push(r);
@@ -147,7 +142,6 @@ for (const name of names) {
   }
 }
 
-// Summary table
 console.log("\n=== SUMMARY ===");
 console.log("case\tconc\trps\tp50\tp95\tp99\tbytes\terrs\trejected");
 for (const r of results) {

@@ -15,9 +15,6 @@ use tracing_subscriber::fmt;
 pub(super) const QUEUE_RECORDS: usize = 1024;
 pub(super) const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 
-// Các bộ đếm và hàng đợi ghi log: một luồng nền nhận bản ghi qua kênh
-// và ghi xuống sink, đếm số bản ghi đã gửi, đầy hàng đợi, đã ghi, mất.
-
 #[derive(Default)]
 pub(super) struct Counters {
     submitted: AtomicU64,

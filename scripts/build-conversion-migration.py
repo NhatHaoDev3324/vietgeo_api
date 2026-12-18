@@ -33,7 +33,6 @@ SOURCES = {
     "1684": ("Nghị quyết 1684/NQ-UBTVQH15", "https://vanban.chinhphu.vn/?classid=2&docid=214004&pageid=27160"),
 }
 
-# 202/2025/QH15, Điều 1, khoản 1–23 in order: v2 code, v1 codes.
 PROVINCE_MERGERS = (
     ("08", "02 08"), ("15", "10 15"), ("19", "06 19"), ("25", "17 25 26"),
     ("24", "24 27"), ("33", "33 34"), ("31", "30 31"), ("37", "35 36 37"),
@@ -44,7 +43,6 @@ PROVINCE_MERGERS = (
 )
 UNCHANGED_PROVINCES = "01 04 11 12 14 20 22 38 40 42 46".split()
 
-# Row: verified old code, verified old province, supplementary legal evidence.
 CORRECTIONS = {
     426: ("00556", "01", "1656", "Điều 1 khoản 110"),
     912: ("01651", "04", "1657", "Điều 1 khoản 38"),
@@ -55,8 +53,6 @@ CORRECTIONS = {
     10030: ("30781", "91", "1654", "Điều 1 khoản 97"),
 }
 DISTRICT_ROWS = {3969, 6211, 6628, 6903, 8878}
-# Conflicting old names are not translated until the old identity is established.
-# At row 4748 the predecessor is coastal land, not a coded administrative unit.
 GAPS = {4179: "12664", 4748: None}
 WHOLE = {"Nhập toàn bộ", "Giữ nguyên", "Đổi tên", "Đổi loại hình"}
 PARTIAL = {

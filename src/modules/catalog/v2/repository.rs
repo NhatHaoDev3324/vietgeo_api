@@ -3,8 +3,8 @@ use sqlx::{PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
 use crate::modules::catalog::{
     model::{Filter, Locale, UnitRow},
     repository::{
-        push_filters, push_folded_name, push_slug_filter, push_sort, push_unit_fields,
-        snapshot_row, tree_row, unit_row, unit_row_with_code,
+        push_filters, push_slug_filter, push_sort, push_unit_fields, select_snapshot, snapshot_row,
+        tree_row, unit_row, unit_row_with_code,
     },
     snapshot::SnapshotRow,
 };
@@ -12,6 +12,8 @@ use crate::modules::catalog::{
 const UNITS: &str = "public.administrative_units_v2 u JOIN public.unit_types t ON t.key = u.type";
 const KEEP_MISSING_CATALOG: &str =
     " WHERE u.code IS NOT NULL OR NOT EXISTS (SELECT FROM public.administrative_units_v2)";
+const TREE_ORDER: &str =
+    " ORDER BY COALESCE(u.parent_code, u.code) COLLATE \"C\", u.level, u.code COLLATE \"C\"";
 
 pub(in crate::modules::catalog) async fn generation(
     pool: &PgPool,
@@ -27,9 +29,7 @@ pub(in crate::modules::catalog) async fn tree_rows(
 ) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     let mut query = QueryBuilder::new("SELECT u.level, ");
     push_unit_fields(&mut query, locale);
-    query.push(" FROM ").push(UNITS).push(
-        " ORDER BY COALESCE(u.parent_code, u.code) COLLATE \"C\", u.level, u.code COLLATE \"C\"",
-    );
+    query.push(" FROM ").push(UNITS).push(TREE_ORDER);
     query.build().try_map(tree_row).fetch_all(pool).await
 }
 
@@ -37,20 +37,8 @@ pub(in crate::modules::catalog) async fn snapshot_rows(
     pool: &PgPool,
     locale: Locale,
 ) -> Result<Vec<SnapshotRow>, sqlx::Error> {
-    let mut query = QueryBuilder::new("SELECT u.level, u.parent_code, u.type AS type_key, ");
-    push_folded_name(
-        &mut query,
-        if locale == Locale::Vn {
-            "u.name"
-        } else {
-            "u.name_en"
-        },
-    );
-    query.push(" AS folded_name, ");
-    push_unit_fields(&mut query, locale);
-    query.push(" FROM ").push(UNITS).push(
-        " ORDER BY COALESCE(u.parent_code, u.code) COLLATE \"C\", u.level, u.code COLLATE \"C\"",
-    );
+    let mut query = select_snapshot(locale);
+    query.push(" FROM ").push(UNITS).push(TREE_ORDER);
     query.build().try_map(snapshot_row).fetch_all(pool).await
 }
 

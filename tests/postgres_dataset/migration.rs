@@ -53,7 +53,6 @@ pub(super) fn assert_tracking(rows: &[TrackingRow], last: usize) {
     }
 }
 
-/// Chỉ sao chép mốc 0001–0014 để kiểm tra API khi danh mục còn trống.
 pub(super) fn stage_pre_seed(migrations: &Path, scratch: &Path) -> PathBuf {
     let staged = scratch.join("pre-seed-migrations");
     std::fs::create_dir(&staged).unwrap();
@@ -235,7 +234,6 @@ pub(super) async fn assert_database(
     assert_eq!(orphan_count, 0);
 }
 
-/// Legacy fixtures for the upgrade path: an old-style registry plus pre-merge rows.
 pub(super) async fn seed_legacy(db: &mut PgConnection) {
     execute(db, r#"
         INSERT INTO dataset_versions (version_key, format_version, built_on, law_coverage_through, content_sha256)
@@ -307,7 +305,6 @@ pub(super) async fn legacy_image(db: &mut PgConnection) -> Value {
     .fetch_one(db).await.unwrap()
 }
 
-/// Kiểm tra nâng cấp từ schema cũ và giữ nguyên danh mục đã có khi tới seed.
 pub(super) async fn check_upgrade(
     h: &Harness,
     db: &mut PgConnection,
@@ -487,7 +484,6 @@ pub(super) async fn check_upgrade(
     }
 }
 
-/// Kiểm tra DB mới từ trạng thái chưa có danh mục đến khi seed và xuất dữ liệu.
 pub(super) async fn check_fresh(
     h: &Harness,
     db: &mut PgConnection,
@@ -524,7 +520,6 @@ pub(super) async fn check_fresh(
     let v2 = harness::source(&data.join("v2"), V2_FILES, [34, 3321]);
     assert_database(db, &v1, &v2).await;
 
-    // Import riêng v1 vẫn commit nếu đầu vào v2 bên ngoài bị thiếu.
     execute(
         db,
         "DELETE FROM public.administrative_units_v1;

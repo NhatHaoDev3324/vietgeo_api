@@ -5,9 +5,6 @@ use super::{
 };
 use crate::response::ApiError;
 
-/// Fold tên như PostgreSQL sau khi bỏ dấu tiếng Việt: chỉ còn ASCII
-/// thường để phép so sánh byte khớp `COLLATE "C"`. Dùng cùng kiểu bảng
-/// ký tự `UPPER_VI`/`LOWER_VI` như `repository.rs`.
 fn fold(name: &str) -> String {
     const UPPER_VI: &str = "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ";
     const LOWER_VI: &str = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ";
@@ -47,8 +44,6 @@ fn row(
     }
 }
 
-/// Cây mẫu (dạng lịch sử): tỉnh 01, huyện 001/002, ward 00001/00002 thuộc
-/// huyện 001, ward 00003 thuộc huyện 002.
 pub(super) fn sample_rows() -> Vec<SnapshotRow> {
     vec![
         row(1, None, "province", "01", "Hà Nội", "ha-noi"),
@@ -89,20 +84,15 @@ fn codes<'a>(units: &[&'a UnitRow]) -> Vec<&'a str> {
 fn list_filters_by_level_parent_type_and_slug() {
     let snapshot = sample_snapshot();
 
-    // Lọc cấp tỉnh luôn hoạt động.
     let provinces = snapshot.list(&list_filter(1, None, None, None, Sort::Code));
     assert_eq!(codes(&provinces), vec!["01"]);
 
-    // Ward lịch sử cấp 3 lọc theo mã huyện trực tiếp.
     let wards_of_001 = snapshot.list(&list_filter(3, Some("001"), None, None, Sort::Code));
     assert_eq!(codes(&wards_of_001), vec!["00001", "00002"]);
 
-    // Ngoại lệ: ward lịch sử nhận mã tỉnh 2 chữ số; huyện 001 và 002 đều
-    // trỏ về tỉnh 01 nên cả ward của hai huyện được trả về.
     let wards_of_province = snapshot.list(&list_filter(3, Some("01"), None, None, Sort::Code));
     assert_eq!(codes(&wards_of_province), vec!["00001", "00002", "00003"]);
 
-    // type_key là điều kiện AND với cấp.
     let districts = snapshot.list(&list_filter(
         2,
         Some("01"),
@@ -112,7 +102,6 @@ fn list_filters_by_level_parent_type_and_slug() {
     ));
     assert_eq!(codes(&districts), vec!["001", "002"]);
 
-    // slug là điều kiện AND với type_key.
     let by_slug = snapshot.list(&list_filter(
         3,
         None,
@@ -122,7 +111,6 @@ fn list_filters_by_level_parent_type_and_slug() {
     ));
     assert_eq!(codes(&by_slug), vec!["00003"]);
 
-    // type_key sai loại thì rỗng.
     let wrong_type = snapshot.list(&list_filter(3, None, Some("district"), None, Sort::Code));
     assert!(wrong_type.is_empty());
 }
@@ -134,11 +122,9 @@ fn list_sorts_by_code_and_by_folded_name_with_code_tiebreak() {
     let by_code = snapshot.list(&list_filter(2, None, None, None, Sort::Code));
     assert_eq!(codes(&by_code), vec!["001", "002"]);
 
-    // "huyen b" (002) trước "quan a" (001) sau khi fold.
     let by_name = snapshot.list(&list_filter(2, None, None, None, Sort::Name));
     assert_eq!(codes(&by_name), vec!["002", "001"]);
 
-    // Hai đơn vị cùng folded_name: mã là tiêu chí phụ tăng dần.
     let mut rows = sample_rows();
     rows[1].folded_name = "aaa".into();
     rows[2].folded_name = "aaa".into();
@@ -150,9 +136,6 @@ fn list_sorts_by_code_and_by_folded_name_with_code_tiebreak() {
 
 #[test]
 fn name_sort_is_byte_wise_like_collate_c() {
-    // Rust String Ord và COLLATE "C" đều so theo byte UTF-8, không bỏ dấu:
-    // "hoàn kiếm" (o = 0x6f) đứng trước "hà" (à = 0xc3...), còn chuỗi
-    // tiền tố "hà" đứng trước "hà nội".
     let rows = vec![
         row(1, None, "province", "01", "Hà Nội", "ha-noi"),
         row(1, None, "province", "02", "Hà", "ha"),
@@ -171,7 +154,6 @@ fn detail_code_returns_single_unit_and_detail_slug_orders_by_code() {
     assert_eq!(unit.name, "Quận A");
     assert!(snapshot.detail_code(2, "999").is_none());
 
-    // Nhiều đơn vị cùng slug: trả về sắp xếp theo mã tăng dần.
     let mut rows = sample_rows();
     rows.push(row(
         3,
@@ -192,14 +174,12 @@ fn detail_code_returns_single_unit_and_detail_slug_orders_by_code() {
 fn path_returns_child_to_parent_order() {
     let snapshot = sample_snapshot();
 
-    // Ward 00002: đường đi ward → huyện → tỉnh (con→cha, như ORDER BY depth).
     let path = snapshot.path(3, "00002");
     let levels: Vec<i16> = path.iter().map(|(level, _)| *level).collect();
     let path_codes: Vec<&str> = path.iter().map(|(_, unit)| unit.code.as_str()).collect();
     assert_eq!(levels, vec![3, 2, 1]);
     assert_eq!(path_codes, vec!["00002", "001", "01"]);
 
-    // Dạng hiện tại (cấp 2 là ward): ward → tỉnh.
     let rows = vec![
         row(1, None, "province", "01", "Hà Nội", "ha-noi"),
         row(2, Some("01"), "ward", "00008", "Phường 8", "phuong-8"),
@@ -209,7 +189,6 @@ fn path_returns_child_to_parent_order() {
     let path_codes: Vec<&str> = path.iter().map(|(_, unit)| unit.code.as_str()).collect();
     assert_eq!(path_codes, vec!["00008", "01"]);
 
-    // Mã không tồn tại: rỗng.
     assert!(snapshot.path(3, "99999").is_empty());
 }
 
@@ -234,14 +213,12 @@ fn json_cache_returns_hits_and_separates_keys() {
     let snapshot = sample_snapshot();
     let key = ResponseKey::Tree { get: false };
 
-    // MISS đầu tiên.
     let (body, hit) = snapshot
         .json(key.clone(), || Ok(["a"]))
         .expect("encode phải thành công");
     assert!(!hit);
-    assert_eq!(body.len(), 5); // ["a"]
+    assert_eq!(body.len(), 5);
 
-    // Chạm cache lần hai: không gọi load.
     let (body, hit) = snapshot
         .json(key.clone(), || -> Result<(), ApiError> {
             panic!("cache hit không được gọi load")
@@ -250,14 +227,12 @@ fn json_cache_returns_hits_and_separates_keys() {
     assert!(hit);
     assert_eq!(body.len(), 5);
 
-    // Khóa khác (get=true) là MISS riêng.
     let (body, hit) = snapshot
         .json(ResponseKey::Tree { get: true }, || Ok(["bb"]))
         .expect("khóa khác phải MISS");
     assert!(!hit);
     assert_ne!(body.len(), 5);
 
-    // Lỗi khi load không được cache: lần sau vẫn gọi load.
     let detail = ResponseKey::Detail {
         level: 1,
         value: "01".into(),
@@ -286,7 +261,6 @@ fn json_cache_key_separation_for_list_variants() {
     };
     let (first, _) = snapshot.json(base.clone(), || Ok(["x"])).unwrap();
 
-    // Đổi slug => khóa khác => MISS, payload khác độ dài.
     let changed = ResponseKey::List {
         get: false,
         level: 3,
@@ -313,7 +287,7 @@ fn json_cache_evicts_when_entry_limit_is_reached() {
     for key in &keys {
         snapshot.json(key.clone(), || Ok([1u8; 8])).unwrap();
     }
-    // Đã đủ 128 entry; entry thứ 129 phải trigger clear-then-insert.
+
     let overflow = ResponseKey::Path {
         level: 1,
         code: "ff".into(),
@@ -321,7 +295,6 @@ fn json_cache_evicts_when_entry_limit_is_reached() {
     let (_, hit) = snapshot.json(overflow, || Ok([2u8; 8])).unwrap();
     assert!(!hit);
 
-    // Sau eviction, entry đầu tiên không còn trong cache.
     let (_, hit) = snapshot.json(keys[0].clone(), || Ok([3u8; 8])).unwrap();
     assert!(!hit);
 }
@@ -329,7 +302,7 @@ fn json_cache_evicts_when_entry_limit_is_reached() {
 #[test]
 fn json_cache_serves_but_never_caches_oversized_payload() {
     let snapshot = sample_snapshot();
-    // Payload string 16 MiB: encode ra 16 MiB + 2 byte nháy => quá limit.
+
     let oversized = "x".repeat(MAX_TOTAL_BYTES);
 
     let (body, hit) = snapshot
@@ -338,7 +311,6 @@ fn json_cache_serves_but_never_caches_oversized_payload() {
     assert!(!hit);
     assert_eq!(body.len(), MAX_TOTAL_BYTES + 2);
 
-    // Lần sau vẫn là MISS và payload vẫn được trả.
     let (body, hit) = snapshot
         .json(ResponseKey::Tree { get: false }, || Ok(oversized.clone()))
         .unwrap();
@@ -349,8 +321,7 @@ fn json_cache_serves_but_never_caches_oversized_payload() {
 #[test]
 fn json_cache_evicts_when_total_bytes_overflow() {
     let snapshot = sample_snapshot();
-    // Mỗi payload encode ra ~8 MiB (< limit một mình); hai payload cộng
-    // lại vượt 16 MiB nên entry thứ hai trigger clear-then-insert.
+
     let payload = "y".repeat(MAX_TOTAL_BYTES / 2 + 100);
     let first = ResponseKey::Path {
         level: 1,
@@ -366,7 +337,6 @@ fn json_cache_evicts_when_total_bytes_overflow() {
     };
     snapshot.json(second, || Ok(payload.clone())).unwrap();
 
-    // Entry đầu tiên đã bị eviction vì tổng byte vượt limit.
     let (_, hit) = snapshot.json(first, || Ok("z".to_owned())).unwrap();
     assert!(!hit);
 }

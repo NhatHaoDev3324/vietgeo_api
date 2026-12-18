@@ -9,7 +9,6 @@ use std::path::Path;
 use api::Server;
 use harness::Harness;
 
-/// Chạy seed, nâng cấp, kiểm tra ràng buộc, nhập/xuất và đối chiếu HTTP.
 pub(super) async fn run(repo: &Path) {
     let migrations = repo.join("migrations");
     let (h, mut db) = Harness::open(repo).await;

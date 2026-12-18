@@ -39,7 +39,6 @@ impl Status {
     }
 }
 
-/// Gateway response: bare array of target addresses, conversion status in header.
 pub(super) struct Conversion {
     pub status: Status,
     pub targets: Vec<Address>,

@@ -27,7 +27,6 @@ use super::{
 };
 
 pub(super) const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
-/// Cho phép vài probe `/ready` chạy đồng thời mà không mở đường cho bão probe.
 pub(super) const READY_IN_FLIGHT: usize = 4;
 
 pub(super) struct Policy {

@@ -44,7 +44,7 @@ pub(super) async fn convert(
     if !result.province_exists || !result.district_exists {
         return Err(ApiError::not_found());
     }
-    // Source address is only validated here; gateway response returns targets only.
+
     result.source.ok_or_else(ApiError::not_found)?;
     if result.district_in_province == Some(false) {
         errors.add(

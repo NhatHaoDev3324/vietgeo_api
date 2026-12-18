@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use std::fs;
 
-/// Danh mục có lỗi nhập phải giữ nguyên dữ liệu trước giao dịch.
 pub(super) async fn check_failed_import(
     h: &Harness,
     db: &mut PgConnection,
@@ -51,7 +50,6 @@ pub(super) async fn check_failed_import(
         }
     }
 
-    // Each import replaces its catalog, but v1 may commit before a v2 failure.
     let v1_image = "SELECT jsonb_agg(u ORDER BY id) FROM administrative_units_v1 u";
     let v2_image = "SELECT jsonb_build_array(
          (SELECT jsonb_agg(u ORDER BY id) FROM administrative_units_v2 u),
@@ -178,7 +176,6 @@ pub(super) async fn check_failed_import(
     .await;
 }
 
-/// Xuất lần nữa vào cùng thư mục không được ghi đè dữ liệu đã công bố.
 pub(super) async fn check_export(h: &Harness, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
     let export = h.scratch.path().join("export");
     h.catalog("export", &export, 0).await;

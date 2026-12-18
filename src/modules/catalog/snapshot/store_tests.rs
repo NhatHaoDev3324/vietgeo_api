@@ -50,7 +50,6 @@ async fn refresh_interval_serves_without_database() {
         .unwrap()
         .expect("lần đầu phải có snapshot");
 
-    // Trong cửa sổ refresh: không chạm DB, trả nguyên Arc cũ.
     let second = store
         .get(
             Catalog::Current,
@@ -62,10 +61,9 @@ async fn refresh_interval_serves_without_database() {
         .unwrap()
         .expect("phải có snapshot");
     assert!(Arc::ptr_eq(&first, &second));
-    // Cả hai locale được nạp một lần cho lần làm mới duy nhất đó.
+
     assert_eq!(loads.load(Ordering::SeqCst), 2);
 
-    // Locale còn lại cũng dùng chung lần nạp đó.
     let en = store
         .get(
             Catalog::Current,
@@ -97,7 +95,6 @@ async fn generation_change_reloads_both_locales_atomically() {
         .unwrap()
         .unwrap();
 
-    // Generation đổi: nạp lại cả hai locale (cùng locale để so Arc ở dưới).
     let second = store
         .get(
             Catalog::Historical,
@@ -111,7 +108,6 @@ async fn generation_change_reloads_both_locales_atomically() {
     assert!(!Arc::ptr_eq(&first, &second));
     assert_eq!(loads.load(Ordering::SeqCst), 4);
 
-    // Không đổi generation (vẫn 2), không hết TTL: không nạp lại, trả nguyên Arc.
     let third = store
         .get(
             Catalog::Historical,
@@ -144,7 +140,6 @@ async fn ttl_expiry_reloads_even_when_generation_is_unchanged() {
         .unwrap();
     assert_eq!(loads.load(Ordering::SeqCst), 2);
 
-    // Hết TTL: nạp lại dù generation không đổi.
     tokio::time::advance(Duration::from_secs(10)).await;
     store
         .get(
@@ -177,8 +172,6 @@ async fn refresh_expiry_reuses_snapshot_when_generation_unchanged() {
         .unwrap()
         .unwrap();
 
-    // Hết refresh interval: hỏi generation một lần; không đổi thì chỉ
-    // làm mới thời điểm kiểm tra, không nạp lại.
     tokio::time::advance(Duration::from_secs(10)).await;
     store
         .get(
@@ -210,15 +203,14 @@ async fn concurrent_requests_singleflight_the_reload() {
         .unwrap()
         .unwrap();
 
-    // Nhiều request đồng thời cùng dataset: chỉ một lần nạp.
     let results = tokio::join!(
         store.get(Catalog::Current, Locale::Vn, &generation, &load),
         store.get(Catalog::Current, Locale::En, &generation, &load),
     );
     let second = results.0.as_ref().unwrap().as_ref().unwrap();
-    // Yêu cầu En cũng dùng chung lần nạp đó: trả snapshot và không gây reload.
+
     assert!(results.1.as_ref().unwrap().is_some());
-    // Vn trả lại nguyên Arc cũ (chứng minh singleflight, không nạp trùng).
+
     assert!(Arc::ptr_eq(&first, second));
     assert_eq!(loads.load(Ordering::SeqCst), 2);
 }
@@ -239,7 +231,6 @@ async fn load_error_never_serves_stale_snapshot() {
         .unwrap();
     assert!(!first.is_empty());
 
-    // Hết TTL, generation đổi và load lỗi: phải trả lỗi, không trả cache cũ.
     tokio::time::advance(Duration::from_secs(60)).await;
     let error = store
         .get(
@@ -254,7 +245,6 @@ async fn load_error_never_serves_stale_snapshot() {
         "lỗi nạp phải propagates, không phục vụ cache cũ"
     );
 
-    // Lỗi generation cũng propagates.
     let error = store
         .get(
             Catalog::Current,
@@ -280,7 +270,6 @@ async fn datasets_are_independent_entries() {
         .unwrap();
     assert_eq!(loads.load(Ordering::SeqCst), 2);
 
-    // Catalog khác là entry riêng: phải nạp lại lần nữa.
     store
         .get(Catalog::Current, Locale::Vn, &generation, &load)
         .await

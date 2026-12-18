@@ -81,7 +81,6 @@ impl Harness {
             .env("APP_HOST", "127.0.0.1")
             .env("APP_PORT", "0")
             .env("CATALOG_CACHE_TTL_SECONDS", "300")
-            // Các kịch bản import kế tiếp phải nhìn thấy generation mới ngay.
             .env("CATALOG_REFRESH_INTERVAL_MS", "0");
         command
     }

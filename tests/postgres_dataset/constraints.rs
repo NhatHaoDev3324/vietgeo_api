@@ -1,6 +1,5 @@
 use sqlx::{Connection, PgConnection};
 
-/// Kiểm tra các ràng buộc và chỉ mục của hai danh mục.
 pub(super) async fn check_constraints(db: &mut PgConnection) {
     for (label, statement, state) in [
         (
@@ -178,7 +177,6 @@ pub(super) async fn check_constraints(db: &mut PgConnection) {
     }
 }
 
-/// Slug normalization must stay stable when a Vietnamese name is edited.
 pub(super) async fn check_slug_updates(db: &mut PgConnection) {
     let mut tx = db.begin().await.unwrap();
     for table in ["administrative_units_v1", "administrative_units_v2"] {

@@ -31,7 +31,6 @@ pub(super) async fn check_fixture(client: &mut Client) {
         .await;
     assert!(unmapped.is_empty());
 
-    // The fixture reuses a real code under the same parent, but not its anchored identity.
     let drifted = client
         .post_basic(
             NEW_TO_OLD,
@@ -60,7 +59,6 @@ pub(super) async fn check_catalogs(
         .await;
     assert!(district.is_empty());
 
-    // Kim Chung has unresolved evidence, unlike an ordinary district with no evidence.
     let unresolved = client
         .post_basic(
             OLD_TO_NEW,
@@ -70,7 +68,6 @@ pub(super) async fn check_catalogs(
         .await;
     assert!(unresolved.is_empty());
 
-    // Kim Đông includes uncoded coastal land as well as the two verified predecessor communes.
     let partial = client
         .post_basic(
             NEW_TO_OLD,
@@ -187,9 +184,9 @@ async fn check_presentation(client: &mut Client, v2: &[Vec<Value>; 2]) {
 
 async fn check_one_to_one(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
     for (province, district, ward, successor) in [
-        ("12", "107", Some("03451"), "03451"), // Mù Cả
-        ("66", "647", Some("24235"), "24235"), // Krông Na → Buôn Đôn
-        ("48", "498", None, "20333"),          // Huyện Hoàng Sa → Đặc khu Hoàng Sa
+        ("12", "107", Some("03451"), "03451"),
+        ("66", "647", Some("24235"), "24235"),
+        ("48", "498", None, "20333"),
     ] {
         let mut old_body = json!({"province_code": province, "district_code": district});
         if let Some(ward) = ward {
@@ -241,18 +238,18 @@ async fn check_hanoi(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>
             "mapped",
         )
         .await;
-    // Nghị quyết 1656/NQ-UBTVQH15, Điều 1 khoản 3: two whole wards and eight partial contributions.
+
     let contributors = [
-        ("00004", "001"), // Trúc Bạch (whole)
-        ("00013", "001"), // Quán Thánh (whole)
-        ("00016", "001"), // Ngọc Hà (partial)
-        ("00019", "001"), // Điện Biên (partial)
-        ("00022", "001"), // Đội Cấn (partial)
-        ("00028", "001"), // Kim Mã (partial)
-        ("00040", "002"), // Đồng Xuân (partial)
-        ("00055", "002"), // Cửa Đông (partial)
-        ("00073", "002"), // Cửa Nam (partial)
-        ("00112", "003"), // Thụy Khuê (land only)
+        ("00004", "001"),
+        ("00013", "001"),
+        ("00016", "001"),
+        ("00019", "001"),
+        ("00022", "001"),
+        ("00028", "001"),
+        ("00040", "002"),
+        ("00055", "002"),
+        ("00073", "002"),
+        ("00112", "003"),
     ];
     assert_eq!(predecessors.len(), contributors.len(), "{predecessors:?}");
     for (code, district) in contributors {
@@ -263,7 +260,7 @@ async fn check_hanoi(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>
             Some(find(&v1[2], code)),
         );
     }
-    // Whole predecessors map forward to Ba Đình as their sole successor.
+
     for code in ["00004", "00013"] {
         let forward = client
             .post_basic(
@@ -283,7 +280,6 @@ async fn check_hanoi(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>
         );
     }
 
-    // Khoản 3 takes part of the old Ngọc Hà; khoản 4 assigns the rest to the new Ngọc Hà.
     let successors = client
         .post_basic(
             OLD_TO_NEW,
@@ -398,7 +394,6 @@ async fn check_invalid_requests(client: &mut Client) {
             OLD_TO_NEW,
             r#"{"province_code":"01","district_code":"999","ward_code":"00016"}"#,
         ),
-        // The missing ward takes precedence over the existing district's wrong province.
         (
             OLD_TO_NEW,
             r#"{"province_code":"04","district_code":"001","ward_code":"00000"}"#,

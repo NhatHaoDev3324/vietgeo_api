@@ -9,7 +9,6 @@ use super::super::{dto::CatalogJson, model::Sort};
 pub(super) const MAX_ENTRIES: usize = 128;
 pub(super) const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 
-/// Phiên bản, locale và generation thuộc snapshot sở hữu cache.
 #[derive(Clone, Hash, PartialEq, Eq)]
 pub(in crate::modules::catalog) enum ResponseKey {
     Tree {
@@ -45,7 +44,6 @@ struct CacheState {
 }
 
 impl ResponseCache {
-    /// Trả cờ hit cùng JSON. Chỉ encode khi miss và không giữ khóa lúc encode.
     pub(super) fn get_or_encode<T: Serialize>(
         &self,
         key: ResponseKey,
@@ -68,7 +66,7 @@ impl ResponseCache {
             state.entries.clear();
             state.total_bytes = 0;
         }
-        // Hai request có thể cùng miss nếu cả hai encode trước khi chèn.
+
         if let Some(position) = state.entries.iter().position(|(stored, _)| *stored == key) {
             let (_, previous) = state.entries.remove(position);
             state.total_bytes -= previous.len();

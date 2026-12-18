@@ -3,8 +3,8 @@ use sqlx::{PgPool, QueryBuilder};
 use crate::modules::catalog::{
     model::{Filter, Locale, UnitRow},
     repository::{
-        push_filters, push_folded_name, push_slug_filter, push_sort, push_unit_fields,
-        snapshot_row, tree_row, unit_row,
+        push_filters, push_slug_filter, push_sort, push_unit_fields, select_snapshot, snapshot_row,
+        tree_row, unit_row,
     },
     snapshot::SnapshotRow,
 };
@@ -19,6 +19,11 @@ pub(in crate::modules::catalog) async fn generation(
 
 const UNITS: &str =
     " FROM public.administrative_units_v1 u JOIN public.unit_types t ON t.key = u.type";
+const TREE_JOIN_AND_ORDER: &str =
+    " LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
+          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code) COLLATE \"C\",
+                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END COLLATE \"C\" NULLS FIRST,
+                   u.level, u.code COLLATE \"C\"";
 
 pub(in crate::modules::catalog) async fn tree_rows(
     pool: &PgPool,
@@ -26,12 +31,7 @@ pub(in crate::modules::catalog) async fn tree_rows(
 ) -> Result<Vec<(i16, UnitRow)>, sqlx::Error> {
     let mut query = QueryBuilder::new("SELECT u.level, ");
     push_unit_fields(&mut query, locale);
-    query.push(UNITS).push(
-        " LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
-          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code) COLLATE \"C\",
-                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END COLLATE \"C\" NULLS FIRST,
-                   u.level, u.code COLLATE \"C\"",
-    );
+    query.push(UNITS).push(TREE_JOIN_AND_ORDER);
     query.build().try_map(tree_row).fetch_all(pool).await
 }
 
@@ -39,23 +39,8 @@ pub(in crate::modules::catalog) async fn snapshot_rows(
     pool: &PgPool,
     locale: Locale,
 ) -> Result<Vec<SnapshotRow>, sqlx::Error> {
-    let mut query = QueryBuilder::new("SELECT u.level, u.parent_code, u.type AS type_key, ");
-    push_folded_name(
-        &mut query,
-        if locale == Locale::Vn {
-            "u.name"
-        } else {
-            "u.name_en"
-        },
-    );
-    query.push(" AS folded_name, ");
-    push_unit_fields(&mut query, locale);
-    query.push(UNITS).push(
-        " LEFT JOIN public.administrative_units_v1 district ON district.level = 2 AND district.code = u.parent_code
-          ORDER BY COALESCE(district.parent_code, u.parent_code, u.code) COLLATE \"C\",
-                   CASE u.level WHEN 2 THEN u.code WHEN 3 THEN u.parent_code END COLLATE \"C\" NULLS FIRST,
-                   u.level, u.code COLLATE \"C\"",
-    );
+    let mut query = select_snapshot(locale);
+    query.push(UNITS).push(TREE_JOIN_AND_ORDER);
     query.build().try_map(snapshot_row).fetch_all(pool).await
 }
 
@@ -70,9 +55,7 @@ pub(in crate::modules::catalog) async fn list(
         .push(" WHERE u.level = ")
         .push_bind(filter.level);
     if let Some(code) = filter.parent_code {
-        if filter.level == 2 {
-            query.push(" AND u.parent_code = ").push_bind(code);
-        } else if code.len() == 2 {
+        if filter.level != 2 && code.len() == 2 {
             query
                 .push(
                     " AND u.parent_code IN (SELECT d.code FROM public.administrative_units_v1 d

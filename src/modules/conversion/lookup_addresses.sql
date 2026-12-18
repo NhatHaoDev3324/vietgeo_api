@@ -1,5 +1,3 @@
--- Resolve source and targets against the same snapshot. Display names are
--- localized in the preceding CTE, but full_name here is always the raw identity.
 links AS MATERIALIZED (
     SELECT new_catalog AS catalog, new_code AS code
     FROM public.administrative_conversion_edges e JOIN input i ON i.catalog = 1 AND e.old_code = i.code

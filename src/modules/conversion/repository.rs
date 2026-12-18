@@ -9,7 +9,6 @@ pub(super) struct Lookup {
     pub province_exists: bool,
     pub district_exists: bool,
     pub district_in_province: Option<bool>,
-    /// Validated in service for 404/ownership checks; not returned to gateway.
     pub source: Option<Address>,
     pub source_province: Option<String>,
     pub source_district: Option<String>,

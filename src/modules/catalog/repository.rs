@@ -77,6 +77,14 @@ pub(super) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres>, locale: L
     }
 }
 
+pub(super) fn select_snapshot(locale: Locale) -> QueryBuilder<'static, Postgres> {
+    let mut query = QueryBuilder::new("SELECT u.level, u.parent_code, u.type AS type_key, ");
+    push_folded_name(&mut query, name_expr(locale));
+    query.push(" AS folded_name, ");
+    push_unit_fields(&mut query, locale);
+    query
+}
+
 pub(super) fn push_filters<'args>(
     query: &mut QueryBuilder<'args, Postgres>,
     filter: &'args Filter<'_>,
@@ -110,7 +118,7 @@ pub(super) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filter: &Filter<
     query.push("u.code COLLATE \"C\"");
 }
 
-pub(super) fn push_folded_name(query: &mut QueryBuilder<'_, Postgres>, column: &'static str) {
+fn push_folded_name(query: &mut QueryBuilder<'_, Postgres>, column: &'static str) {
     query
         .push("(CASE WHEN ")
         .push(column)
