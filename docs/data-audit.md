@@ -27,7 +27,9 @@ Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 t�
 - Không có dòng trùng, mã trùng trong cùng cấp, mã thiếu/sai độ rộng, cha mồ côi hoặc số xã/phường theo tỉnh v2 bị lệch. V1 có 6 nhóm tên riêng cấp huyện và 18 nhóm tên riêng cấp xã trùng trong cùng cha nhưng khác loại và `full_name`; giữ nguyên, không dùng tên riêng làm khóa.
 - Tên tỉnh `79` là `TP. Hồ Chí Minh`, `full_name` là `Thành phố Hồ Chí Minh` trong cả dữ liệu cũ và nguồn v2 đã đối chiếu; giữ nguyên vì quy tắc loại tiền tố mới áp dụng cho wards.
 
-## Chuẩn hóa và tệp JSON
+## Chuẩn hóa và định dạng trao đổi JSON
+
+Các đường dẫn `data/` dưới đây là nguồn JSON tại thời điểm kiểm kê. Hiện bộ dữ liệu chuẩn nằm trong `migrations/0015_seed_administrative_catalog_v1.sql` và `migrations/0016_seed_administrative_catalog_v2.sql`; có thể xuất lại cùng định dạng JSON qua `catalog_data export`.
 
 | Tệp | Kết quả |
 |---|---|

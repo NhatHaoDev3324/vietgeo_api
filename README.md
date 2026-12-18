@@ -13,11 +13,11 @@ REST API chỉ đọc danh mục đơn vị hành chính Việt Nam: **v1** cho 
    ```
    Không chạy lại câu tạo role/database nếu đã có. Production tách role sở hữu schema, importer có quyền ghi và API chỉ đọc. Dùng kết nối riêng, TLS `sslmode=verify-full` theo CA của DB.
 3. Sao chép [`.env.example`](.env.example) sang `.env` nếu cần và điền `DATABASE_URL` với URL-encoding cho các ký tự đặc biệt trong mật khẩu. API chỉ đọc `.env` ở thư mục chạy hiện tại. Biến tiến trình ghi đè `.env`; production có thể cấp biến qua môi trường mà không cần file. Không lưu secret trong Git.
-4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Nếu nâng cấp production từ schema cũ, xem [quy trình nâng cấp PostgreSQL](#nâng-cấp-postgresql) trước khi chạy.
+4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Lệnh tự nạp v1 và v2 nếu các danh mục còn trống. Nếu nâng cấp production, xem [quy trình nâng cấp PostgreSQL](#nâng-cấp-postgresql) trước khi chạy.
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
-5. Với DB mới, nạp cả v1 và v2 theo [Nạp và xuất dữ liệu](#nạp-và-xuất-dữ-liệu). Có thể gộp bước 4 và bước nạp bằng `bun run dataset:import`. Sau đó chạy:
+5. Chạy API:
    ```sh
    cargo run --locked --bin vietgeo_api
    ```
@@ -70,7 +70,6 @@ docker compose --env-file .env.docker config --quiet
 docker compose --env-file .env.docker build
 docker compose --env-file .env.docker up -d --wait db
 docker compose --env-file .env.docker run --rm migrate
-docker compose --env-file .env.docker run --rm catalog import-all data
 docker compose --env-file .env.docker up -d --wait api
 ```
 
@@ -132,13 +131,12 @@ Hai mẫu Compose truyền cấu hình pool PostgreSQL, cache RAM, log, rate lim
 ### Thứ tự khởi động
 
 - **CI/CD:** [release.sh](deploy/release.sh) pull đúng image cho `migrate` và `api`, chạy `migrate_database migrations` tới khi thành công, rồi mới cập nhật `api` và chờ `/ready`. Migration lỗi thì pipeline dừng trước bước cập nhật API. Khi chạy mẫu bằng `docker compose up` thủ công, `depends_on: service_completed_successfully` cũng giữ thứ tự này.
-- **DB trống:** chạy quy trình dưới đây một lần trên VPS sau khi xác nhận DB đích. Pipeline không tự import. Nếu chưa có dữ liệu v1/v2, `/ready` sẽ không đạt dù migration thành công.
-- **DB đang được sử dụng:** không chạy lệnh import bên dưới. Backup và diễn tập restore trước khi deploy migration có thay đổi schema; nếu schema mới không tương thích với API cũ, chủ động dừng API trong cửa sổ bảo trì trước khi chạy workflow.
+- **DB trống:** sau khi xác nhận DB đích, chạy quy trình dưới đây; không cần import riêng.
+- **DB đang được sử dụng:** sao lưu và diễn tập khôi phục trước khi deploy migration có thay đổi schema. Nếu schema mới không tương thích với API cũ, dừng API trong cửa sổ bảo trì trước khi chạy workflow.
 
 ```sh
 docker compose pull api migrate
-docker compose run --rm --no-deps migrate
-docker compose run --rm --no-deps migrate catalog_data import-all data
+docker compose run --rm --no-deps migrate migrate_database migrations
 docker compose up -d --wait api
 ```
 
@@ -153,15 +151,15 @@ Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun in
 | Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
 | Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
 | Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` (thay `3000` bằng `APP_PORT` trong `.env` nếu khác mặc định) |
-| Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import` | `bun scripts/import-all.js` |
+| Nạp danh mục từ bộ JSON bên ngoài | `bun run dataset:import --data <dir>` | `bun scripts/import-all.js --data <dir>` |
 | Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
 | Kiểm tra code sau khi sửa | `bun check` | `cargo check --locked --all-targets --target-dir target/check` |
 | Chạy test | `bun run test` | `cargo test --locked` |
-| Cập nhật schema khi có migration mới | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
+| Cập nhật schema và nạp danh mục ban đầu | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
 
 `bun check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
 
-`bun run dataset:import --data <dir>` dùng thư mục chứa `v1/` và `v2/` thay cho `data/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
+`bun run dataset:import --data <dir>` yêu cầu thư mục chứa `v1/` và `v2/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
 
 ### Đồng bộ Postman local
 
@@ -179,13 +177,17 @@ bun run postman:watch
 
 Chạy các lệnh từ thư mục gốc, sau migrations, với `DATABASE_URL` của PostgreSQL đích. CLI chỉ dùng tệp cục bộ và PostgreSQL; không tải dữ liệu từ website nguồn. Lệnh nạp cần kết nối PostgreSQL trực tiếp có quyền ghi; lệnh xuất cần quyền đọc DB và quyền ghi tệp. API không chạy migration hoặc import khi khởi động.
 
-Cả năm tệp JSON dùng cùng bảy trường với hai bảng đơn vị PostgreSQL. Chỉ v2 có trường bổ sung:
+Không cần lệnh seed riêng. `bun run migrate` chạy toàn bộ `migrations/` theo số phiên bản: tạo schema, nạp dữ liệu chuyển đổi (`0014`), rồi nạp danh mục v1 (`0015`) và v2 (`0016`). Hai migration danh mục chỉ nạp khi bảng đơn vị tương ứng còn trống.
 
-| Tệp nguồn và tệp xuất | Trường bổ sung |
+Bộ tệp này dành cho DB mới hoặc DB có lịch sử tương thích qua `0014`. Không dùng để nâng cấp tại chỗ DB đã chạy seed `0020`–`0021` từ thư mục cũ, hoặc DB đã dùng `0015` cho schema địa chỉ. SQLx sẽ từ chối lịch sử khác; không sửa `_sqlx_migrations` để vượt kiểm tra.
+
+Định dạng JSON dành cho nhập/xuất dùng cùng bảy trường với hai bảng đơn vị PostgreSQL. Chỉ v2 có trường bổ sung:
+
+| Tệp nhập/xuất | Trường bổ sung |
 |---|---|
-| `data/v1/{provinces,districts,wards}.json` | Không có |
-| `data/v2/provinces.json` | `reported_child_count` — tổng số xã, phường và đặc khu trực thuộc theo nguồn |
-| `data/v2/wards.json` | `postal_code`, `area_km2`, `reported_population`, `source_citation` |
+| `v1/{provinces,districts,wards}.json` | Không có |
+| `v2/provinces.json` | `reported_child_count` — tổng số xã, phường và đặc khu trực thuộc theo nguồn |
+| `v2/wards.json` | `postal_code`, `area_km2`, `reported_population`, `source_citation` |
 
 | Trường chung | Ý nghĩa |
 |---|---|
@@ -201,13 +203,13 @@ Cả năm tệp JSON dùng cùng bảy trường với hai bảng đơn vị Pos
 
 Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồn v2, mốc bao phủ văn bản của dữ liệu gốc và kết quả đối chiếu với Cục Thống kê.
 
-### Nạp danh mục
+### Nạp danh mục từ JSON bên ngoài
 
 ```sh
-bun run dataset:import
+bun run dataset:import --data ./catalog-export
 ```
 
-Lệnh chạy migrations rồi gọi `catalog_data import-all data`. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
+Lệnh chạy migrations rồi gọi `catalog_data import-all` với thư mục đã chọn. Chỉ dùng khi chủ động thay danh mục hiện có, không dùng để khởi tạo DB mới. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
 
 ### Xuất danh mục từ PostgreSQL
 
@@ -217,7 +219,7 @@ Cần nạp đủ hai danh mục trước khi xuất. Chọn một đường d�
 cargo run --locked --bin catalog_data -- export ./exported-catalogs
 ```
 
-Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số xã báo cáo, rồi chuẩn bị đủ năm tệp JSON (sắp theo mã) ở thư mục tạm cạnh đích trước khi công bố bằng một thao tác đổi tên. Không ghi đè `data/` hay bộ đã công bố, không xuất manifest và không thay đổi DB. Chỉ đưa bộ mới vào quy trình tiêu thụ sau khi lệnh trả thành công. Chọn tên đích mới trong thư mục do bên xuất quản lý; không tạo đường dẫn đó song song từ công cụ khác. Thiếu cấu hình DB làm CLI trả lỗi exit `1` thay vì panic.
+Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số xã báo cáo, rồi chuẩn bị đủ năm tệp JSON (sắp theo mã) ở thư mục tạm cạnh đích trước khi công bố bằng một thao tác đổi tên. Không ghi đè bộ đã công bố, không xuất manifest và không thay đổi DB. Chỉ đưa bộ mới vào quy trình tiêu thụ sau khi lệnh trả thành công. Chọn tên đích mới trong thư mục do bên xuất quản lý; không tạo đường dẫn đó song song từ công cụ khác. Thiếu cấu hình DB làm CLI trả lỗi exit `1` thay vì panic.
 
 ### Nâng cấp PostgreSQL
 
@@ -237,7 +239,7 @@ Migration `0011` đồng bộ tên cột với dataset: `type_key` → `type`, `
    cargo run --locked --bin migrate_database -- migrations
    ```
    Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận migration `0014` trong `_sqlx_migrations` trước khi khởi động binary API mới. Không cần nạp lại danh mục nếu đã có v1 và v2. Kiểm tra `/ready` cùng các yêu cầu đại diện của v1, v2 và API chuyển đổi trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
+4. Xác nhận `0014` (dữ liệu chuyển đổi) và `0015`–`0016` (seed danh mục) trong `_sqlx_migrations` trước khi khởi động API mới. Kiểm tra `/ready` cùng các yêu cầu đại diện của v1, v2 và API chuyển đổi trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Runner chỉ tiến, không gỡ các migration đã áp dụng. Nếu DB có migration ngoài bộ hiện tại, không xóa lịch sử theo dõi; khôi phục bản sao lưu phù hợp hoặc dựng lại vào DB riêng và xác minh trước khi chuyển lưu lượng.
 
 ## Endpoint
 
@@ -305,7 +307,7 @@ Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) đ�
 ```sh
 cargo fmt --check
 cargo check --locked --all-targets --target-dir target/check
-cargo clippy --locked --all-targets
+cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
@@ -317,7 +319,14 @@ cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --noca
 
 ## Cấu trúc
 
-`src/modules/` router và các module API; `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` nguồn và bản xuất danh mục; `scripts/` script Bun (đọc API, nạp cả hai danh mục, đồng bộ Postman); `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).
+- `src/modules/`: `router.rs` ghép API danh mục (`catalog/`), chuyển đổi (`conversion/`), trạng thái (`health/`) và tài liệu (`documentation/`).
+- `src/server.rs`, `config/`, `database/`, `logging/`: vòng đời tiến trình, cấu hình, kết nối và quan sát.
+- `src/middleware/`, `response/`: chính sách HTTP và phản hồi lỗi dùng chung.
+- `src/bin/`, `scripts/`: lệnh vận hành, nhập/xuất, đồng bộ Postman và benchmark.
+- `migrations/`: toàn bộ lịch sử SQLx, gồm cả cấu trúc và dữ liệu ban đầu. Không đổi tiền tố phiên bản hoặc nội dung SQL đã áp dụng.
+- `tests/postgres_dataset/`: các kịch bản acceptance, chạy qua `tests/postgres_dataset.rs`.
+
+Xem [bản đồ vị trí cần sửa theo từng chức năng](docs/architecture/api.md#sửa-api-ở-đâu).
 
 ## Giấy phép dữ liệu
 

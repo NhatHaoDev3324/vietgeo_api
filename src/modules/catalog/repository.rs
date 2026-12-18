@@ -8,14 +8,11 @@ use super::{
 const UPPER_VI: &str = "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ";
 const LOWER_VI: &str = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ";
 
-pub(in crate::modules) fn unit_row(row: PgRow) -> Result<UnitRow, sqlx::Error> {
+pub(super) fn unit_row(row: PgRow) -> Result<UnitRow, sqlx::Error> {
     unit_row_with_code(&row, row.try_get("code")?)
 }
 
-pub(in crate::modules) fn unit_row_with_code(
-    row: &PgRow,
-    code: String,
-) -> Result<UnitRow, sqlx::Error> {
+pub(super) fn unit_row_with_code(row: &PgRow, code: String) -> Result<UnitRow, sqlx::Error> {
     Ok(UnitRow {
         code,
         name: row.try_get("name")?,
@@ -25,10 +22,10 @@ pub(in crate::modules) fn unit_row_with_code(
     })
 }
 
-pub(in crate::modules) fn tree_row(row: PgRow) -> Result<(i16, UnitRow), sqlx::Error> {
+pub(super) fn tree_row(row: PgRow) -> Result<(i16, UnitRow), sqlx::Error> {
     Ok((row.try_get("level")?, unit_row(row)?))
 }
-pub(in crate::modules) fn snapshot_row(row: PgRow) -> Result<SnapshotRow, sqlx::Error> {
+pub(super) fn snapshot_row(row: PgRow) -> Result<SnapshotRow, sqlx::Error> {
     Ok(SnapshotRow {
         level: row.try_get("level")?,
         parent_code: row.try_get("parent_code")?,
@@ -70,7 +67,7 @@ pub(in crate::modules) fn unit_fields(locale: Locale) -> [(&'static str, &'stati
     ]
 }
 
-pub(in crate::modules) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres>, locale: Locale) {
+pub(super) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres>, locale: Locale) {
     let mut fields = query.separated(", ");
     for (name, expr) in unit_fields(locale) {
         fields
@@ -80,7 +77,7 @@ pub(in crate::modules) fn push_unit_fields(query: &mut QueryBuilder<'_, Postgres
     }
 }
 
-pub(in crate::modules) fn push_filters<'args>(
+pub(super) fn push_filters<'args>(
     query: &mut QueryBuilder<'args, Postgres>,
     filter: &'args Filter<'_>,
 ) {
@@ -88,20 +85,23 @@ pub(in crate::modules) fn push_filters<'args>(
         query.push(" AND u.type = ").push_bind(key);
     }
     if let Some(slug) = filter.slug {
-        match filter.locale {
-            Locale::Vn => {
-                query.push(" AND u.slug = ");
-                query.push_bind(slug);
-            }
-            Locale::En => {
-                query.push(" AND public.administrative_unit_slug(u.name_en) = ");
-                query.push_bind(slug);
-            }
-        }
+        push_slug_filter(query, filter.locale, slug);
     }
 }
 
-pub(in crate::modules) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filter: &Filter<'_>) {
+pub(super) fn push_slug_filter<'args>(
+    query: &mut QueryBuilder<'args, Postgres>,
+    locale: Locale,
+    slug: &'args str,
+) {
+    query.push(match locale {
+        Locale::Vn => " AND u.slug = ",
+        Locale::En => " AND public.administrative_unit_slug(u.name_en) = ",
+    });
+    query.push_bind(slug);
+}
+
+pub(super) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filter: &Filter<'_>) {
     query.push(" ORDER BY ");
     if matches!(filter.sort, Sort::Name) {
         push_folded_name(query, name_expr(filter.locale));
@@ -110,10 +110,7 @@ pub(in crate::modules) fn push_sort(query: &mut QueryBuilder<'_, Postgres>, filt
     query.push("u.code COLLATE \"C\"");
 }
 
-pub(in crate::modules) fn push_folded_name(
-    query: &mut QueryBuilder<'_, Postgres>,
-    column: &'static str,
-) {
+pub(super) fn push_folded_name(query: &mut QueryBuilder<'_, Postgres>, column: &'static str) {
     query
         .push("(CASE WHEN ")
         .push(column)

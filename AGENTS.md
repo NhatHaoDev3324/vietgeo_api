@@ -15,8 +15,8 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 |---|---|
 | Verify khớp CI | `cargo fmt --check` → `cargo clippy --locked --all-targets -- -D warnings` → `cargo test --locked` |
 | Chạy API | `bun run dev` hoặc `cargo run --locked --bin vietgeo_api` |
-| Migration | `bun run migrate` hoặc `cargo run --locked --bin migrate_database -- migrations` |
-| Nạp v1+v2 | `bun run dataset:import` (`--data <dir>`, `--skip-migrate`, `--dry-run`) |
+| Migration và seed | `bun run migrate` hoặc `cargo run --locked --bin migrate_database -- migrations` |
+| Nạp v1+v2 từ JSON bên ngoài | `bun run dataset:import --data <dir>` (`--skip-migrate`, `--dry-run`) |
 | Xuất JSON | `bun run dataset:export <thư-mục-mới>` |
 | Check nhanh | `bun check` (dùng `--target-dir target/check`) |
 | Benchmark HTTP release | `bun scripts/bench.js http://127.0.0.1:3000` (30 giây hoặc 10.000 request/case; `BENCH_*`) |
@@ -32,15 +32,15 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
   `VIETGEO_TEST_DATABASE_URL` + `VIETGEO_TEST_SCRATCH`, rồi
   `cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --nocapture`.
   Test spawn binary thật và chạy migration/import lên DB đó → tuyệt đối không trỏ vào DB project.
-- `tests/postgres_dataset.rs` hard-code `assert_tracking(..., 14)` và danh sách migration 0001–0010 cho kịch bản nâng cấp → **thêm migration mới phải cập nhật test này**.
+- `tests/postgres_dataset.rs` kiểm tra lịch sử migration schema và seed, cùng các mốc nâng cấp từ 0001–0010 → **thêm migration mới phải cập nhật test này**.
 
 ## Migration và dữ liệu
 
 - Migration đã áp dụng là bất biến (SQLx checksum): không sửa file cũ, không sửa `_sqlx_migrations`; thêm `00NN_*.sql` mới.
 - API không migrate/import lúc khởi động; hai việc đó chỉ qua CLI.
-- `data/v1/*.json`, `data/v2/*.json` là nguồn chuẩn. `catalog_data import-all` thay toàn bộ danh mục (mỗi version một transaction). `slug` do PostgreSQL sinh (`public.administrative_unit_slug`) và importer từ chối slug sai → đổi `name` phải tính lại slug.
+- `migrations/` chứa cả schema và seed. `0015` và `0016` là dữ liệu chuẩn, chỉ khởi tạo danh mục trống; không có thư mục hoặc lệnh seed riêng. Các DB đã dùng `0015` cho schema địa chỉ hoặc đã nạp seed `0020`–`0021` không tương thích với bộ này. `catalog_data import-all` dành cho JSON bên ngoài và thay toàn bộ danh mục (mỗi phiên bản một giao dịch). `slug` do PostgreSQL sinh (`public.administrative_unit_slug`) và importer từ chối slug sai.
 - `migrations/0014_seed_administrative_conversions.sql` sinh từ `scripts/build-conversion-migration.py` (workbook pin SHA-256) — không sửa tay.
-- Không thêm endpoint ghi/sửa/xóa danh mục; dữ liệu chỉ vào qua importer.
+- Không thêm endpoint ghi/sửa/xóa danh mục; dữ liệu chỉ vào qua migration hoặc importer.
 
 ## Hợp đồng API
 
@@ -48,7 +48,7 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 - Tra theo mã: trả mảng đúng 1 phần tử; mã sai định dạng → 400/422, mã đúng định dạng nhưng không tồn tại → 404; `parent_code` không tồn tại → `[]` (không phải 404).
 - `?local=vn|en` (mặc định `vn`). `type` trong response là **nhãn đã bản địa hóa** (vd `Phường`), nhưng filter `?type=` và dataset dùng key kỹ thuật (`ward`). Đừng "đồng bộ" hai thứ này.
 - `docs/api/openapi.yaml` viết tay, nhúng lúc compile bằng `include_str!` trong `src/modules/documentation/handler.rs` → sửa endpoint phải sửa YAML rồi build lại; `bun run postman:sync` đọc chính file này.
-- Thêm route: khai báo trong `mod.rs` của module, merge ở `src/modules/mod.rs`. Layout module: `handler.rs` (HTTP) / `service.rs` (nghiệp vụ) / `repository.rs` (SQL) / `dto.rs` (JSON) / `model.rs` (kiểu nội bộ); phần dùng chung v1/v2 ở `src/modules/catalog/`.
+- Thêm route: đăng ký trong `router.rs` của module, ghép ở `src/modules/router.rs`. Layout: `handler.rs` (HTTP) / `service.rs` (nghiệp vụ) / `repository.rs` (SQL) / `dto.rs` (dữ liệu trao đổi) / `model.rs` (kiểu nội bộ). Danh mục chung ở `src/modules/catalog/`; phần riêng từng phiên bản ở `catalog/v1/` và `catalog/v2/`.
 - SQL dùng `sqlx::query*` runtime (không có macro `query!`, không có `.sqlx`) → lỗi SQL chỉ lộ khi chạy; luôn bind tham số, không nối chuỗi từ input.
 
 ## Cấu hình

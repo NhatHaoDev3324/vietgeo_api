@@ -1,6 +1,6 @@
 use sqlx::{Postgres, Transaction};
 
-use super::Result;
+use super::{Result, dataset::PROVINCES};
 
 pub(super) async fn check_child_counts(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
     let mismatch: Option<(String, i32, i64)> = sqlx::query_as(
@@ -14,10 +14,9 @@ pub(super) async fn check_child_counts(tx: &mut Transaction<'_, Postgres>) -> Re
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((code, reported, actual)) = mismatch {
-        return Err(format!(
-            "provinces.json: {code} reports {reported} child units but has {actual}"
-        )
-        .into());
+        return Err(
+            format!("{PROVINCES}: {code} reports {reported} child units but has {actual}").into(),
+        );
     }
     Ok(())
 }

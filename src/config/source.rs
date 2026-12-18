@@ -1,0 +1,70 @@
+use std::{collections::HashMap, env, io::ErrorKind, path::Path};
+
+pub(super) struct Values(HashMap<String, String>);
+
+impl Values {
+    pub(super) fn load() -> Result<Self, &'static str> {
+        read_dotenv(Path::new(".env")).map(Self)
+    }
+
+    pub(super) fn get(&self, key: &str) -> Option<String> {
+        env::var(key).ok().or_else(|| self.0.get(key).cloned())
+    }
+
+    pub(super) fn parse<T: std::str::FromStr>(
+        &self,
+        key: &'static str,
+        default: T,
+    ) -> Result<T, &'static str> {
+        self.get(key)
+            .map_or(Ok(default), |value| value.parse().map_err(|_| key))
+    }
+
+    pub(super) fn limit(
+        &self,
+        key: &'static str,
+        default: u32,
+        min: u32,
+        max: u32,
+    ) -> Result<u32, &'static str> {
+        let value = self.parse(key, default)?;
+        (min..=max).contains(&value).then_some(value).ok_or(key)
+    }
+}
+
+fn read_dotenv(path: &Path) -> Result<HashMap<String, String>, &'static str> {
+    let entries = match dotenvy::from_path_iter(path) {
+        Ok(entries) => entries,
+        Err(dotenvy::Error::Io(error)) if error.kind() == ErrorKind::NotFound => {
+            return Ok(HashMap::new());
+        }
+        Err(_) => return Err("Failed to load .env file"),
+    };
+    let mut values = HashMap::new();
+    for entry in entries {
+        let (key, value) = entry.map_err(|error| match error {
+            dotenvy::Error::LineParse(..) => "Invalid syntax in .env",
+            _ => "Failed to load .env file",
+        })?;
+        values.entry(key).or_insert(value);
+    }
+    Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotenv_is_optional_but_syntax_errors_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        assert!(read_dotenv(&path).unwrap().is_empty());
+
+        std::fs::write(&path, "APP_HOST=127.0.0.1\n").unwrap();
+        assert_eq!(read_dotenv(&path).unwrap()["APP_HOST"], "127.0.0.1");
+
+        std::fs::write(&path, "APP_HOST='unterminated\n").unwrap();
+        assert_eq!(read_dotenv(&path).unwrap_err(), "Invalid syntax in .env");
+    }
+}

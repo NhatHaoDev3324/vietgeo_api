@@ -8,7 +8,11 @@ use serde_json::value::RawValue;
 use sqlx::{Connection, Postgres, Transaction, types::Json};
 use vietgeo_api::{config::DatabaseConfig, database::connect_session};
 
-use super::{Result, V1_FILES, validation::check_child_counts};
+use super::{
+    Result,
+    dataset::{PROVINCES, V1_FILES, WARDS},
+    validation::check_child_counts,
+};
 
 type JsonRow = Json<Box<RawValue>>;
 
@@ -135,8 +139,8 @@ pub(super) async fn run(root: &Path) -> Result<()> {
         {
             write_rows(&v1.join(file), rows)?;
         }
-        write_rows(&v2.join("provinces.json"), &v2_provinces)?;
-        write_rows(&v2.join("wards.json"), &v2_wards)?;
+        write_rows(&v2.join(PROVINCES), &v2_provinces)?;
+        write_rows(&v2.join(WARDS), &v2_wards)?;
         Ok(())
     })?;
     println!(

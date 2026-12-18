@@ -1,5 +1,29 @@
 use serde::{Deserialize, Serialize};
 
+pub(super) const PROVINCE: i16 = 1;
+pub(super) const V1_DISTRICT: i16 = 2;
+pub(super) const V1_WARD: i16 = 3;
+pub(super) const V2_WARD: i16 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Catalog {
+    Historical,
+    Current,
+}
+
+impl Catalog {
+    pub(super) fn includes_districts(self) -> bool {
+        matches!(self, Self::Historical)
+    }
+
+    pub(super) fn ward_level(self) -> i16 {
+        match self {
+            Self::Historical => V1_WARD,
+            Self::Current => V2_WARD,
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub(in crate::modules) struct UnitRow {
     pub code: String,

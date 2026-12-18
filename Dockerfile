@@ -29,8 +29,6 @@ COPY --from=builder /out/catalog_data /usr/local/bin/catalog_data
 COPY --from=builder /out/migrate_database /usr/local/bin/migrate_database
 COPY --chmod=755 deploy/docker-entrypoint.sh /usr/local/bin/vietgeo-entrypoint
 COPY migrations ./migrations
-COPY data/v1 ./data/v1
-COPY data/v2 ./data/v2
 COPY README.md ./README.md
 COPY docs/data-audit.md ./docs/data-audit.md
 ENV APP_HOST=0.0.0.0 \

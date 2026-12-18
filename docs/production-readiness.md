@@ -12,7 +12,7 @@
 - Mẫu `deploy/nginx.conf`: TLS 1.2/1.3, giới hạn socket/request đồng thời, timeout đọc header/body, ghi response và upstream; không cache hay rewrite API response. Proxy đặt lại XFF thay vì nối giá trị từ client.
 - Bật target SQLx acquire với mức TRACE khi cần đo; mutex rate limiter ghi thời gian chờ khi TRACE, ghi sau khi nhả lock. Giữ nguyên pool min/max 2/10 và rate limiter một mutex.
 - CLI cấu hình DB trả lỗi có kiểu và exit 1, không panic. Không phụ thuộc APP_PORT khi chỉ nhập/xuất DB.
-- Export yêu cầu đường dẫn mới, chuẩn bị đủ năm file trong thư mục staging cùng filesystem rồi rename cả bộ; không mặc định ghi đè `data/`. Kiểm tra cả số xã báo cáo trong snapshot. Đã có kiểm thử lỗi chuẩn bị và xung đột đích.
+- Export yêu cầu đường dẫn mới, chuẩn bị đủ năm file trong thư mục staging cùng filesystem rồi rename cả bộ; không ghi đè đích có sẵn. Kiểm tra cả số xã báo cáo trong snapshot. Đã có kiểm thử lỗi chuẩn bị và xung đột đích.
 - Service dựng cây trả lỗi nội bộ với dữ liệu sai cấp/thứ tự thay cho ba vị trí `expect`; không đổi response thành công.
 
 ## Kết quả kiểm thử

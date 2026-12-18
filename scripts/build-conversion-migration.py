@@ -1,7 +1,7 @@
 """Build the immutable 0014 seed from the pinned NSO workbook and release catalogs.
 
-Usage: python scripts/build-conversion-migration.py <workbook.xlsx> <output.sql>
-Use the historical catalogs paired with the migration, not a later import.
+Usage: python scripts/build-conversion-migration.py <workbook.xlsx> <catalog-export-dir> <output.sql>
+Use a JSON export of the catalogs paired with migration 0014, not a later import.
 """
 
 import collections
@@ -15,7 +15,6 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK_SHA = "213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2"
 WORKBOOK_URL = "https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoi%C4%90VHCmoi_cu_final.xlsx"
 SHEET = "Tổng hợp_không merge "
@@ -89,12 +88,12 @@ class Link:
     kind: str = ""
 
 
-def read_catalogs():
+def read_catalogs(directory):
     catalogs = []
     for catalog, levels in [(1, ("provinces", "districts", "wards")), (2, ("provinces", "wards"))]:
         units = {}
         for level, kind in enumerate(levels, 1):
-            path = ROOT / "data" / f"v{catalog}" / f"{kind}.json"
+            path = directory / f"v{catalog}" / f"{kind}.json"
             for row in json.loads(path.read_text(encoding="utf-8")):
                 code = row["code"]
                 if code in units or level != row["level"]:
@@ -217,8 +216,8 @@ def insert(table, columns, rows):
     yield ",\n".join("    (" + ", ".join(map(sql, row)) + ")" for row in rows) + ";\n\n"
 
 
-def generate(path):
-    old, new = read_catalogs()
+def generate(path, catalogs):
+    old, new = read_catalogs(catalogs)
     edges, gaps = crosswalk(path, old, new)
     forward = collections.Counter(link.old for link in edges)
     reverse = collections.Counter(link.new for link in edges)
@@ -249,7 +248,7 @@ def generate(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 4:
         sys.exit(__doc__)
-    workbook, output = map(Path, sys.argv[1:])
-    output.write_text("".join(generate(workbook)).rstrip() + "\n", encoding="utf-8", newline="\n")
+    workbook, catalogs, output = map(Path, sys.argv[1:])
+    output.write_text("".join(generate(workbook, catalogs)).rstrip() + "\n", encoding="utf-8", newline="\n")

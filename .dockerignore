@@ -10,11 +10,6 @@
 !docs/data-audit.md
 !migrations/
 !migrations/*.sql
-!data/
-!data/v1/
-!data/v1/*.json
-!data/v2/
-!data/v2/*.json
 !deploy/
 !deploy/docker-entrypoint.sh
 !README.md

@@ -2,25 +2,15 @@ use crate::response::{ApiError, ValidationErrors};
 
 use super::{
     dto::ListQuery,
-    model::{Filter, Locale, Sort},
+    model::{Catalog, Filter, Locale, PROVINCE, Sort, V1_DISTRICT},
 };
 
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum Catalog {
-    Historical,
-    Current,
-}
-
-pub(in crate::modules) enum DetailValue<'a> {
+pub(super) enum DetailValue<'a> {
     Code(&'a str),
     Slug(&'a str),
 }
 
 impl Catalog {
-    fn includes_districts(self) -> bool {
-        matches!(self, Self::Historical)
-    }
-
     fn has_type(self, key: &str) -> bool {
         match key {
             "province" | "central_city" | "ward" | "commune" => true,
@@ -31,15 +21,11 @@ impl Catalog {
         }
     }
 
-    pub(in crate::modules) fn filter(
-        self,
-        query: &ListQuery,
-        level: i16,
-    ) -> Result<Filter<'_>, ApiError> {
+    pub(super) fn filter(self, query: &ListQuery, level: i16) -> Result<Filter<'_>, ApiError> {
         let locale = parse_locale(query.local.as_deref())?;
         let historical = self.includes_districts();
-        let ward_level = if historical { 3 } else { 2 };
-        let district_level = historical && level == 2;
+        let ward_level = self.ward_level();
+        let district_level = historical && level == V1_DISTRICT;
         let parent_code = query.parent_code.as_deref();
         if let Some(code) = parent_code {
             if level != ward_level && !district_level {
@@ -87,7 +73,7 @@ impl Catalog {
         })
     }
 
-    pub(in crate::modules) fn classify_detail(
+    pub(super) fn classify_detail(
         self,
         value: &str,
         level: i16,
@@ -102,14 +88,10 @@ impl Catalog {
         }
     }
 
-    pub(in crate::modules) fn validate_detail_code(
-        self,
-        code: &str,
-        level: i16,
-    ) -> Result<(), ApiError> {
+    pub(super) fn validate_detail_code(self, code: &str, level: i16) -> Result<(), ApiError> {
         let (width, message) = match level {
-            1 => (2, "Use a 2-digit province code"),
-            2 if self.includes_districts() => (3, "Use a 3-digit district code"),
+            PROVINCE => (2, "Use a 2-digit province code"),
+            V1_DISTRICT if self.includes_districts() => (3, "Use a 3-digit district code"),
             _ => (5, "Use a 5-digit ward code"),
         };
         if !is_code(code, width) {

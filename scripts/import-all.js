@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const usage = 'Usage: bun run dataset:import [--data <dir>] [--skip-migrate] [--dry-run]';
+const usage = 'Cách dùng: bun run dataset:import --data <dir> [--skip-migrate] [--dry-run]';
 
 function parse() {
   try {
@@ -24,10 +24,14 @@ function parse() {
 
 const options = parse();
 if (options.help) {
-  console.log(`${usage}\n<dir> phải chứa v1/ và v2/; mặc định là data/. --dry-run chỉ in lệnh.`);
+  console.log(`${usage}\n<dir> phải chứa v1/ và v2/. Với dữ liệu ban đầu, dùng bun run migrate. --dry-run chỉ in lệnh.`);
   process.exit(0);
 }
-const dataDir = options.data ? path.resolve(options.data) : path.join(root, 'data');
+if (!options.data) {
+  console.error(usage);
+  process.exit(2);
+}
+const dataDir = path.resolve(options.data);
 
 function run(binary, ...args) {
   const argv = ['run', '--locked', '--bin', binary, '--', ...args];

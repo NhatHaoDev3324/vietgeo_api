@@ -23,6 +23,11 @@ async fn migrate(path: PathBuf) -> Result<(), String> {
     let migrator = Migrator::new(path.as_path())
         .await
         .map_err(migration_error)?;
+    for pair in migrator.migrations.windows(2) {
+        if pair[0].version == pair[1].version {
+            return Err(format!("Trùng phiên bản migration {}", pair[0].version));
+        }
+    }
     if migrator
         .iter()
         .any(|migration| migration.no_tx || migration.migration_type.is_down_migration())
@@ -43,9 +48,9 @@ async fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let Some(path) = args
         .next()
-        .filter(|arg| !arg.is_empty() && args.next().is_none())
+        .filter(|path| !path.is_empty() && args.next().is_none())
     else {
-        eprintln!("Usage: migrate_database <migration-dir>");
+        eprintln!("Cách dùng: migrate_database <thư-mục-migration>");
         return ExitCode::from(2);
     };
     match migrate(path.into()).await {
