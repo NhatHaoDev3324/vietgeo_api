@@ -16,7 +16,7 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 | Verify khớp CI | `cargo fmt --all -- --check` → `cargo clippy --locked --all-targets --all-features -- -D warnings` → `cargo test --locked --all-features` → `cargo build --locked --release` |
 | Chạy API | `bun run dev` hoặc `cargo run --locked --bin vietgeo_api` |
 | Migration và seed | `bun run migrate` hoặc `cargo run --locked --bin migrate_database -- migrations` |
-| Nạp v1+v2 từ JSON bên ngoài | `bun run dataset:import --data <dir>` (`--skip-migrate`, `--dry-run`) |
+| Thay v1+v2 bằng JSON bên ngoài | `cargo run --locked --bin catalog_data -- import-all <dir>` (sau migrations) |
 | Xuất JSON | `bun run dataset:export <thư-mục-mới>` |
 | Check nhanh | `bun check` (dùng `--target-dir target/check`) |
 | Benchmark HTTP release | `bun scripts/bench.js http://127.0.0.1:3000` (30 giây hoặc 10.000 request/case; `BENCH_*`) |

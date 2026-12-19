@@ -165,28 +165,29 @@ docker compose up -d --wait api
 
 Sau deploy, kiểm tra `docker compose ps api` và `curl --fail http://127.0.0.1:3000/ready` trên VPS (đổi cổng nếu đã chỉnh `HTTP_PORT`).
 
-### Lệnh tắt với Bun
+## Lệnh tắt với Bun
 
-Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun install`. `bun run ready` đọc `APP_HOST`/`APP_PORT` từ `.env` ở thư mục gốc (biến môi trường của tiến trình được ưu tiên hơn); không cấu hình thì dùng mặc định local `127.0.0.1:3000`.
+Chạy từ thư mục gốc dự án. Không cần `bun install`. `bun run ready` đọc `APP_HOST`/`APP_PORT` từ `.env` (biến môi trường của tiến trình được ưu tiên hơn); mặc định dùng `127.0.0.1:3000`.
 
 | Khi nào dùng | Lệnh Bun | Lệnh trực tiếp |
 |---|---|---|
 | Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
 | Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
-| Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` (thay `3000` bằng `APP_PORT` trong `.env` nếu khác mặc định) |
-| Nạp danh mục từ bộ JSON bên ngoài | `bun run dataset:import --data <dir>` | `bun scripts/import-all.js --data <dir>` |
-| Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
-| Kiểm tra code sau khi sửa | `bun check` | `cargo check --locked --all-targets --target-dir target/check` |
-| Chạy test | `bun run test` | `cargo test --locked` |
+| Kiểm tra API đã sẵn sàng | `bun run ready` | `curl --fail-with-body http://127.0.0.1:3000/ready` (PowerShell: `curl.exe`) |
 | Cập nhật schema và nạp danh mục ban đầu | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
+| Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
+| Kiểm tra nhanh code | `bun run check` | `cargo check --locked --all-targets --target-dir target/check` |
+| Kiểm tra định dạng | `bun run fmt:check` | `cargo fmt --all -- --check` |
+| Chạy Clippy như CI | `bun run lint` | `cargo clippy --locked --all-targets --all-features -- -D warnings` |
+| Chạy test không cần PostgreSQL riêng | `bun run test` | `cargo test --locked --all-features` |
+| Build release mà không chạy API | `bun run build` | `cargo build --locked --release` |
+| Đo API đang chạy | `bun run bench [<url> [<case>...]]` | `bun scripts/bench.js [<url> [<case>...]]` |
 
-`bun check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
-
-`bun run dataset:import --data <dir>` yêu cầu thư mục chứa `v1/` và `v2/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
+`bun run check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
 
 ### Đồng bộ Postman local
 
-Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal. Không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
+Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal hoặc `.env` cục bộ. Biến của terminal được ưu tiên; không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
 
 ```powershell
 bun run postman:sync --dry-run
@@ -228,11 +229,13 @@ Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồ
 
 ### Nạp danh mục từ JSON bên ngoài
 
+Chỉ dùng khi chủ động thay danh mục hiện có trên DB đã chạy migrations. Nếu dùng dữ liệu có sẵn trong dự án, chỉ cần `bun run migrate`.
+
 ```sh
-bun run dataset:import --data ./catalog-export
+cargo run --locked --bin catalog_data -- import-all ./catalog-export
 ```
 
-Lệnh chạy migrations rồi gọi `catalog_data import-all` với thư mục đã chọn. Chỉ dùng khi chủ động thay danh mục hiện có, không dùng để khởi tạo DB mới. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
+PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
 
 ### Xuất danh mục từ PostgreSQL
 
@@ -292,7 +295,7 @@ Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "Viet
 - **PostgreSQL:** là nguồn dữ liệu của mọi endpoint danh mục. Giới hạn pool, timeout kết nối lúc khởi động và timeout lấy kết nối từ pool được cấu hình riêng. Nếu không kết nối được lúc khởi động, API thoát; kiểm tra service, host/port, role và `DATABASE_URL`. Với lỗi `FATAL: password authentication failed for user "..."`, kiểm tra mật khẩu và URL-encoding trong `DATABASE_URL`; thử kết nối bằng `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. Nếu DB mất trong khi chạy, `/health` vẫn trả `200` và `/ready` trả `503 NOT_READY`. `/ready` cũng trả `503 NOT_READY` nếu chưa có dữ liệu v1 hoặc v2.
 - **Snapshot danh mục trong RAM:** khi bật cache, tree/list/detail/path của v1/v2 ở cả `vn` và `en` đọc từ snapshot bất biến, không chạy SQL cho từng request. `CATALOG_REFRESH_INTERVAL_MS=1000` gom kiểm tra `MAX(id)` theo từng phiên bản; dữ liệu sau import có thể trễ tối đa khoảng interval cộng thời gian nạp. Đặt interval `0` để kiểm tra generation mỗi request. `CATALOG_CACHE_TTL_SECONDS=300`; đặt `0` để tắt snapshot và đọc trực tiếp PostgreSQL. Không phục vụ snapshot cũ khi lần kiểm tra/nạp DB thất bại; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
 - **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
-- **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có một slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
+- **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có bốn slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
 
 ### Xem thống kê cache RAM
 
@@ -310,10 +313,10 @@ Build và chạy binary **release** trên cùng máy/DB cần đo, warm up rồi
 
 ```powershell
 $env:BENCH_REPEATS = "3"
-bun scripts/bench.js http://127.0.0.1:3000 v1-tree-vn v1-w v1-w-parent v1-w-sort-name v2-w v1-w-detail head-v1-tree
+bun run bench http://127.0.0.1:3000 v1-tree-vn v1-w v1-w-parent v1-w-sort-name v2-w v1-w-detail head-v1-tree
 ```
 
-Script không cần dependency ngoài Bun, in p50/p95/p99, RPS, payload bytes, lỗi 5xx và lượt 429. Mỗi lần đo dừng sau `BENCH_DURATION_MS` (mặc định 30 giây) hoặc khi đủ `BENCH_MIN_REQUESTS` (mặc định 10.000 request). Dùng `BENCH_WARMUP_MS`, `BENCH_CONCURRENCY` và có thể hạ hai ngưỡng trên khi smoke ngắn; không so sánh kết quả debug với release hoặc hai cấu hình DB khác nhau. Giữ nguyên rate limit/access log ở số đo production-like; có thể đo thêm cấu hình tách overhead nhưng phải ghi rõ env.
+`bun run bench --list` liệt kê các case. Bỏ URL để dùng `http://127.0.0.1:3000`; bỏ tên case để đo tất cả. Kết quả gồm p50/p95/p99, RPS, số byte body nhận được, lỗi 5xx hoặc lỗi kết nối/đọc body, và lượt 429. Mỗi lượt đo ngừng gửi request mới khi đạt `BENCH_DURATION_MS` (mặc định 30 giây) hoặc `BENCH_MIN_REQUESTS` (mặc định 10.000 lượt gửi); request đang chạy có timeout 15 giây. Khi đo nhanh, giảm hai ngưỡng này và đặt `BENCH_CONCURRENCY=1`, `BENCH_WARMUP_MS=0`. Giữ nguyên rate limit/access log khi đo để đối chiếu production; không so số đo debug với release hoặc với cấu hình DB khác.
 
 ### Trước khi mở public
 
@@ -328,10 +331,10 @@ Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) đ�
 ## Kiểm tra
 
 ```sh
-cargo fmt --check
-cargo check --locked --all-targets --target-dir target/check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+bun run fmt:check
+bun run check
+bun run lint
+bun run test
 ```
 
 Acceptance test PostgreSQL dùng **database mới, riêng biệt**, tên `vietgeo_verify`, trên một IP loopback tường minh. Tạo thư mục tạm bên ngoài repo, cấu hình `VIETGEO_TEST_DATABASE_URL` và `VIETGEO_TEST_SCRATCH`. Không dùng database project. Chạy:
