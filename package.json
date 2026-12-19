@@ -12,6 +12,7 @@
     "lint": "cargo clippy --locked --all-targets --all-features -- -D warnings",
     "test": "cargo test --locked --all-features",
     "build": "cargo build --locked --release",
+    "clean": "cargo clean",
     "bench": "bun scripts/bench.js",
     "postman:sync": "bun --env-file=.env scripts/sync-postman.js",
     "postman:watch": "bun --env-file=.env scripts/sync-postman.js --watch"
