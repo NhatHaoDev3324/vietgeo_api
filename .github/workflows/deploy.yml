@@ -65,6 +65,8 @@ jobs:
 
   deploy:
     needs: publish
+    # Khi chạy tự động, manual_verify bị bỏ qua; chỉ xét kết quả publish.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
