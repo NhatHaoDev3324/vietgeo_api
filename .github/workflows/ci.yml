@@ -18,17 +18,6 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: vietgeo_verify
-          POSTGRES_DB: vietgeo_verify
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd="pg_isready -U postgres -d vietgeo_verify"
-          --health-interval=5s --health-timeout=3s --health-retries=10
     steps:
       - name: Kiểm tra tiêu đề PR
         if: github.event_name == 'pull_request'
@@ -52,10 +41,30 @@ jobs:
       - name: Chạy test
         run: cargo +"$RUST_TOOLCHAIN" test --locked --all-features
       - name: Chạy acceptance test với PostgreSQL
+        shell: bash
         env:
-          VIETGEO_TEST_DATABASE_URL: postgresql://postgres:vietgeo_verify@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/vietgeo_verify
+          POSTGRES_PASSWORD: vietgeo_verify
+          POSTGRES_DB: vietgeo_verify
+          POSTGRES_PORT: '15432'
           VIETGEO_TEST_SCRATCH: ${{ runner.temp }}
-        run: cargo +"$RUST_TOOLCHAIN" test --locked --all-features --test postgres_dataset -- --ignored --test-threads=1 --nocapture
+        run: |
+          # Dùng loopback của runner để inet_server_addr() cũng thấy 127.0.0.1.
+          container=$(docker run --detach --network host \
+            --env POSTGRES_PASSWORD --env POSTGRES_DB \
+            postgres:17 -c listen_addresses=127.0.0.1 -p "$POSTGRES_PORT")
+          trap 'docker rm --force "$container" >/dev/null' EXIT
+
+          if ! timeout 45s bash -c '
+            until docker exec "$1" pg_isready -q -h 127.0.0.1 -p "$POSTGRES_PORT"; do
+              sleep 1
+            done
+          ' _ "$container"; then
+            docker logs "$container"
+            exit 1
+          fi
+
+          export VIETGEO_TEST_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$POSTGRES_PORT/$POSTGRES_DB"
+          cargo +"$RUST_TOOLCHAIN" test --locked --all-features --test postgres_dataset -- --ignored --test-threads=1 --nocapture
       - name: Build release
         run: cargo +"$RUST_TOOLCHAIN" build --locked --release
       - name: Kiểm tra script deploy
