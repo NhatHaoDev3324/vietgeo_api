@@ -2,15 +2,18 @@
   "name": "vietgeo-api",
   "private": true,
   "scripts": {
-    "dev": "cargo run --locked",
-    "start": "cargo run --release --locked",
+    "dev": "cargo run --locked --bin vietgeo_api",
+    "start": "cargo run --locked --release --bin vietgeo_api",
     "ready": "bun --env-file=.env scripts/read-api.js",
-    "check": "cargo check --locked --all-targets --target-dir target/check",
-    "test": "cargo test --locked",
     "migrate": "cargo run --locked --bin migrate_database -- migrations",
-    "dataset:import": "bun scripts/import-all.js",
     "dataset:export": "cargo run --locked --bin catalog_data -- export",
-    "postman:sync": "bun scripts/sync-postman.js",
-    "postman:watch": "bun scripts/sync-postman.js --watch"
+    "check": "cargo check --locked --all-targets --target-dir target/check",
+    "fmt:check": "cargo fmt --all -- --check",
+    "lint": "cargo clippy --locked --all-targets --all-features -- -D warnings",
+    "test": "cargo test --locked --all-features",
+    "build": "cargo build --locked --release",
+    "bench": "bun scripts/bench.js",
+    "postman:sync": "bun --env-file=.env scripts/sync-postman.js",
+    "postman:watch": "bun --env-file=.env scripts/sync-postman.js --watch"
   }
 }

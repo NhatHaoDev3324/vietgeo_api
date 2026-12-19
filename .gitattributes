@@ -1,3 +1,2 @@
 migrations/*.sql text eol=lf
-/data/*.json -text
 deploy/*.sh text eol=lf

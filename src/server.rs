@@ -12,8 +12,12 @@ pub async fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let cache = Arc::new(modules::CatalogCache::new(config.cache_ttl));
-    let cache_statistics = cache.clone();
+    let cache_metrics = Arc::new(modules::CacheMetrics::default());
+    let snapshots = Arc::new(modules::SnapshotStore::new(
+        config.cache_ttl,
+        config.cache_refresh_interval,
+    ));
+    let cache_statistics = cache_metrics.clone();
     let _logs = match logging::initialize(&config.log, move || cache_statistics.statistics()) {
         Ok(guards) => guards,
         Err(error) => {
@@ -21,7 +25,7 @@ pub async fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match serve(config, cache).await {
+    match serve(config, cache_metrics, snapshots).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "API stopped with an error");
@@ -32,7 +36,8 @@ pub async fn run() -> ExitCode {
 
 async fn serve(
     config: ServerConfig,
-    cache: Arc<modules::CatalogCache>,
+    cache_metrics: Arc<modules::CacheMetrics>,
+    snapshots: Arc<modules::SnapshotStore>,
 ) -> Result<(), &'static str> {
     let shutdown = Shutdown::register().map_err(|_| "failed to register shutdown signal")?;
     let pool = connect_pool(&config.env.database, &config.pool)
@@ -51,7 +56,10 @@ async fn serve(
         "PostgreSQL pool connected"
     );
 
-    let app = middleware::apply(modules::router(pool.clone(), cache), &config.http);
+    let app = middleware::apply(
+        modules::router(pool.clone(), cache_metrics, snapshots),
+        &config.http,
+    );
     let listener = TcpListener::bind((config.env.app_host.as_str(), config.env.app_port))
         .await
         .map_err(|_| "failed to bind HTTP listener")?;

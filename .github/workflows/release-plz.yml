@@ -1,0 +1,80 @@
+name: Release-plz
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+env:
+  RELEASE_PLZ_VERSION: '0.5.0'
+
+jobs:
+  release_pr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: release-plz-pr-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bỏ qua commit merge Release PR
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" | jq --arg sha "$sha" \
+            '[.[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == "main" and .user.login == "github-actions[bot]" and .head.repo.full_name == .base.repo.full_name and (.head.ref | startswith("release-plz-")))] | length')
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+      - name: Cài Rust stable
+        if: steps.prepare.outputs.merged == '0'
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Cập nhật Release PR
+        if: steps.prepare.outputs.merged == '0'
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release-pr
+          version: ${{ env.RELEASE_PLZ_VERSION }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  release:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'github-actions[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'release-plz-') &&
+      contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Cài Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Tạo Git tag và GitHub Release
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release
+          version: ${{ env.RELEASE_PLZ_VERSION }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

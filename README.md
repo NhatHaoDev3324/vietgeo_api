@@ -13,11 +13,11 @@ REST API chỉ đọc danh mục đơn vị hành chính Việt Nam: **v1** cho 
    ```
    Không chạy lại câu tạo role/database nếu đã có. Production tách role sở hữu schema, importer có quyền ghi và API chỉ đọc. Dùng kết nối riêng, TLS `sslmode=verify-full` theo CA của DB.
 3. Sao chép [`.env.example`](.env.example) sang `.env` nếu cần và điền `DATABASE_URL` với URL-encoding cho các ký tự đặc biệt trong mật khẩu. API chỉ đọc `.env` ở thư mục chạy hiện tại. Biến tiến trình ghi đè `.env`; production có thể cấp biến qua môi trường mà không cần file. Không lưu secret trong Git.
-4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Nếu nâng cấp production từ schema cũ, xem [quy trình nâng cấp PostgreSQL](#nâng-cấp-postgresql) trước khi chạy.
+4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Lệnh tự nạp v1 và v2 nếu các danh mục còn trống. Nếu nâng cấp production, xem [quy trình nâng cấp PostgreSQL](#nâng-cấp-postgresql) trước khi chạy.
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
-5. Với DB mới, nạp cả v1 và v2 theo [Nạp và xuất dữ liệu](#nạp-và-xuất-dữ-liệu). Có thể gộp bước 4 và bước nạp bằng `bun run dataset:import`. Sau đó chạy:
+5. Chạy API:
    ```sh
    cargo run --locked --bin vietgeo_api
    ```
@@ -70,7 +70,6 @@ docker compose --env-file .env.docker config --quiet
 docker compose --env-file .env.docker build
 docker compose --env-file .env.docker up -d --wait db
 docker compose --env-file .env.docker run --rm migrate
-docker compose --env-file .env.docker run --rm catalog import-all data
 docker compose --env-file .env.docker up -d --wait api
 ```
 
@@ -102,9 +101,32 @@ Chọn tên container/đích mới cho lần xuất tiếp theo; không ghi đè
 
 Nếu dùng reverse proxy riêng tại host, peer API thấy có thể là gateway Docker chứ không phải `127.0.0.1`. Chỉ đặt `TRUSTED_PROXY_CIDRS` theo địa chỉ proxy thực tế đã xác minh, không tin toàn bộ mạng. `HTTP_PORT` chỉ đổi cổng host; bên trong container vẫn là `3000`. Compose này dành cho một instance API.
 
+## Phát hành phiên bản phần mềm
+
+Chỉ `main` là nhánh phát hành. Tạo nhánh tính năng hoặc sửa lỗi, commit theo [Conventional Commits](https://www.conventionalcommits.org/), rồi mở PR vào `main`. Không dùng nhánh `patch`, `minor` hoặc `major` để chọn version, không tự sửa version trong `Cargo.toml`.
+
+| Prefix | Mức tăng version |
+|---|---|
+| `feat:` | MINOR, kể cả ở `0.x` |
+| `fix:`, `perf:` | PATCH |
+| `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, `build:`, `style:`, `revert:` | Không tự kích hoạt bản phát hành |
+| `feat!:`, `fix!:` hoặc footer `BREAKING CHANGE:` | MAJOR theo quy ước của dự án; lưu ý ngoại lệ `0.x` bên dưới |
+
+Có thể thêm phạm vi, ví dụ `fix(catalog): handle missing parent codes`. CI kiểm tra tiêu đề PR. Nếu squash PR thông thường, giữ đúng prefix trong tiêu đề commit cuối và giữ footer nếu có. Thay đổi hợp đồng API không tương thích phải có footer `BREAKING CHANGE:`, nêu rõ ảnh hưởng và cách chuyển đổi.
+
+1. Merge PR sau khi check `verify` đạt. Trên `main`, [release-plz](.github/workflows/release-plz.yml) chuẩn bị hoặc cập nhật Release PR có nhãn `release`, với `Cargo.toml`, `Cargo.lock` và `CHANGELOG.md` khi cần.
+2. Duyệt version và changelog. Nếu GitHub hiển thị **Approve workflows to run** trên PR do bot tạo, bấm phê duyệt để chạy CI; không bỏ qua check `verify`. Sau khi CI đạt, dùng **Create a merge commit** cho Release PR.
+3. Chỉ merge Release PR khi sẵn sàng phát hành. release-plz tạo tag `vX.Y.Z` và GitHub Release từ commit tương ứng, không publish lên crates.io.
+
+release-plz 0.5.0 áp dụng quy tắc Cargo cho breaking change ở `0.x`, nên không tự nâng `0.x` lên `1.0.0`. Khi có breaking change đầu tiên, **không merge Release PR nếu version vẫn là `0.x`**: chạy `release-plz set-version 1.0.0` trên nhánh Release PR, kiểm tra lại changelog, cập nhật PR và đợi CI. Từ `1.0.0`, breaking change được tính MAJOR tự động. Đây là version của phần mềm; tăng version không đổi `/api/v1/` hay `/api/v2/`. Chỉ đổi phiên bản endpoint khi có quyết định thay đổi hợp đồng API.
+
+**Thiết lập trên GitHub:** Trong **Settings → Actions → General → Workflow permissions**, bật **Allow GitHub Actions to create and approve pull requests**. Mặc định **Read repository contents and packages permissions** vẫn đủ: workflow cấp quyền ghi riêng cho hai job release. Tạo nhãn `release` nếu chưa có. Trong **Settings → Branches** hoặc **Rulesets**, bảo vệ `main`: yêu cầu PR và check `verify` của GitHub Actions thành công, yêu cầu nhánh cập nhật trước khi merge và không bypass bằng push trực tiếp. Giữ phương thức **Allow merge commits** để merge Release PR.
+
+Local có thể dùng `cargo install --locked --version 0.5.0 release-plz` và `release-plz --version`. Để xem trước mà không tạo PR, tag hay release, chạy `release-plz update` trong **clone tạm có đủ lịch sử và tag**: lệnh sửa file trong clone, không push.
+
 ## Deploy qua GitHub Actions và Docker Hub
 
-Workflow [CI and deploy VietGeo](.github/workflows/deploy.yml) kiểm tra Rust trên PR và `main`. Khi `main` đạt CI, workflow push image `sha-<commit>` cho `linux/amd64` lên Docker Hub, rồi deploy bằng digest qua SSH dưới user `nhathao` vào `~/nhathaodev/vietgeo`. Kiểm tra `uname -m` trên VPS: cấu hình này dành cho `x86_64`. Không cài hoặc cấu hình Nginx.
+Workflow [CI](.github/workflows/ci.yml) kiểm tra format, Clippy, test và build release trên PR vào `main` và push lên `main`. Acceptance test chạy với PostgreSQL riêng; không cần Redis. Workflow [Deploy VietGeo](.github/workflows/deploy.yml) chỉ chạy sau CI thành công của push lên `main`, hoặc chạy thủ công trên `main` và kiểm tra lại CI trước khi deploy. Workflow push image `sha-<commit>` cho `linux/amd64` lên Docker Hub, rồi deploy bằng digest qua SSH dưới user `nhathao` vào `~/nhathaodev/vietgeo`. Kiểm tra `uname -m` trên VPS: cấu hình này dành cho `x86_64`. Không cài hoặc cấu hình Nginx.
 
 ### Thiết lập GitHub và SSH
 
@@ -132,40 +154,40 @@ Hai mẫu Compose truyền cấu hình pool PostgreSQL, cache RAM, log, rate lim
 ### Thứ tự khởi động
 
 - **CI/CD:** [release.sh](deploy/release.sh) pull đúng image cho `migrate` và `api`, chạy `migrate_database migrations` tới khi thành công, rồi mới cập nhật `api` và chờ `/ready`. Migration lỗi thì pipeline dừng trước bước cập nhật API. Khi chạy mẫu bằng `docker compose up` thủ công, `depends_on: service_completed_successfully` cũng giữ thứ tự này.
-- **DB trống:** chạy quy trình dưới đây một lần trên VPS sau khi xác nhận DB đích. Pipeline không tự import. Nếu chưa có dữ liệu v1/v2, `/ready` sẽ không đạt dù migration thành công.
-- **DB đang được sử dụng:** không chạy lệnh import bên dưới. Backup và diễn tập restore trước khi deploy migration có thay đổi schema; nếu schema mới không tương thích với API cũ, chủ động dừng API trong cửa sổ bảo trì trước khi chạy workflow.
+- **DB trống:** sau khi xác nhận DB đích, chạy quy trình dưới đây; không cần import riêng.
+- **DB đang được sử dụng:** sao lưu và diễn tập khôi phục trước khi deploy migration có thay đổi schema. Nếu schema mới không tương thích với API cũ, dừng API trong cửa sổ bảo trì trước khi chạy workflow.
 
 ```sh
 docker compose pull api migrate
-docker compose run --rm --no-deps migrate
-docker compose run --rm --no-deps migrate catalog_data import-all data
+docker compose run --rm --no-deps migrate migrate_database migrations
 docker compose up -d --wait api
 ```
 
 Sau deploy, kiểm tra `docker compose ps api` và `curl --fail http://127.0.0.1:3000/ready` trên VPS (đổi cổng nếu đã chỉnh `HTTP_PORT`).
 
-### Lệnh tắt với Bun
+## Lệnh tắt với Bun
 
-Nếu đã cài Bun, chạy từ thư mục gốc dự án. Không cần `bun install`. `bun run ready` đọc `APP_HOST`/`APP_PORT` từ `.env` ở thư mục gốc (biến môi trường của tiến trình được ưu tiên hơn); không cấu hình thì dùng mặc định local `127.0.0.1:3000`.
+Chạy từ thư mục gốc dự án. Không cần `bun install`. `bun run ready` đọc `APP_HOST`/`APP_PORT` từ `.env` (biến môi trường của tiến trình được ưu tiên hơn); mặc định dùng `127.0.0.1:3000`.
 
 | Khi nào dùng | Lệnh Bun | Lệnh trực tiếp |
 |---|---|---|
 | Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
 | Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
-| Kiểm tra API đã sẵn sàng | `bun run ready` | `Invoke-RestMethod http://127.0.0.1:3000/ready` (thay `3000` bằng `APP_PORT` trong `.env` nếu khác mặc định) |
-| Chạy migrations rồi nạp v1 và v2 | `bun run dataset:import` | `bun scripts/import-all.js` |
+| Kiểm tra API đã sẵn sàng | `bun run ready` | `curl --fail-with-body http://127.0.0.1:3000/ready` (PowerShell: `curl.exe`) |
+| Cập nhật schema và nạp danh mục ban đầu | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
 | Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
-| Kiểm tra code sau khi sửa | `bun check` | `cargo check --locked --all-targets --target-dir target/check` |
-| Chạy test | `bun run test` | `cargo test --locked` |
-| Cập nhật schema khi có migration mới | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
+| Kiểm tra nhanh code | `bun run check` | `cargo check --locked --all-targets --target-dir target/check` |
+| Kiểm tra định dạng | `bun run fmt:check` | `cargo fmt --all -- --check` |
+| Chạy Clippy như CI | `bun run lint` | `cargo clippy --locked --all-targets --all-features -- -D warnings` |
+| Chạy test không cần PostgreSQL riêng | `bun run test` | `cargo test --locked --all-features` |
+| Build release mà không chạy API | `bun run build` | `cargo build --locked --release` |
+| Đo API đang chạy | `bun run bench [<url> [<case>...]]` | `bun scripts/bench.js [<url> [<case>...]]` |
 
-`bun check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
-
-`bun run dataset:import --data <dir>` dùng thư mục chứa `v1/` và `v2/` thay cho `data/`. Thêm `--dry-run` để chỉ in lệnh hoặc `--skip-migrate` nếu DB đích đã có schema hiện hành. `bunfig.toml` tắt tự động nạp `.env` của Bun để các script dùng đúng cơ chế cấu hình của VietGeo như khi chạy Cargo trực tiếp.
+`bun run check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
 
 ### Đồng bộ Postman local
 
-Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal. Không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
+Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal hoặc `.env` cục bộ. Biến của terminal được ưu tiên; không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
 
 ```powershell
 bun run postman:sync --dry-run
@@ -179,13 +201,17 @@ bun run postman:watch
 
 Chạy các lệnh từ thư mục gốc, sau migrations, với `DATABASE_URL` của PostgreSQL đích. CLI chỉ dùng tệp cục bộ và PostgreSQL; không tải dữ liệu từ website nguồn. Lệnh nạp cần kết nối PostgreSQL trực tiếp có quyền ghi; lệnh xuất cần quyền đọc DB và quyền ghi tệp. API không chạy migration hoặc import khi khởi động.
 
-Cả năm tệp JSON dùng cùng bảy trường với hai bảng đơn vị PostgreSQL. Chỉ v2 có trường bổ sung:
+Không cần lệnh seed riêng. `bun run migrate` chạy toàn bộ `migrations/` theo số phiên bản: tạo schema, nạp dữ liệu chuyển đổi (`0014`), rồi nạp danh mục v1 (`0015`) và v2 (`0016`). Hai migration danh mục chỉ nạp khi bảng đơn vị tương ứng còn trống.
 
-| Tệp nguồn và tệp xuất | Trường bổ sung |
+Bộ tệp này dành cho DB mới hoặc DB có lịch sử tương thích qua `0014`. Không dùng để nâng cấp tại chỗ DB đã chạy seed `0020`–`0021` từ thư mục cũ, hoặc DB đã dùng `0015` cho schema địa chỉ. SQLx sẽ từ chối lịch sử khác; không sửa `_sqlx_migrations` để vượt kiểm tra.
+
+Định dạng JSON dành cho nhập/xuất dùng cùng bảy trường với hai bảng đơn vị PostgreSQL. Chỉ v2 có trường bổ sung:
+
+| Tệp nhập/xuất | Trường bổ sung |
 |---|---|
-| `data/v1/{provinces,districts,wards}.json` | Không có |
-| `data/v2/provinces.json` | `reported_child_count` — tổng số xã, phường và đặc khu trực thuộc theo nguồn |
-| `data/v2/wards.json` | `postal_code`, `area_km2`, `reported_population`, `source_citation` |
+| `v1/{provinces,districts,wards}.json` | Không có |
+| `v2/provinces.json` | `reported_child_count` — tổng số xã, phường và đặc khu trực thuộc theo nguồn |
+| `v2/wards.json` | `postal_code`, `area_km2`, `reported_population`, `source_citation` |
 
 | Trường chung | Ý nghĩa |
 |---|---|
@@ -201,13 +227,15 @@ Cả năm tệp JSON dùng cùng bảy trường với hai bảng đơn vị Pos
 
 Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồn v2, mốc bao phủ văn bản của dữ liệu gốc và kết quả đối chiếu với Cục Thống kê.
 
-### Nạp danh mục
+### Nạp danh mục từ JSON bên ngoài
+
+Chỉ dùng khi chủ động thay danh mục hiện có trên DB đã chạy migrations. Nếu dùng dữ liệu có sẵn trong dự án, chỉ cần `bun run migrate`.
 
 ```sh
-bun run dataset:import
+cargo run --locked --bin catalog_data -- import-all ./catalog-export
 ```
 
-Lệnh chạy migrations rồi gọi `catalog_data import-all data`. PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
+PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
 
 ### Xuất danh mục từ PostgreSQL
 
@@ -217,7 +245,7 @@ Cần nạp đủ hai danh mục trước khi xuất. Chọn một đường d�
 cargo run --locked --bin catalog_data -- export ./exported-catalogs
 ```
 
-Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số xã báo cáo, rồi chuẩn bị đủ năm tệp JSON (sắp theo mã) ở thư mục tạm cạnh đích trước khi công bố bằng một thao tác đổi tên. Không ghi đè `data/` hay bộ đã công bố, không xuất manifest và không thay đổi DB. Chỉ đưa bộ mới vào quy trình tiêu thụ sau khi lệnh trả thành công. Chọn tên đích mới trong thư mục do bên xuất quản lý; không tạo đường dẫn đó song song từ công cụ khác. Thiếu cấu hình DB làm CLI trả lỗi exit `1` thay vì panic.
+Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số xã báo cáo, rồi chuẩn bị đủ năm tệp JSON (sắp theo mã) ở thư mục tạm cạnh đích trước khi công bố bằng một thao tác đổi tên. Không ghi đè bộ đã công bố, không xuất manifest và không thay đổi DB. Chỉ đưa bộ mới vào quy trình tiêu thụ sau khi lệnh trả thành công. Chọn tên đích mới trong thư mục do bên xuất quản lý; không tạo đường dẫn đó song song từ công cụ khác. Thiếu cấu hình DB làm CLI trả lỗi exit `1` thay vì panic.
 
 ### Nâng cấp PostgreSQL
 
@@ -237,11 +265,11 @@ Migration `0011` đồng bộ tên cột với dataset: `type_key` → `type`, `
    cargo run --locked --bin migrate_database -- migrations
    ```
    Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận migration `0012` trong `_sqlx_migrations` trước khi khởi động binary API mới. Không cần nạp lại danh mục để dùng `local=en`. Kiểm tra `/ready` cùng các yêu cầu đại diện cho v1 và v2 trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Nếu cần quay về schema cũ sau commit, khôi phục bản sao lưu vào DB riêng, xác minh rồi mới chuyển lưu lượng về binary cũ và DB đã khôi phục.
+4. Xác nhận `0014` (dữ liệu chuyển đổi) và `0015`–`0016` (seed danh mục) trong `_sqlx_migrations` trước khi khởi động API mới. Kiểm tra `/ready` cùng các yêu cầu đại diện của v1, v2 và API chuyển đổi trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Runner chỉ tiến, không gỡ các migration đã áp dụng. Nếu DB có migration ngoài bộ hiện tại, không xóa lịch sử theo dõi; khôi phục bản sao lưu phù hợp hoặc dựng lại vào DB riêng và xác minh trước khi chuyển lưu lượng.
 
 ## Endpoint
 
-Tất cả đều là `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết bộ lọc, schema và lỗi.
+Các endpoint tra cứu dưới đây dùng `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết bộ lọc, schema và lỗi.
 
 | Tài nguyên | V1 trước 01/07/2025 | V2 từ 01/07/2025 |
 |---|---|---|
@@ -253,19 +281,21 @@ Tất cả đều là `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/a
 | Danh sách cấp xã | `/api/v1/w/` | `/api/v2/w/` |
 | Chi tiết cấp xã | `/api/v1/w/{code}` | `/api/v2/w/{code}` |
 
-Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Tra cứu theo mã trả mảng có đúng một phần tử; mã không tồn tại vẫn trả `404`. Đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con tương ứng.
+Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Tra cứu chi tiết nhận cả mã lẫn slug ở đường dẫn: theo mã trả mảng có đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp vẫn trả `404`. Đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con tương ứng.
 
 Mọi endpoint danh mục nhận `?local=vn|en`. Bỏ `local` tương đương `local=vn`: giữ nguyên mã, tên và slug. **Giá trị `type` mặc định nay là nhãn tiếng Việt** (ví dụ `Phường` thay vì `ward`), không đổi tên trường JSON. `local=en` trả tên và nhãn loại tiếng Anh, tạo slug từ tên tiếng Anh. Bộ lọc `type` và tệp dataset vẫn dùng khóa kỹ thuật như `ward`.
 
 Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness cho cả hai danh mục), `/docs` và `/openapi.yaml`.
 
+[Chuyển đổi địa chỉ có căn cứ](docs/api/conversion.md): `POST /api/cv/old-to-new` và `POST /api/cv/new-to-old` chỉ trả mảng địa chỉ đích cho API gateway (trạng thái ở header `X-Conversion-Status`). Cả hai nhận `local=vn|en` và mã hành chính dạng chuỗi trong body JSON; không tự chọn đích cho xã bị chia.
+
 ## Cấu hình và vận hành
 
 - **Log:** terminal `stderr` và `logs/vietgeo-api`; `LOG_LEVEL=trace|debug|info|warn|error`. Access logs có target `vietgeo_api::access`; PowerShell: `Get-Content logs/vietgeo-api -Wait | Select-String 'vietgeo_api::access'`. Tra lỗi theo `X-Request-ID`. Rotation theo `LOG_MAX_SIZE_MB` (mặc định 10 MiB, giữ nguyên dòng cắt ngưỡng), lưu `LOG_MAX_FILES` file tính cả file active; archive có đuôi thời gian. Mỗi process dùng thư mục log riêng. `Ctrl+C`/Unix `SIGTERM` dừng nhận request, drain và flush log.
 - **PostgreSQL:** là nguồn dữ liệu của mọi endpoint danh mục. Giới hạn pool, timeout kết nối lúc khởi động và timeout lấy kết nối từ pool được cấu hình riêng. Nếu không kết nối được lúc khởi động, API thoát; kiểm tra service, host/port, role và `DATABASE_URL`. Với lỗi `FATAL: password authentication failed for user "..."`, kiểm tra mật khẩu và URL-encoding trong `DATABASE_URL`; thử kết nối bằng `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. Nếu DB mất trong khi chạy, `/health` vẫn trả `200` và `/ready` trả `503 NOT_READY`. `/ready` cũng trả `503 NOT_READY` nếu chưa có dữ liệu v1 hoặc v2.
-- **Cache danh mục:** bốn GET lớn (cây và danh sách xã/phường không lọc của mỗi phiên bản) tái sử dụng JSON trong tiến trình cho mặc định và `local=vn`, nhưng luôn kiểm tra thế hệ dữ liệu với PostgreSQL trước. `local=en` không dùng cache này. `CATALOG_CACHE_TTL_SECONDS=300`; dùng `0` để tắt. Chỉ thay danh mục qua importer nếu đang bật cache; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
+- **Snapshot danh mục trong RAM:** khi bật cache, tree/list/detail/path của v1/v2 ở cả `vn` và `en` đọc từ snapshot bất biến, không chạy SQL cho từng request. `CATALOG_REFRESH_INTERVAL_MS=1000` gom kiểm tra `MAX(id)` theo từng phiên bản; dữ liệu sau import có thể trễ tối đa khoảng interval cộng thời gian nạp. Đặt interval `0` để kiểm tra generation mỗi request. `CATALOG_CACHE_TTL_SECONDS=300`; đặt `0` để tắt snapshot và đọc trực tiếp PostgreSQL. Không phục vụ snapshot cũ khi lần kiểm tra/nạp DB thất bại; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
 - **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
-- **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có một slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
+- **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có bốn slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
 
 ### Xem thống kê cache RAM
 
@@ -275,7 +305,18 @@ Không dùng Redis Insight. Đọc mục `cache` của file giám sát (đườn
 (Get-Content .\logs\vietgeo-log-health.json -Raw | ConvertFrom-Json).cache | ConvertTo-Json -Depth 3
 ```
 
-Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, `v1_wards`, `v2_tree`, `v2_wards`. File cập nhật khoảng một giây khi counter đổi; số liệu reset theo process khi restart. Tỷ lệ là `null` nếu chưa có lượt tra cache. Request đi thẳng DB hoặc cache bị tắt không tính vào tỷ lệ. Miss vẫn tính khi tải dữ liệu thất bại; xem [quy tắc đếm](docs/architecture/api.md#đường-đọc-và-hiệu-năng).
+Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, `v1_wards`, `v2_tree`, `v2_wards`. File cập nhật khoảng một giây khi counter đổi; số liệu reset theo process khi restart. Tỷ lệ là `null` nếu chưa có lượt tra cache. Request đi thẳng DB hoặc cache bị tắt không tính vào tỷ lệ; xem [quy tắc đếm](docs/architecture/api.md#đường-đọc-và-hiệu-năng).
+
+### Benchmark HTTP
+
+Build và chạy binary **release** trên cùng máy/DB cần đo, warm up rồi chạy từng case ở concurrency `1,10,50`. Ví dụ ba lần lặp, mỗi lần 30 giây:
+
+```powershell
+$env:BENCH_REPEATS = "3"
+bun run bench http://127.0.0.1:3000 v1-tree-vn v1-w v1-w-parent v1-w-sort-name v2-w v1-w-detail head-v1-tree
+```
+
+`bun run bench --list` liệt kê các case. Bỏ URL để dùng `http://127.0.0.1:3000`; bỏ tên case để đo tất cả. Kết quả gồm p50/p95/p99, RPS, số byte body nhận được, lỗi 5xx hoặc lỗi kết nối/đọc body, và lượt 429. Mỗi lượt đo ngừng gửi request mới khi đạt `BENCH_DURATION_MS` (mặc định 30 giây) hoặc `BENCH_MIN_REQUESTS` (mặc định 10.000 lượt gửi); request đang chạy có timeout 15 giây. Khi đo nhanh, giảm hai ngưỡng này và đặt `BENCH_CONCURRENCY=1`, `BENCH_WARMUP_MS=0`. Giữ nguyên rate limit/access log khi đo để đối chiếu production; không so số đo debug với release hoặc với cấu hình DB khác.
 
 ### Trước khi mở public
 
@@ -290,10 +331,10 @@ Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) đ�
 ## Kiểm tra
 
 ```sh
-cargo fmt --check
-cargo check --locked --all-targets --target-dir target/check
-cargo clippy --locked --all-targets
-cargo test --locked
+bun run fmt:check
+bun run check
+bun run lint
+bun run test
 ```
 
 Acceptance test PostgreSQL dùng **database mới, riêng biệt**, tên `vietgeo_verify`, trên một IP loopback tường minh. Tạo thư mục tạm bên ngoài repo, cấu hình `VIETGEO_TEST_DATABASE_URL` và `VIETGEO_TEST_SCRATCH`. Không dùng database project. Chạy:
@@ -304,7 +345,14 @@ cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --noca
 
 ## Cấu trúc
 
-`src/modules/` router và các module API; `src/server.rs` vòng đời server; `src/middleware/` chính sách HTTP; `src/logging.rs` logging; `src/config/` và `src/database/` cấu hình/pool; `src/response/` envelope và validation; `src/bin/` CLI; `migrations/` schema; `data/` nguồn và bản xuất danh mục; `scripts/` script Bun (đọc API, nạp cả hai danh mục, đồng bộ Postman); `tests/` acceptance. Xem [kiến trúc vận hành](docs/architecture/api.md).
+- `src/modules/`: `router.rs` ghép API danh mục (`catalog/`), chuyển đổi (`conversion/`), trạng thái (`health/`) và tài liệu (`documentation/`).
+- `src/server.rs`, `config/`, `database/`, `logging/`: vòng đời tiến trình, cấu hình, kết nối và quan sát.
+- `src/middleware/`, `response/`: chính sách HTTP và phản hồi lỗi dùng chung.
+- `src/bin/`, `scripts/`: lệnh vận hành, nhập/xuất, đồng bộ Postman và benchmark.
+- `migrations/`: toàn bộ lịch sử SQLx, gồm cả cấu trúc và dữ liệu ban đầu. Không đổi tiền tố phiên bản hoặc nội dung SQL đã áp dụng.
+- `tests/postgres_dataset/`: các kịch bản acceptance, chạy qua `tests/postgres_dataset.rs`.
+
+Xem [bản đồ vị trí cần sửa theo từng chức năng](docs/architecture/api.md#sửa-api-ở-đâu).
 
 ## Giấy phép dữ liệu
 

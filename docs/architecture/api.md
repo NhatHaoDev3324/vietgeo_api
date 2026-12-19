@@ -9,28 +9,25 @@ flowchart LR
     I[Migration và importer CLI] --> P
 ```
 
-`server.rs` lắp config, logging, PostgreSQL và HTTP; `main.rs` chỉ khởi động runtime. `src/modules/mod.rs` lắp các router theo module.
+`src/main.rs` khởi động runtime; `src/server.rs` lắp cấu hình, logging, pool và HTTP. `src/modules/router.rs` ghép các route theo chức năng. `src/middleware/` xử lý chính sách HTTP dùng chung; `src/response/` giữ hợp đồng lỗi.
 
 ## Sửa API ở đâu?
 
-- `src/modules/v1/`: danh mục lịch sử theo cây tỉnh → huyện → xã.
-- `src/modules/v2/`: danh mục hiện hành theo cây tỉnh → xã.
-- `src/modules/app_check/`: `/`, `/health` và `/ready`.
-
-Ba module có cùng bố cục:
-
-| Tệp | Trách nhiệm |
+| Việc cần sửa | Vị trí |
 |---|---|
-| `mod.rs` | Khai báo module, URL và phương thức HTTP |
-| `handler.rs` | Đọc request, gọi service, trả response |
-| `service.rs` | Xử lý nghiệp vụ và điều phối truy xuất dữ liệu |
-| `repository.rs` | Truy vấn PostgreSQL |
-| `model.rs` | Kiểu và hằng nội bộ của module |
-| `dto.rs` | Cấu trúc JSON của module |
+| Route v1/v2; tham số và lỗi xác thực danh mục | `modules/catalog/router.rs`, `dto.rs`, `query.rs` |
+| Thứ tự xử lý tra cứu, lỗi danh mục rỗng, chọn snapshot hay PostgreSQL | `modules/catalog/service.rs` |
+| SQL danh mục, cấu trúc cây và đường dẫn riêng từng phiên bản | `modules/catalog/v1/` và `v2/`: `repository.rs`, `projection.rs`, `dto.rs` |
+| Làm mới snapshot, chỉ mục trong RAM, giới hạn cache JSON | `modules/catalog/snapshot/`: `store.rs`, `mod.rs`, `response_cache.rs` |
+| Chuyển đổi địa chỉ | `modules/conversion/`; câu SQL chính ở `lookup_addresses.sql` |
+| `/`, `/health`, `/ready` | `modules/health/` |
+| Swagger UI và OpenAPI | `modules/documentation/`, hợp đồng ở `docs/api/openapi.yaml` |
 
-`src/modules/catalog/` chỉ chứa phần dùng chung của v1/v2. Sửa cấu trúc tham số HTTP ở `catalog/dto.rs`, sửa quy tắc kiểm tra tham số ở `catalog/query.rs`; kiểu danh mục, trợ giúp SQL và cache cũng nằm trong thư mục này. `src/modules/documentation/` phục vụ OpenAPI và Swagger UI; module này không có tầng truy cập dữ liệu.
+Tên file và thư mục Rust dùng `snake_case`. `mod.rs` khai báo và giới hạn những gì module công khai; `router.rs` đăng ký phương thức/URL; `handler.rs` đọc HTTP và gọi `service.rs`; `repository.rs` truy vấn PostgreSQL. Dùng `model.rs` cho kiểu nội bộ và `dto.rs` cho dữ liệu trao đổi. Chỉ tạo các lớp một chức năng cần: ví dụ module tài liệu không có service hoặc repository.
 
-V1 và v2 dùng chung hợp đồng lỗi trong `src/response/`. Tất cả phản hồi thành công của v1/v2 là mảng JSON trực tiếp; tra cứu theo mã trả đúng một phần tử. Đối tượng đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con. Không có phân trang.
+Cấu hình ở `src/config/`, kết nối PostgreSQL ở `src/database/`, logging và báo cáo sức khỏe ở `src/logging/`. Bài chạy đầu-cuối `tests/postgres_dataset.rs` điều phối các kịch bản schema, dữ liệu và HTTP trong `tests/postgres_dataset/`.
+
+V1 và v2 dùng chung hợp đồng lỗi trong `src/response/`. Tất cả phản hồi thành công của v1/v2 là mảng JSON trực tiếp; tra cứu chi tiết nhận cả mã lẫn slug ở đường dẫn: theo mã trả đúng một phần tử, theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần. Đối tượng đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con. Không có phân trang.
 
 ## Hai danh mục PostgreSQL
 
@@ -45,16 +42,23 @@ V1 và v2 dùng chung hợp đồng lỗi trong `src/response/`. Tất cả ph�
 
 Các trường v2 bổ sung giữ cùng tên khi xuất JSON từ các bảng chuẩn hóa: `province_details_v2.reported_child_count`; `ward_details_v2.postal_code`, `area_km2`, `reported_population`; và `legal_documents_v2.source_citation`. Các khóa nội bộ `unit_id` và `legal_document_id` liên kết hồ sơ, không xuất ra JSON. API không trả các trường bổ sung.
 
-`catalog_data import-all data` nạp lần lượt `data/v1/` và `data/v2/`, mỗi danh mục trong một giao dịch riêng. `catalog_data export` đọc cùng một snapshot PostgreSQL và công bố cả bộ tệp ở một đường dẫn mới sau khi ghi xong; không xuất manifest. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
+`migrations/` là thư mục SQLx duy nhất. `migrate_database migrations` chạy theo số phiên bản: thay đổi schema, nạp dữ liệu chuyển đổi ở `0014`, nạp danh mục ban đầu ở `0015_seed_administrative_catalog_v1.sql` và `0016_seed_administrative_catalog_v2.sql`. Hai tệp nạp danh mục chỉ ghi khi bảng tương ứng trống. Việc đánh lại số seed không tương thích với DB đã áp dụng `0020`–`0021` hoặc đã dùng `0015` cho schema địa chỉ. Xem [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql) trước khi chọn DB đích.
+
+`src/bin/catalog_data/` xử lý riêng bộ JSON bên ngoài: `dataset.rs` định nghĩa cấu trúc và tên tệp, `import.rs` thay mỗi danh mục trong một giao dịch, `export.rs` đọc cùng một snapshot PostgreSQL và công bố bộ tệp hoàn chỉnh ở một đường dẫn mới. Xem [quy trình nạp và xuất](../../README.md#nạp-và-xuất-dữ-liệu) và [nâng cấp PostgreSQL](../../README.md#nâng-cấp-postgresql).
+
+## Quan hệ chuyển đổi hành chính
+
+`administrative_conversion_units` lưu định danh tại hai danh mục đã đối chiếu. `administrative_conversion_edges` liên kết mã v1 và v2 nhiều-nhiều và trỏ tới `administrative_conversion_sources`. Khóa cặp mã loại bỏ đích trùng; chỉ mục theo mã cũ và mã mới phục vụ hai hướng. Hồ sơ tách khỏi vòng lặp thay toàn bộ các bảng tra cứu khi import. Khi đọc, API kiểm tra mã, cấp, tên đầy đủ và cấp cha của hồ sơ với danh mục đang nạp; một mã tái sử dụng không tự tạo quan hệ. API gateway chỉ nhận mảng địa chỉ đích qua `/api/cv/*` (không kèm quan hệ/căn cứ trong dữ liệu đối chiếu). Xem [nguồn và phạm vi](../api/conversion.md#nguồn-và-phạm-vi).
 
 ## Đường đọc và hiệu năng
 
-- Cache trong tiến trình chỉ giữ JSON thành công của GET cây và danh sách xã/phường mặc định của v1/v2. Các bộ lọc, `sort=name`, chi tiết, HEAD và probe đọc trực tiếp PostgreSQL. Cache có bốn ô theo phiên bản/route, tối đa 1 MiB mỗi ô; cùng một ô chỉ có một yêu cầu dựng lại tại một thời điểm. V2 chưa được nạp trả `503 DATASET_UNAVAILABLE`.
-- Mỗi lượt dùng cache kiểm tra `MAX(id)` qua khóa chính PostgreSQL. Mỗi lần import thay toàn bộ danh mục bằng ID tự sinh mới trong một giao dịch, nên request bắt đầu sau commit không dùng kết quả cũ. TTL chỉ giới hạn thời gian tái sử dụng kết quả cùng thế hệ (mặc định 300 giây; đặt `CATALOG_CACHE_TTL_SECONDS=0` để tắt). Không phục vụ cache cũ khi lỗi DB. Không dùng Redis hay cache HTTP. Nếu cập nhật trực tiếp SQL ngoài importer, reset sequence hoặc phục hồi DB mà vẫn chạy API, phải tắt cache trước hoặc khởi động lại mọi replica.
-- Thống kê RAM nằm trong `LOG_DIRECTORY/vietgeo-log-health.json`, mục `cache`: tổng `hits`, `misses`, `hit_rate_percent` và theo bốn slot `v1_tree`, `v1_wards`, `v2_tree`, `v2_wards`. Monitor cập nhật khoảng một giây khi số liệu đổi; không ghi file hay log INFO cho mỗi request. Counter độc lập mỗi process, reset khi restart, không reset khi TTL hết hoặc import. Tỷ lệ là `100 × hits / (hits + misses)`, `null` khi chưa có lượt tra cache.
-- Hit chỉ tính khi thực sự tái sử dụng JSON. Miss tính khi request đủ điều kiện cache nhưng không có dữ liệu dùng được, kể cả load/serialize thất bại; không có nghĩa đã ghi cache thành công. Request bypass (bộ lọc, chi tiết, HEAD, cache tắt) và lỗi đọc thế hệ DB không tính hit/miss. Request chờ single-flight được tính hit nếu tái sử dụng kết quả vừa nạp. Snapshot đồng thời mang tính quan sát, không phải số liệu tính phí.
-- Mã và quan hệ cha dùng index. V1 lọc danh sách cấp xã theo tỉnh qua cấp huyện; v2 lọc theo tỉnh cha. Khi danh mục đã được nạp, mã cha đúng định dạng nhưng không tồn tại cho kết quả `[]`, không phải `404`.
-- Mỗi cây đọc dữ liệu có thứ tự từ một câu SQL và ghép các nhánh theo quan hệ FK, không truy vấn cho từng node. Cấp hoặc thứ tự dòng vi phạm bất biến trả lỗi nội bộ thay vì panic. Tìm tên là so khớp chuỗi con có phân biệt dấu, không phân biệt hoa/thường; có thể quét hàng của danh mục. Chỉ cân nhắc index `pg_trgm` nếu đo được điểm nghẽn trên dữ liệu thực.
+- Khi `CATALOG_CACHE_TTL_SECONDS` khác `0`, mỗi phiên bản có một snapshot bất biến theo generation cho cả `vn` và `en`. Loader dùng chính biểu thức PostgreSQL của SQL fallback cho tên, tên đầy đủ, nhãn loại, slug và khóa sort; Rust không tự viết lại chuyển ngữ hoặc slug. Tree/list/detail/path và HEAD dùng snapshot; v2 rỗng vẫn trả `503 DATASET_UNAVAILABLE`.
+- Snapshot có chỉ mục theo cấp, mã, cha, slug và loại kỹ thuật. V1 lọc xã theo tỉnh qua chỉ mục huyện; các điều kiện kết hợp bằng AND. Sort theo mã hoặc khóa tên đã được PostgreSQL tính; thứ tự cây giữ nguyên thứ tự SQL. Chuỗi tổ tiên được dựng sẵn cho `/path`.
+- JSON thành công được serialize một lần và tái sử dụng theo khóa gồm method, cấp, toàn bộ filter/sort và route; phiên bản, locale và generation nằm trong snapshot sở hữu khóa. Mỗi snapshot giới hạn 128 response và tổng 16 MiB JSON; khi đầy dọn cache rồi chèn, payload quá giới hạn không được cache. Đổi generation loại bỏ toàn bộ snapshot và response cache cũ. Lỗi không được cache.
+- `CATALOG_REFRESH_INTERVAL_MS` mặc định `1000`: trong cửa sổ này request dùng RAM, không truy vấn DB. Hết cửa sổ, một khóa single-flight theo phiên bản kiểm tra `MAX(id)` một lần; nếu generation đổi, chưa có snapshot hoặc hết TTL thì nạp đồng thời cả hai locale rồi thay snapshot nguyên khối. Interval `0` kiểm tra generation mỗi request. Sau import, dữ liệu mới có thể trễ tối đa interval cộng thời gian nạp. `CATALOG_CACHE_TTL_SECONDS=0` bypass hoàn toàn snapshot và giữ SQL trực tiếp.
+- Mỗi lần import thay toàn bộ danh mục bằng ID tự sinh mới trong một giao dịch. Lỗi generation check hoặc refresh trả lỗi DB, không phục vụ snapshot cũ cho request đó. Không dùng Redis hay cache HTTP. Nếu cập nhật trực tiếp SQL ngoài importer, reset sequence hoặc phục hồi DB mà vẫn chạy API, phải đặt interval `0`, tắt cache trước hoặc khởi động lại mọi replica.
+- Thống kê RAM nằm trong `LOG_DIRECTORY/vietgeo-log-health.json`, mục `cache`: giữ tổng `hits`, `misses`, `hit_rate_percent` và bốn slot tương thích `v1_tree`, `v1_wards`, `v2_tree`, `v2_wards`. Bốn slot đếm JSON cache của các GET cây/list xã mặc định `local=vn`; HEAD và các truy vấn khác vẫn dùng snapshot nhưng không làm tăng bốn slot này. Monitor cập nhật khoảng một giây khi số liệu đổi. Counter theo process, reset khi restart; tỷ lệ là `100 × hits / (hits + misses)`, `null` khi chưa có lượt tra.
+- Pool mặc định min 2/max 10 phục vụ refresh, SQL fallback và conversion; hot path trong cửa sổ refresh không chiếm kết nối. Không thêm index mới vì dữ liệu đã được nạp vào RAM; SQL fallback vẫn dùng các index hiện có.
 - Pool mặc định min 2/max 10, acquire mặc định 5 s (bao gồm queue, handshake và kiểm tra kết nối), timeout khởi tạo riêng 5 s; CLI dùng kết nối PostgreSQL trực tiếp. Target `sqlx::pool::acquire` có cảnh báo acquire thành công chậm (> 2 s); dùng `LOG_LEVEL=trace` ngắn hạn để lấy từng mẫu `aquired_after_secs` (tên trường SQLx), tách khỏi thời gian chạy câu SQL. Timeout acquire không có mẫu thành công. Tính tổng kết nối của các instance và dự phòng cho nhập dữ liệu và quản trị. Khởi động API không chạy migration hoặc nạp dữ liệu.
 
 ## HTTP và quan sát
@@ -64,4 +68,4 @@ Các trường v2 bổ sung giữ cùng tên khi xuất JSON từ các bảng ch
 - Monitor độc lập ghi `LOG_DIRECTORY/vietgeo-log-health.json` khi counter đổi và heartbeat mỗi 10 s. Mỗi sink có `submitted`, `written`, `queue_full`, `lost` (không ghi đủ bản ghi) và `io_errors` (gồm flush). Bản ghi đang chờ hoặc chưa xác nhận khi shutdown không được cộng vào `lost`; `written` không bảo đảm bền vững sau mất điện. Monitor không gửi sự kiện qua queue log. Mỗi process có thư mục riêng; cảnh báo heartbeat stale từ bên ngoài để phát hiện cả monitor bị kẹt hoặc filesystem hỏng.
 - Rate limit token bucket cục bộ, state giới hạn 16.384 IP; thu hồi bucket đã idle và refill đầy. Khi đầy không đuổi bucket đang hoạt động để cấp quota mới. `LOG_LEVEL=trace` bổ sung `lock_wait_ns`, đo thời gian lấy mutex, không gồm xử lý bucket. Forwarded IP chỉ nhận từ peer nằm trong CIDR tin cậy, phân tích chuỗi từ phải sang trái đến IP không tin cậy. Không tin dữ liệu malformed; vẫn dùng IP socket.
 - Sau rate limit, giới hạn đồng thời chặn sớm trước khi nhận body hoặc gọi handler. Lỗi `503 SERVER_BUSY` có `Retry-After: 1`; lỗi HTTP không được cache. HTTP deadline và giới hạn body áp dụng cả khi handler không đọc body. CORS mặc định tắt; allowlist không credentials, có `Vary`. Swagger UI dùng CSP cùng origin và bundle vendored. TLS và giới hạn kết nối/header đặt tại ingress.
-- Liveness không truy vấn DB và không dùng slot xử lý. Readiness có một slot riêng và dùng cùng PgPool với giới hạn 1 s. Nó kiểm tra có dòng cấp xã trong cả hai danh mục; các FK bảo đảm dòng đó có đủ cấp cha. Đây không phải phép kiểm tra toàn bộ số dòng. Server nghe `Ctrl+C` và `SIGTERM` (Unix) hoặc `Ctrl+Break` (Windows), ngừng nhận kết nối, drain rồi đóng PgPool và flush log.
+- Liveness không truy vấn DB và không dùng slot xử lý. Readiness có bốn slot riêng và dùng cùng PgPool với giới hạn 1 s. Nó kiểm tra có dòng cấp xã trong cả hai danh mục; các FK bảo đảm dòng đó có đủ cấp cha. Đây không phải phép kiểm tra toàn bộ số dòng. Server nghe `Ctrl+C` và `SIGTERM` (Unix) hoặc `Ctrl+Break` (Windows), ngừng nhận kết nối, drain rồi đóng PgPool và flush log.

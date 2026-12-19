@@ -1,6 +1,7 @@
 /.idea/
 /target
 /logs/
+/api-logs/
 .env
 .env.docker
 /secrets/

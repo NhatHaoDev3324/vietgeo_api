@@ -4,6 +4,16 @@ import { parseArgs } from 'node:util';
 
 const specUrl = new URL('../docs/api/openapi.yaml', import.meta.url);
 const methods = new Set(['get', 'head', 'post', 'put', 'delete', 'patch', 'options', 'trace']);
+const usage = 'Cách dùng: bun run postman:sync [--dry-run | --watch]';
+
+function findFolder(items, folderId) {
+  for (const { id, item } of items) {
+    if (!Array.isArray(item)) continue;
+    if (id === folderId) return { item };
+    const nested = findFolder(item, folderId);
+    if (nested) return nested;
+  }
+}
 
 function identity(method, url) {
   const path = url.match(/\/api\/v[12]\/[^?#]*/)?.[0];
@@ -19,8 +29,10 @@ export function planRequests(spec, folder) {
     for (const { item, request } of items) {
       if (item) collect(item);
       if (!request) continue;
-      const url = typeof request.url === 'string' ? request.url : request.url?.raw;
-      const key = url && identity(request.method, url);
+      const { url } = request;
+      const path = typeof url === 'string' ? url
+        : url?.raw || (Array.isArray(url?.path) ? `/${url.path.join('/')}` : undefined);
+      const key = path && identity(request.method, path);
       if (key) seen.add(key);
     }
   };
@@ -51,13 +63,18 @@ async function main() {
     options: {
       'dry-run': { type: 'boolean' },
       watch: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
     },
   });
+  if (values.help) {
+    console.log(usage);
+    return;
+  }
   const loadSpec = async () => Bun.YAML.parse(await Bun.file(specUrl).text());
   if (values['dry-run']) {
     if (values.watch) throw Error('Không kết hợp --dry-run và --watch.');
     const requests = planRequests(await loadSpec(), { item: [] });
-    console.log(`Dry-run: ${requests.length} endpoint từ OpenAPI; không kết nối Postman.`);
+    console.log(`Chạy thử: ${requests.length} endpoint từ OpenAPI; không kết nối Postman.`);
     for (const { method, url } of requests) console.log(`${method} ${url}`);
     return;
   }
@@ -85,7 +102,7 @@ async function main() {
   async function sync() {
     const spec = await loadSpec();
     const { collection } = await postman(`${base}/${collectionId}`);
-    const folder = collection.item.find(item => item.id === folderId && Array.isArray(item.item));
+    const folder = findFolder(collection.item ?? [], folderId);
     if (!folder) throw Error('Không tìm thấy folder đích trong collection.');
     const requests = planRequests(spec, folder);
     for (const request of requests) {

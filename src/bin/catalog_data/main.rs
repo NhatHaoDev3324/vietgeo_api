@@ -1,10 +1,10 @@
+mod dataset;
 mod export;
 mod import;
 mod validation;
 
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
-const V1_FILES: [&str; 3] = ["provinces.json", "districts.json", "wards.json"];
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 
 #[tokio::main]

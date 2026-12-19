@@ -1,40 +1,19 @@
-use std::{fs::File, io::BufReader, path::Path};
+use std::path::Path;
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Number;
 use sqlx::{Connection, types::Json};
 use vietgeo_api::{config::DatabaseConfig, database::connect_session};
 
-use super::{Result, V1_FILES, validation::check_child_counts};
+use super::{
+    Result,
+    dataset::{
+        CurrentProvince, CurrentWard, HistoricalUnit, PROVINCES, V1_FILES, WARDS, read_rows,
+    },
+    validation::check_child_counts,
+};
 
 pub(super) async fn run(dir: &Path) -> Result<()> {
     import_v1(&dir.join("v1")).await?;
     import_v2(&dir.join("v2")).await
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct HistoricalUnit {
-    level: i16,
-    code: String,
-    name: String,
-    full_name: String,
-    #[serde(rename = "type")]
-    unit_type: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    parent_code: Option<String>,
-    slug: String,
-}
-
-fn read_rows<T: DeserializeOwned>(dir: &Path, file: &str) -> Result<Vec<T>> {
-    let path = dir.join(file);
-    let input = File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let rows: Vec<T> = serde_json::from_reader(BufReader::new(input))
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    if rows.is_empty() {
-        return Err(format!("{} cannot be empty", path.display()).into());
-    }
-    Ok(rows)
 }
 
 fn check_level(file: &str, expected: i16, mut levels: impl Iterator<Item = i16>) -> Result<()> {
@@ -102,46 +81,13 @@ async fn import_v1(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct CurrentProvince {
-    level: i16,
-    code: String,
-    name: String,
-    full_name: String,
-    #[serde(rename = "type")]
-    unit_type: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    parent_code: Option<String>,
-    slug: String,
-    reported_child_count: i32,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct CurrentWard {
-    level: i16,
-    code: String,
-    name: String,
-    full_name: String,
-    #[serde(rename = "type")]
-    unit_type: String,
-    parent_code: String,
-    slug: String,
-    postal_code: String,
-    area_km2: Number,
-    #[serde(deserialize_with = "Option::deserialize")]
-    reported_population: Option<i64>,
-    source_citation: String,
-}
-
 async fn import_v2(dir: &Path) -> Result<()> {
-    let provinces: Vec<CurrentProvince> = read_rows(dir, "provinces.json")?;
-    let wards: Vec<CurrentWard> = read_rows(dir, "wards.json")?;
-    check_level("provinces.json", 1, provinces.iter().map(|unit| unit.level))?;
-    check_level("wards.json", 2, wards.iter().map(|unit| unit.level))?;
+    let provinces: Vec<CurrentProvince> = read_rows(dir, PROVINCES)?;
+    let wards: Vec<CurrentWard> = read_rows(dir, WARDS)?;
+    check_level(PROVINCES, 1, provinces.iter().map(|unit| unit.level))?;
+    check_level(WARDS, 2, wards.iter().map(|unit| unit.level))?;
     if provinces.iter().any(|unit| unit.parent_code.is_some()) {
-        return Err("provinces.json: provinces cannot have a parent_code".into());
+        return Err(format!("{PROVINCES}: provinces cannot have a parent_code").into());
     }
     let mut conn = connect_session(&DatabaseConfig::load()?).await?;
     let mut tx = conn.begin().await?;
@@ -170,8 +116,8 @@ async fn import_v2(dir: &Path) -> Result<()> {
     .bind(Json(&provinces))
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|error| format!("provinces.json: {error}"))?;
-    check_slug("provinces.json", mismatch)?;
+    .map_err(|error| format!("{PROVINCES}: {error}"))?;
+    check_slug(PROVINCES, mismatch)?;
     let mismatch = sqlx::query_as(
         "WITH input AS (
              SELECT * FROM jsonb_to_recordset($1) AS ward(
@@ -199,8 +145,8 @@ async fn import_v2(dir: &Path) -> Result<()> {
     .bind(Json(&wards))
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|error| format!("wards.json: {error}"))?;
-    check_slug("wards.json", mismatch)?;
+    .map_err(|error| format!("{WARDS}: {error}"))?;
+    check_slug(WARDS, mismatch)?;
     check_child_counts(&mut tx).await?;
     sqlx::query(
         "DELETE FROM legal_documents_v2 d

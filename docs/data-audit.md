@@ -27,7 +27,9 @@ Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 t�
 - Không có dòng trùng, mã trùng trong cùng cấp, mã thiếu/sai độ rộng, cha mồ côi hoặc số xã/phường theo tỉnh v2 bị lệch. V1 có 6 nhóm tên riêng cấp huyện và 18 nhóm tên riêng cấp xã trùng trong cùng cha nhưng khác loại và `full_name`; giữ nguyên, không dùng tên riêng làm khóa.
 - Tên tỉnh `79` là `TP. Hồ Chí Minh`, `full_name` là `Thành phố Hồ Chí Minh` trong cả dữ liệu cũ và nguồn v2 đã đối chiếu; giữ nguyên vì quy tắc loại tiền tố mới áp dụng cho wards.
 
-## Chuẩn hóa và tệp JSON
+## Chuẩn hóa và định dạng trao đổi JSON
+
+Các đường dẫn `data/` dưới đây là nguồn JSON tại thời điểm kiểm kê. Hiện bộ dữ liệu chuẩn nằm trong `migrations/0015_seed_administrative_catalog_v1.sql` và `migrations/0016_seed_administrative_catalog_v2.sql`; có thể xuất lại cùng định dạng JSON qua `catalog_data export`.
 
 | Tệp | Kết quả |
 |---|---|
@@ -40,6 +42,8 @@ Trước chuẩn hóa có 17.504 dòng đơn vị trong các tệp JSON do v2 t�
 
 Tệp ward v2 giữ `type` và `parent_code` để nhập dữ liệu và thiết lập quan hệ. Bỏ `parent_full_name` vì 3.321/3.321 dòng khớp với tên tỉnh tham chiếu. `area_km2` là số JSON. Nguồn để trống dân số của `20333` (Đặc khu Hoàng Sa); lưu `null`, không gán `0` hay suy đoán. Giữ đủ mã bưu chính, diện tích, dân số nguồn và trích dẫn trong các hồ sơ PostgreSQL, dù không trả `profile` trong API.
 
+Lưu ý cho consumer: `postal_code` không duy nhất toàn quốc (cùng mã có thể xuất hiện ở nhiều tỉnh), không dùng làm khóa. Bảy ward v2 có `name_en` chứa dấu nháy cong U+2019 (`Ea H’Leo`, `Cư M’gar`, `Ea M’Droh`, `M’Drắk`, `Cư M’ta`, `B’Lao`, `D’Ran`); giữ nguyên theo nguồn, `slug` vẫn thuần ASCII.
+
 Ví dụ v2: `00004` → `Ba Đình` / `Phường Ba Đình` / `ba-dinh`; `20333` → `Hoàng Sa` / `Đặc khu Hoàng Sa` / `hoang-sa`.
 
 ## Xác nhận sau migration
@@ -47,3 +51,16 @@ Ví dụ v2: `00004` → `Ba Đình` / `Phường Ba Đình` / `ba-dinh`; `20333
 Đã tạo và phục hồi thử bản sao lưu PostgreSQL trước khi chạy migration `0006` trên database local. Sau migration, xuất và đối chiếu từng trường của cả 14.149 đơn vị với JSON chuẩn: **0 sai lệch**. Còn đủ 34 hồ sơ tỉnh, 3.321 hồ sơ cấp xã và 34 trích dẫn; không có ward mồ côi hoặc thiếu `full_name`. Có 994 mã ward v2 bắt đầu bằng `0`, được giữ nguyên dưới dạng chuỗi. Truy vấn chi tiết ward `00004` dùng chỉ mục duy nhất `(level, code)`.
 
 Bộ acceptance kiểm tra cả DB trống và DB từ migration `0005`, tính nguyên tử khi migration/import lỗi, ràng buộc khóa và dữ liệu, cùng toàn bộ 12 endpoint v1/v2.
+
+## Đối chiếu hành chính hai chiều
+
+Đọc trực tiếp [workbook của Cục Thống kê](https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoi%C4%90VHCmoi_cu_final.xlsx), SHA-256 `213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2`. Đối chiếu bằng mã chính thức, cấp và quan hệ cha trước/sau. Khác biệt cách viết địa danh không thay mã đã kiểm chứng; tên trả về lấy từ danh mục v1/v2, không lấy từ workbook. Đối chiếu tên và loại hiện hành của v2 vẫn theo các nguồn ở trên.
+
+Seed có **10.632 cặp có căn cứ**: 63 cấp tỉnh theo Nghị quyết `202/2025/QH15`, 10.564 cấp xã và 5 huyện chuyển thành đặc khu. Các dòng workbook 426, 912, 1260, 6211, 8914 và 10030 được điều chỉnh theo văn bản và mã danh mục; seed giữ tham chiếu dòng và văn bản. Dòng 5723 dùng [Nghị định 07/NĐ-CP](https://vanban.chinhphu.vn/default.aspx?docid=83293&pageid=27160) để nối tên Hưng Yên trong v1 với Hưng Yên Nam, rồi dùng Nghị quyết `1678/NQ-UBTVQH15` cho quan hệ sang xã Yên Trung. Không dùng bản dữ liệu tổng hợp của bên thứ ba.
+
+Các trường hợp được đánh dấu `incomplete` thay vì đoán:
+
+- Dòng 4179: workbook ghi Kim Trung nhưng danh mục v1 ghi Kim Chung cho mã `12664`; không gán quan hệ với xã Hưng Hà (`12586`) từ dòng này.
+- Dòng 4748: xã Kim Đông (`14698`) nhận khu vực bãi bồi chưa có mã đơn vị hành chính nguồn. Vẫn trả các tiền thân có mã và đã đối chiếu.
+
+Các huyện không có quan hệ kế thừa trực tiếp và không phải năm huyện chuyển thành đặc khu trả `no_mapping`. Xem [hợp đồng API chuyển đổi](api/conversion.md).
