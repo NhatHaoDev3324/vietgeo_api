@@ -36,19 +36,30 @@ jobs:
         run: |
           sha=$(git rev-parse HEAD)
           merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" | jq --arg sha "$sha" \
-            '[.[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == "main" and .user.login == "github-actions[bot]" and .head.repo.full_name == .base.repo.full_name and (.head.ref | startswith("release-plz-")))] | length')
+            '[.[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == "main" and .user.login == "github-actions[bot]" and .head.repo.full_name == .base.repo.full_name and (.head.ref | test("^release/v[0-9]+\\.[0-9]+\\.[0-9]+/release-plz-[^/]+$")) and any(.labels[]; .name == "release"))] | length')
           echo "merged=$merged" >> "$GITHUB_OUTPUT"
       - name: Cài Rust stable
         if: steps.prepare.outputs.merged == '0'
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Cập nhật Release PR
+      - name: Cài cargo-binstall
         if: steps.prepare.outputs.merged == '0'
-        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
-        with:
-          command: release-pr
-          version: ${{ env.RELEASE_PLZ_VERSION }}
+        uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
+        env:
+          BINSTALL_VERSION: 1.29.0
+      - name: Cài release-plz
+        if: steps.prepare.outputs.merged == '0'
+        run: cargo-binstall "release-plz@$RELEASE_PLZ_VERSION" --strategies=crate-meta-data,compile --no-confirm
+      - name: Cấu hình Git cho bot
+        if: steps.prepare.outputs.merged == '0'
+        uses: release-plz/git-config@59144859caf016f8b817a2ac9b051578729173c4
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Cập nhật Release PR theo phiên bản
+        if: steps.prepare.outputs.merged == '0'
+        env:
+          GIT_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-pr.py prepare
 
   release:
     if: >-
@@ -56,7 +67,8 @@ jobs:
       github.event.pull_request.merged &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'github-actions[bot]' &&
-      startsWith(github.event.pull_request.head.ref, 'release-plz-') &&
+      startsWith(github.event.pull_request.head.ref, 'release/v') &&
+      contains(github.event.pull_request.head.ref, '/release-plz-') &&
       contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -69,6 +81,10 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Kiểm tra phiên bản trong tên nhánh
+        env:
+          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: python3 scripts/release-pr.py verify "$RELEASE_BRANCH"
       - name: Cài Rust stable
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Tạo Git tag và GitHub Release

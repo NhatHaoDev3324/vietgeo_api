@@ -32,6 +32,16 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Kiểm tra phiên bản trong tên nhánh Release PR
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login == 'github-actions[bot]' &&
+          startsWith(github.event.pull_request.head.ref, 'release/v') &&
+          contains(github.event.pull_request.head.ref, '/release-plz-')
+        env:
+          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: python3 scripts/release-pr.py verify "$RELEASE_BRANCH"
       - name: Cài Rust
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
       - name: Kiểm tra format và Clippy
