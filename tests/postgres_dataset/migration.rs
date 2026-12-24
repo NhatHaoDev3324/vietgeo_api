@@ -27,6 +27,7 @@ const SEED_MIGRATIONS: [&str; 2] = [
     "0015_seed_administrative_catalog_v1.sql",
     "0016_seed_administrative_catalog_v2.sql",
 ];
+const INDEX_MIGRATIONS: [&str; 1] = ["0017_add_catalog_slug_indexes.sql"];
 const PRE_SEED_VERSION: usize = 14;
 pub(super) const V1_FILES: [&str; 3] = ["provinces.json", "districts.json", "wards.json"];
 pub(super) const V2_FILES: [&str; 2] = ["provinces.json", "wards.json"];
@@ -72,7 +73,10 @@ pub(super) fn stage_pre_seed(migrations: &Path, scratch: &Path) -> PathBuf {
 }
 
 fn assert_seed_tracking(rows: &[TrackingRow], pre_seed: &[TrackingRow]) {
-    assert_tracking(rows, pre_seed.len() + SEED_MIGRATIONS.len());
+    assert_tracking(
+        rows,
+        pre_seed.len() + SEED_MIGRATIONS.len() + INDEX_MIGRATIONS.len(),
+    );
     assert_eq!(&rows[..pre_seed.len()], pre_seed);
 }
 
@@ -162,7 +166,7 @@ pub(super) async fn assert_catalog_schema(db: &mut PgConnection) {
          WHERE table_schema = 'public' AND table_name IN ('legal_documents_v2', 'province_details_v2')
          GROUP BY table_name ORDER BY table_name",
     )
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await
     .unwrap();
     assert_eq!(detail_columns.len(), 2);
@@ -176,6 +180,26 @@ pub(super) async fn assert_catalog_schema(db: &mut PgConnection) {
         assert_eq!(table, expected_table);
         assert_eq!(columns.as_slice(), expected_columns);
     }
+}
+
+pub(super) async fn assert_slug_indexes(db: &mut PgConnection) {
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname IN ('administrative_units_v1_slug_idx', 'administrative_units_v2_slug_en_idx')
+         ORDER BY indexname",
+    )
+    .fetch_all(&mut *db)
+    .await
+    .unwrap();
+    assert_eq!(
+        indexes,
+        [
+            "administrative_units_v1_slug_idx",
+            "administrative_units_v2_slug_en_idx"
+        ],
+        "catalog slug indexes missing"
+    );
 }
 
 pub(super) async fn historical_rows(db: &mut PgConnection, level: i16) -> Vec<Value> {
@@ -440,6 +464,7 @@ pub(super) async fn check_upgrade(
         "seed changed an existing catalog"
     );
     assert_catalog_schema(db).await;
+    assert_slug_indexes(db).await;
 
     let provinces = [
         serde_json::json!({"level":1, "code":"00", "name":"Số Không", "full_name":"Tỉnh Số Không", "type":"province",
@@ -503,6 +528,7 @@ pub(super) async fn check_fresh(
     h.migrate(migrations, 0).await;
     let installed = tracking(db).await;
     assert_seed_tracking(&installed, &schema);
+    assert_slug_indexes(db).await;
     server.wait_for_import().await;
     sql_server.wait_for_import().await;
     let data = h.scratch.path().join("seed-export");
