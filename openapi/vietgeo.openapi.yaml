@@ -1,0 +1,842 @@
+openapi: 3.1.0
+info:
+  title: VietGeo Public API
+  version: '2.0.0'
+  description: |
+    Public REST API chỉ đọc danh mục đơn vị hành chính Việt Nam.
+
+    V1 phục vụ mô hình ba cấp (tỉnh → huyện → xã) cho dữ liệu trước ngày 01/07/2025.
+    V2 phục vụ mô hình hai cấp (tỉnh → xã/phường/đặc khu) cho dữ liệu từ ngày 01/07/2025.
+
+    API chỉ đọc, không nhập dữ liệu hoặc chạy migration qua HTTP. Tất cả phản hồi có
+    header `X-Request-ID` do máy chủ sinh. Phản hồi lỗi có `Cache-Control: no-store`.
+    `429` và `503 SERVER_BUSY` có `Retry-After` tính bằng giây.
+
+    Nguồn và giấy phép dữ liệu được ghi trong README của dự án.
+
+    ## Endpoint nhóm
+
+    - **Service:** `/`, `/health`, `/ready`
+    - **Danh mục (v1):** `/api/v1/*` (3 cấp trước 01/07/2025)
+    - **Danh mục (v2):** `/api/v2/*` (2 cấp từ 01/07/2025)
+    - **Address conversion:** `/api/cv/old-to-new`, `/api/cv/new-to-old`
+
+    Mọi phản hồi 200 của v1 và v2 là mảng JSON trực tiếp, không phân trang.
+    Trường `type` trả nhãn đã bản địa hóa (ví dụ `Phường`), không phải khóa kỹ thuật (`ward`).
+  contact:
+    name: VietGeo API Support
+    url: https://github.com/NhatHaoDev3324/vietgeo_api
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: https://api.vietgeo.vn
+    description: Production server
+  - url: http://127.0.0.1:3000
+    description: Local development server
+tags:
+  - name: Service
+    description: Dịch vụ chung (trang chủ, health check, readiness check)
+  - name: Administrative units
+    description: Tra cứu danh mục đơn vị hành chính v1 và v2
+  - name: Address conversion
+    description: Chuyển đổi địa chỉ giữa danh mục v1 và v2 hai chiều
+paths:
+  /:
+    get:
+      tags: [Service]
+      operationId: getHome
+      summary: Phản hồi tương thích của endpoint gốc
+      description: Không kiểm tra PostgreSQL hoặc dữ liệu.
+      responses:
+        '200':
+          description: Phản hồi gốc.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: string, const: 'VietGeo Api' }
+                unevaluatedProperties: false
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /health:
+    get:
+      tags: [Service]
+      operationId: getHealth
+      summary: Kiểm tra tiến trình đang chạy
+      description: Không kiểm tra PostgreSQL; không áp dụng giới hạn tần suất.
+      responses:
+        '200':
+          description: Tiến trình đang chạy.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [status, version]
+                        additionalProperties: false
+                        properties:
+                          status: { type: string, const: ok }
+                          version: { type: string, description: Phiên bản ứng dụng. }
+                unevaluatedProperties: false
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /ready:
+    get:
+      tags: [Service]
+      operationId: getReadiness
+      summary: Kiểm tra dịch vụ sẵn sàng phục vụ
+      description: Kiểm tra PostgreSQL, schema và dữ liệu của cả hai danh mục. Không áp dụng giới hạn tần suất.
+      responses:
+        '200':
+          description: Dịch vụ sẵn sàng.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [status, version]
+                        additionalProperties: false
+                        properties:
+                          status: { type: string, const: ready }
+                          version: { type: string, description: Phiên bản ứng dụng. }
+                unevaluatedProperties: false
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ReadinessUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/:
+    get:
+      tags: [Administrative units]
+      operationId: getDivisionTreeV1
+      summary: Cây đơn vị hành chính ba cấp trước sáp nhập
+      description: Trả mảng nhánh tỉnh. Tỉnh, huyện và xã được xếp theo mã ở từng cấp.
+      parameters:
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/TreeV1' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/p/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getProvinceChildrenV1
+      summary: Các huyện thuộc tỉnh hoặc thành phố trước sáp nhập
+      description: Trả mảng đơn vị cấp huyện có đơn vị cha là tỉnh/thành phố {code}, sắp theo mã tăng dần. Cha tồn tại nhưng không có con trả mảng rỗng.
+      parameters:
+        - $ref: '#/components/parameters/ProvinceCodePath'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/ProvinceChildrenV1' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/d/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getDistrictChildrenV1
+      summary: Các xã, phường thuộc quận, huyện trước sáp nhập
+      description: Trả mảng đơn vị cấp xã có đơn vị cha là huyện {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều huyện khớp. Cha tồn tại nhưng không có con trả mảng rỗng.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Mã huyện 3 chữ số hoặc slug hợp lệ.
+          schema: { $ref: '#/components/schemas/DistrictCode' }
+          example: '001'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/DistrictChildrenV1' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/d/{code}/path:
+    get:
+      tags: [Administrative units]
+      operationId: getDistrictPathV1
+      summary: Chuỗi cha của đơn vị cấp huyện trước sáp nhập
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Mã huyện 3 chữ số ASCII, giữ số 0 đầu.
+          schema: { $ref: '#/components/schemas/DistrictCode' }
+          example: '001'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/AddressPathV1' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v1/w/{code}/path:
+    get:
+      tags: [Administrative units]
+      operationId: getWardPathV1
+      summary: Chuỗi cha của đơn vị cấp xã trước sáp nhập
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Mã xã 5 chữ số ASCII, giữ số 0 đầu.
+          schema: { $ref: '#/components/schemas/WardCode' }
+          example: '00008'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/AddressPathV1' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/:
+    get:
+      tags: [Administrative units]
+      operationId: getDivisionTreeV2
+      summary: Cây đơn vị hành chính hai cấp hiện hành
+      description: Trả mảng nhánh tỉnh. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã ở từng cấp.
+      parameters:
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/TreeV2' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/p/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getProvinceChildrenV2
+      summary: Các xã, phường, đặc khu thuộc tỉnh hoặc thành phố hiện hành
+      description: Trả mảng đơn vị cấp xã có đơn vị cha là tỉnh/thành phố {code}, sắp theo mã tăng dần. Cha tồn tại nhưng không có con trả mảng rỗng.
+      parameters:
+        - $ref: '#/components/parameters/ProvinceCodePath'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/ProvinceChildrenV2' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/w/{code}/path:
+    get:
+      tags: [Administrative units]
+      operationId: getWardPathV2
+      summary: Chuỗi cha của đơn vị cấp xã hiện hành
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Mã xã 5 chữ số ASCII, giữ số 0 đầu.
+          schema: { $ref: '#/components/schemas/WardCode' }
+          example: '00008'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/AddressPathV2' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/cv/old-to-new:
+    post:
+      tags: [Address conversion]
+      operationId: convertOldToNew
+      summary: Chuyển địa chỉ v1 sang danh mục v2
+      description: Tra theo đơn vị sâu nhất đã gửi. Trả mảng địa chỉ v2 có căn cứ; không tự chọn một địa chỉ khi nguồn chia tách.
+      parameters:
+        - $ref: '#/components/parameters/Local'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OldAddressRequest' }
+            example: { province_code: '96', ward_code: '32092' }
+      responses:
+        '200': { $ref: '#/components/responses/AddressConversion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ConversionValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ConversionUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/cv/new-to-old:
+    post:
+      tags: [Address conversion]
+      operationId: convertNewToOld
+      summary: Tra tiền thân của địa chỉ v2 trong danh mục v1
+      description: Tra theo mã cấp xã cùng tỉnh trực thuộc. Trả mảng địa chỉ v1 có căn cứ.
+      parameters:
+        - $ref: '#/components/parameters/Local'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAddressRequest' }
+            example: { province_code: '01', ward_code: '00004' }
+      responses:
+        '200': { $ref: '#/components/responses/AddressConversion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ConversionValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ConversionUnavailable' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+components:
+  headers:
+    RequestId:
+      description: UUIDv4 do máy chủ sinh cho phản hồi; không sử dụng giá trị gửi từ client.
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    RetryAfter:
+      description: Số giây nguyên thập phân nên chờ trước khi thử lại, làm tròn lên.
+      required: true
+      schema: { type: integer, minimum: 1 }
+    RetryAfterWhenBusy:
+      description: Chỉ có khi mã lỗi là SERVER_BUSY; số giây nên chờ trước khi thử lại.
+      schema: { type: integer, minimum: 1 }
+  parameters:
+    Local:
+      name: local
+      in: query
+      description: vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.
+      schema: { type: string, enum: [vn, en], default: vn }
+    ProvinceCodePath:
+      name: code
+      in: path
+      required: true
+      description: Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh; các đơn vị con trả về được gộp và sắp theo mã tăng dần.
+      schema: { $ref: '#/components/schemas/ProvinceCode' }
+      example: '01'
+  responses:
+    AddressConversion:
+      description: Mảng địa chỉ đích trực tiếp. Không có đích trả mảng rỗng.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        X-Conversion-Status:
+          required: true
+          description: incomplete cảnh báo mảng có thể thiếu đích chưa xác minh.
+          schema: { $ref: '#/components/schemas/ConversionStatus' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ConversionAddress' }
+    ConversionValidationError:
+      description: Sai local; body không đúng schema, mã không đúng định dạng, thiếu trường hoặc các cấp không thuộc cùng địa chỉ.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ValidationError'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: VALIDATION_ERROR }
+                      message: { const: Invalid input data }
+    ConversionUnavailable:
+      description: Ít nhất một danh mục chưa được nạp, PostgreSQL không khả dụng hoặc máy chủ hết slot.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfterWhenBusy' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/DatabaseUnavailable'
+              - $ref: '#/components/schemas/ServerBusy'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: DATASET_UNAVAILABLE }
+                      message: { const: No dataset has been published }
+    UnsupportedMediaType:
+      description: Gửi body JSON với Content-Type application/json.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: UNSUPPORTED_MEDIA_TYPE }
+    TreeV1:
+      description: Mảng nhánh tỉnh của danh mục ba cấp trước sáp nhập.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ProvinceBranchV1' }
+    TreeV2:
+      description: Mảng nhánh tỉnh của danh mục hai cấp hiện hành.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ProvinceBranchV2' }
+    ProvinceChildrenV1:
+      description: Mảng đơn vị cấp huyện thuộc tỉnh/thành phố, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp. Cha tồn tại nhưng không có con trả mảng rỗng; cha không khớp trả 404.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/DistrictUnit'
+              unevaluatedProperties: false
+    DistrictChildrenV1:
+      description: Mảng đơn vị cấp xã thuộc huyện, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều huyện khớp. Cha tồn tại nhưng không có con trả mảng rỗng; cha không khớp trả 404.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/WardUnit'
+    ProvinceChildrenV2:
+      description: Mảng đơn vị cấp xã thuộc tỉnh/thành phố, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp. Cha tồn tại nhưng không có con trả mảng rỗng; cha không khớp trả 404.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/WardUnit' }
+    AddressPathV1:
+      description: Mảng chứa đúng một chuỗi cha cấp huyện của danh mục ba cấp.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items: { $ref: '#/components/schemas/AddressPathV1' }
+    AddressPathV2:
+      description: Mảng chứa đúng một chuỗi cha cấp xã của danh mục hai cấp.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items: { $ref: '#/components/schemas/AddressPathV2' }
+    BadRequest:
+      description: Không giải mã được path, query hoặc cú pháp JSON; hoặc query có trường lạ/trùng.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: BAD_REQUEST }
+                  message: { const: Invalid request }
+    NotFound:
+      description: Đơn vị cha trong đường dẫn, đơn vị của /path hoặc đường dẫn không tồn tại.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: NOT_FOUND }
+                  message: { const: Resource not found }
+    MethodNotAllowed:
+      description: Phương thức không được hỗ trợ trên đường dẫn đã biết.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: METHOD_NOT_ALLOWED }
+                  message: { const: Method not allowed }
+    PayloadTooLarge:
+      description: Body gửi lên vượt giới hạn kích thước đã cấu hình. Các endpoint GET không yêu cầu body.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: PAYLOAD_TOO_LARGE }
+                  message: { const: Request body is too large }
+    ValidationError:
+      description: Path hoặc query giải mã được nhưng sai quy tắc giá trị.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+          example:
+            success: false
+            code: VALIDATION_ERROR
+            message: Invalid input data
+            errors:
+              local: [Use vn or en]
+    RateLimited:
+      description: Vượt giới hạn tần suất; đợi theo Retry-After trước khi thử lại.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: RATE_LIMITED }
+                  message: { const: 'Too many requests; retry later' }
+    InternalError:
+      description: Lỗi nội bộ; phản hồi không chứa dữ liệu chẩn đoán của máy chủ.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: INTERNAL_SERVER_ERROR }
+                  message: { const: An internal error occurred }
+    ServerBusy:
+      description: Máy chủ hết slot xử lý; đợi theo Retry-After trước khi thử lại.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ServerBusy' }
+    DatabaseOrServerBusy:
+      description: Không thể sử dụng PostgreSQL hoặc máy chủ hết slot xử lý.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfterWhenBusy' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/DatabaseUnavailable'
+              - $ref: '#/components/schemas/ServerBusy'
+    DatasetDatabaseOrServerBusy:
+      description: Danh mục v2 chưa được nạp, không thể sử dụng PostgreSQL hoặc máy chủ hết slot xử lý.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfterWhenBusy' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/DatabaseUnavailable'
+              - $ref: '#/components/schemas/ServerBusy'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: DATASET_UNAVAILABLE }
+                      message: { const: No dataset has been published }
+    ReadinessUnavailable:
+      description: Không thể kiểm tra readiness hoặc slot kiểm tra riêng đang bận.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { $ref: '#/components/headers/RetryAfterWhenBusy' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ServerBusy'
+              - allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - properties:
+                      code: { const: NOT_READY }
+                      message: { const: Service is not ready }
+    RequestTimeout:
+      description: Xử lý request vượt thời hạn của máy chủ.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - properties:
+                  code: { const: REQUEST_TIMEOUT }
+                  message: { const: Request processing timed out }
+  schemas:
+    SuccessEnvelope:
+      type: object
+      required: [success, code, message, data]
+      properties:
+        success: { type: boolean, const: true }
+        code: { type: string, const: SUCCESS }
+        message: { type: string, const: Request succeeded }
+    ErrorEnvelope:
+      type: object
+      required: [success, code, message]
+      additionalProperties: false
+      properties:
+        success: { type: boolean, const: false }
+        code: { type: string }
+        message: { type: string }
+    ValidationError:
+      type: object
+      required: [success, code, message, errors]
+      additionalProperties: false
+      properties:
+        success: { type: boolean, const: false }
+        code: { type: string, const: VALIDATION_ERROR }
+        message: { type: string, const: Invalid input data }
+        errors:
+          type: object
+          minProperties: 1
+          additionalProperties:
+            type: array
+            minItems: 1
+            items: { type: string }
+    DatabaseUnavailable:
+      allOf:
+        - $ref: '#/components/schemas/ErrorEnvelope'
+        - properties:
+            code: { const: DATABASE_UNAVAILABLE }
+            message: { const: Database is unavailable }
+    ServerBusy:
+      allOf:
+        - $ref: '#/components/schemas/ErrorEnvelope'
+        - properties:
+            code: { const: SERVER_BUSY }
+            message: { const: 'Server is busy; retry later' }
+    ProvinceCode:
+      type: string
+      pattern: '^[0-9]{2}$'
+      description: Mã tỉnh 2 chữ số ASCII, giữ số 0 đầu.
+      examples: ['01', '79', '96']
+    DistrictCode:
+      type: string
+      pattern: '^[0-9]{3}$'
+      description: Mã huyện chính thức của GSO, 3 chữ số ASCII, giữ số 0 đầu.
+      examples: ['001', '016', '024']
+    WardCode:
+      type: string
+      pattern: '^[0-9]{5}$'
+      description: Mã cấp xã 5 chữ số ASCII, giữ số 0 đầu.
+      examples: ['00008', '00016', '32092']
+    OldAddressRequest:
+      type: object
+      required: [province_code]
+      additionalProperties: false
+      properties:
+        province_code: { $ref: '#/components/schemas/ProvinceCode' }
+        district_code:
+          anyOf:
+            - $ref: '#/components/schemas/DistrictCode'
+            - type: 'null'
+        ward_code:
+          anyOf:
+            - $ref: '#/components/schemas/WardCode'
+            - type: 'null'
+    NewAddressRequest:
+      type: object
+      required: [province_code, ward_code]
+      additionalProperties: false
+      properties:
+        province_code: { $ref: '#/components/schemas/ProvinceCode' }
+        ward_code: { $ref: '#/components/schemas/WardCode' }
+      example:
+        province_code: '01'
+        ward_code: '00004'
+    ConversionAddress:
+      type: object
+      required: [province]
+      additionalProperties: false
+      properties:
+        province:
+          $ref: '#/components/schemas/ProvinceUnit'
+          unevaluatedProperties: false
+        district:
+          $ref: '#/components/schemas/DistrictUnit'
+          unevaluatedProperties: false
+        ward: { $ref: '#/components/schemas/WardUnit' }
+      example:
+        province:
+          code: '01'
+          name: 'Hà Nội'
+          full_name: 'Thành phố Hà Nội'
+          type: 'Thành phố'
+          slug: 'ha-noi'
+        ward:
+          code: '00008'
+          name: 'Ngọc Hà'
+          full_name: 'Phường Ngọc Hà'
+          type: 'Phường'
+          slug: 'ngoc-ha'
+    ConversionStatus:
+      type: string
+      enum: [mapped, no_mapping, incomplete]
+      description: Có quan hệ đối chiếu; không có chứng cứ; hoặc có căn cứ nhưng một phần kết quả không thể xác minh với danh mục đang nạp.
+    UnitFields:
+      type: object
+      required: [code, name, full_name, type, slug]
+      properties:
+        name: { type: string, description: Tên theo local; tiếng Anh bỏ dấu và bỏ tiền tố TP. của thành phố trực thuộc trung ương. }
+        full_name: { type: string, description: Tên có danh xưng theo local. }
+        type:
+          type: string
+          description: Nhãn loại theo local, ví dụ Phường (vn, mặc định) hoặc Ward (en), không phải khóa ward.
+        slug:
+          type: string
+          description: Dạng chuẩn hóa từ name của local đã chọn, viết thường, không dấu và không duy nhất.
+          example: ha-noi
+    ProvinceUnit:
+      $ref: '#/components/schemas/UnitFields'
+      properties:
+        code: { $ref: '#/components/schemas/ProvinceCode' }
+    DistrictUnit:
+      $ref: '#/components/schemas/UnitFields'
+      properties:
+        code: { $ref: '#/components/schemas/DistrictCode' }
+    WardUnit:
+      $ref: '#/components/schemas/UnitFields'
+      properties:
+        code: { $ref: '#/components/schemas/WardCode' }
+      unevaluatedProperties: false
+    ProvinceBranchV1:
+      $ref: '#/components/schemas/ProvinceUnit'
+      required: [districts]
+      properties:
+        districts:
+          type: array
+          items: { $ref: '#/components/schemas/DistrictBranchV1' }
+      unevaluatedProperties: false
+    DistrictBranchV1:
+      $ref: '#/components/schemas/DistrictUnit'
+      required: [wards]
+      properties:
+        wards:
+          type: array
+          items: { $ref: '#/components/schemas/WardUnit' }
+      unevaluatedProperties: false
+    ProvinceBranchV2:
+      $ref: '#/components/schemas/ProvinceUnit'
+      required: [wards]
+      properties:
+        wards:
+          type: array
+          items: { $ref: '#/components/schemas/WardUnit' }
+      unevaluatedProperties: false
+    AddressPathV1:
+      type: object
+      required: [province, district]
+      additionalProperties: false
+      properties:
+        province:
+          $ref: '#/components/schemas/ProvinceUnit'
+          unevaluatedProperties: false
+        district:
+          $ref: '#/components/schemas/DistrictUnit'
+          unevaluatedProperties: false
+        ward:
+          $ref: '#/components/schemas/WardUnit'
+          unevaluatedProperties: false
+    AddressPathV2:
+      type: object
+      required: [province, ward]
+      additionalProperties: false
+      properties:
+        province:
+          $ref: '#/components/schemas/ProvinceUnit'
+          unevaluatedProperties: false
+        ward:
+          $ref: '#/components/schemas/WardUnit'
+          unevaluatedProperties: false
