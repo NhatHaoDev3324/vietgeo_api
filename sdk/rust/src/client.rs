@@ -49,7 +49,10 @@ struct BaseClient {
 impl BaseClient {
     fn new(options: &VietGeoClientOptions) -> VietGeoResult<Self> {
         let default_headers = HeaderMap::from_iter(
-            options.extra_headers.iter().map(|(name, value)| (name.clone(), value.clone())),
+            options
+                .extra_headers
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone())),
         );
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(options.timeout_secs))
@@ -65,7 +68,11 @@ impl BaseClient {
         })
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str, local: Option<Locale>) -> VietGeoResult<T> {
+    async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<T> {
         let url = self.build_url(path, local)?;
         let response = self.client.get(url.clone()).send().await?;
         let status = response.status();
@@ -74,8 +81,8 @@ impl BaseClient {
         if status.is_success() {
             serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
         } else {
-            let body: serde_json::Value = serde_json::from_str(&body_text)
-                .unwrap_or(serde_json::json!({}));
+            let body: serde_json::Value =
+                serde_json::from_str(&body_text).unwrap_or(serde_json::json!({}));
             Err(VietGeoError::from_response(status.as_u16(), body, url))
         }
     }
@@ -95,8 +102,8 @@ impl BaseClient {
         if status.is_success() {
             serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
         } else {
-            let body: serde_json::Value = serde_json::from_str(&body_text)
-                .unwrap_or(serde_json::json!({}));
+            let body: serde_json::Value =
+                serde_json::from_str(&body_text).unwrap_or(serde_json::json!({}));
             Err(VietGeoError::from_response(status.as_u16(), body, url))
         }
     }
@@ -181,6 +188,50 @@ impl VietGeoV1 {
         let path = &format!("/api/v1/w/{}/path", urlencoding::encode(code));
         self.base.get(path, local).await
     }
+
+    /// GET /api/v1/ — Toàn bộ tỉnh (alias của tree).
+    pub async fn get_province(
+        &self,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<ProvinceBranchV1>> {
+        self.tree(local).await
+    }
+
+    /// GET /api/v1/p/{code} — Huyện thuộc tỉnh (alias của children).
+    pub async fn get_district(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<crate::types::DistrictBranchV1>> {
+        self.children(code, local).await
+    }
+
+    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của ward_path).
+    pub async fn get_ward(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV1>> {
+        self.ward_path(code, local).await
+    }
+
+    /// GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện (alias của district_path).
+    pub async fn get_district_path(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV1>> {
+        self.district_path(code, local).await
+    }
+
+    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của ward_path).
+    pub async fn get_ward_path(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV1>> {
+        self.ward_path(code, local).await
+    }
 }
 
 /// Client gọi API phiên bản v2 (2 cấp: tỉnh → xã).
@@ -238,6 +289,32 @@ impl VietGeoV2 {
     ) -> VietGeoResult<Vec<AddressPathV2>> {
         let path = &format!("/api/v2/w/{}/path", urlencoding::encode(code));
         self.base.get(path, local).await
+    }
+
+    /// GET /api/v2/ — Toàn bộ tỉnh (alias của tree).
+    pub async fn get_province(
+        &self,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<ProvinceBranchV2>> {
+        self.tree(local).await
+    }
+
+    /// GET /api/v2/p/{code} — Xã thuộc tỉnh (alias của children).
+    pub async fn get_ward(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<WardUnit>> {
+        self.children(code, local).await
+    }
+
+    /// GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của ward_path).
+    pub async fn get_ward_path(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV2>> {
+        self.ward_path(code, local).await
     }
 }
 

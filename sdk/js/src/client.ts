@@ -132,6 +132,31 @@ export class VietGeoV1 extends BaseClient {
   async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
     return this.get<AddressPathV1[]>(`/api/v1/w/${encodeURIComponent(code)}/path`, local);
   }
+
+  /** GET /api/v1/ — Toàn bộ tỉnh (alias của tree). */
+  async getProvince(local?: 'vn' | 'en'): Promise<ProvinceBranchV1[]> {
+    return this.tree(local);
+  }
+
+  /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (alias của children). */
+  async getDistrict(code: string, local?: 'vn' | 'en'): Promise<DistrictBranchV1[]> {
+    return this.children(code, local);
+  }
+
+  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của wardPath). */
+  async getWard(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
+    return this.wardPath(code, local);
+  }
+
+  /** GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện (alias của districtPath). */
+  async getDistrictPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
+    return this.districtPath(code, local);
+  }
+
+  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của wardPath). */
+  async getWardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
+    return this.wardPath(code, local);
+  }
 }
 
 /**
@@ -158,6 +183,21 @@ export class VietGeoV2 extends BaseClient {
   /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã. */
   async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV2[]> {
     return this.get<AddressPathV2[]>(`/api/v2/w/${encodeURIComponent(code)}/path`, local);
+  }
+
+  /** GET /api/v2/ — Toàn bộ tỉnh (alias của tree). */
+  async getProvince(local?: 'vn' | 'en'): Promise<ProvinceBranchV2[]> {
+    return this.tree(local);
+  }
+
+  /** GET /api/v2/p/{code} — Xã thuộc tỉnh (alias của children). */
+  async getWard(code: string, local?: 'vn' | 'en'): Promise<WardUnit[]> {
+    return this.children(code, local);
+  }
+
+  /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của wardPath). */
+  async getWardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV2[]> {
+    return this.wardPath(code, local);
   }
 }
 

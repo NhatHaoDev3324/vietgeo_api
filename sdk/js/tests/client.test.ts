@@ -138,6 +138,39 @@ describe('VietGeoV1', () => {
     const v1 = new VietGeoV1();
     await expect(v1.tree()).rejects.toBeInstanceOf(VietGeoNetworkError);
   });
+
+  it('getProvince() calls tree()', async () => {
+    const body: ProvinceBranchV1[] = [{ code: '01', name: 'Hà Nội', full_name: '', type: '', slug: '', districts: [], wards: [] }];
+    mockFetch.mockImplementation(() => okJson(body));
+    const v1 = new VietGeoV1();
+    const result = await v1.getProvince();
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/', expect.anything());
+    expect(result).toEqual(body);
+  });
+
+  it('getDistrict() calls children()', async () => {
+    const v1 = new VietGeoV1();
+    await v1.getDistrict('01');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/p/01', expect.anything());
+  });
+
+  it('getWard() calls wardPath()', async () => {
+    const v1 = new VietGeoV1();
+    await v1.getWard('00016');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/w/00016/path', expect.anything());
+  });
+
+  it('getDistrictPath() calls districtPath()', async () => {
+    const v1 = new VietGeoV1();
+    await v1.getDistrictPath('001');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/d/001/path', expect.anything());
+  });
+
+  it('getWardPath() calls wardPath()', async () => {
+    const v1 = new VietGeoV1();
+    await v1.getWardPath('00016');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/w/00016/path', expect.anything());
+  });
 });
 
 describe('VietGeoV2', () => {
@@ -184,6 +217,27 @@ describe('VietGeoV2', () => {
     );
     const v2 = new VietGeoV2();
     await expect(v2.tree()).rejects.toBeInstanceOf(VietGeoNotFoundError);
+  });
+
+  it('getProvince() calls tree()', async () => {
+    const body: ProvinceBranchV2[] = [{ code: '01', name: 'Hà Nội', full_name: '', type: '', slug: '', wards: [] }];
+    mockFetch.mockImplementation(() => okJson(body));
+    const v2 = new VietGeoV2();
+    const result = await v2.getProvince();
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v2/', expect.anything());
+    expect(result).toEqual(body);
+  });
+
+  it('getWard() calls children()', async () => {
+    const v2 = new VietGeoV2();
+    await v2.getWard('01');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v2/p/01', expect.anything());
+  });
+
+  it('getWardPath() calls wardPath()', async () => {
+    const v2 = new VietGeoV2();
+    await v2.getWardPath('00016');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v2/w/00016/path', expect.anything());
   });
 });
 
