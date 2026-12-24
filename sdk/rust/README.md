@@ -27,31 +27,32 @@ cargo add vietgeo
 ## Sử dụng nhanh
 
 ```rust
-use vietgeo::{VietGeoClient, types::Locale};
+use vietgeo::{VietGeoV1, VietGeoV2, VietGeoClient, types::Locale};
 
 #[tokio::main]
 async fn main() -> vietgeo::VietGeoResult<()> {
-    let client = VietGeoClient::new()?;
-
     // v1: 3 cấp (tỉnh → huyện → xã), trước 01/07/2025
-    let v1 = client.v1.tree(Some(Locale::Vn)).await?;
-    for province in &v1 {
+    let v1 = VietGeoV1::new()?;
+    let tree = v1.tree(Some(Locale::Vn)).await?;
+    for province in &tree {
         println!("{} ({})", province.name, province.code);
     }
 
     // Huyện thuộc tỉnh (v1)
-    let districts = client.v1.children("01", None).await?;
+    let districts = v1.children("01", None).await?;
 
     // Chuỗi tổ tiên cấp xã (v1)
-    let path = client.v1.ward_path("00016", None).await?;
+    let path = v1.ward_path("00016", None).await?;
 
     // v2: 2 cấp (tỉnh → xã), từ 01/07/2025
-    let v2 = client.v2.tree(Some(Locale::En)).await?;
+    let v2 = VietGeoV2::new()?;
+    let tree = v2.tree(Some(Locale::En)).await?;
 
     // Xã thuộc tỉnh (v2)
-    let wards = client.v2.children("01", None).await?;
+    let wards = v2.children("01", None).await?;
 
-    // Chuyển địa chỉ v1 → v2
+    // Chuyển địa chỉ (cần VietGeoClient)
+    let client = VietGeoClient::new()?;
     let targets = client.convert_old_to_new(
         &vietgeo::types::OldAddressRequest {
             province_code: "01".to_string(),
@@ -80,24 +81,30 @@ let client = VietGeoClient::with_options(options)?;
 
 ## Cấu trúc client
 
-| Thuộc tính | Kiểu | Mô tả |
-|------------|------|-------|
-| `client.v1` | `VietGeoV1Client` | API phiên bản v1 (tỉnh → huyện → xã) |
-| `client.v2` | `VietGeoV2Client` | API phiên bản v2 (tỉnh → xã) |
-| `client.home()` | `() -> VietGeoResult<HomeResponse>` | `GET /` |
-| `client.health()` | `() -> VietGeoResult<HealthResponse>` | `GET /health` |
-| `client.ready()` | `() -> VietGeoResult<ReadyResponse>` | `GET /ready` |
-| `client.convert_old_to_new(body, local?)` | `(&OldAddressRequest, Option<Locale>) -> VietGeoResult<Vec<ConversionAddress>>` | `POST /api/cv/old-to-new` |
-| `client.convert_new_to_old(body, local?)` | `(&NewAddressRequest, Option<Locale>) -> VietGeoResult<Vec<ConversionAddress>>` | `POST /api/cv/new-to-old` |
+| Class | Mô tả |
+|-------|-------|
+| `VietGeoV1` | API phiên bản v1 (tỉnh → huyện → xã) |
+| `VietGeoV2` | API phiên bản v2 (tỉnh → xã) |
+| `VietGeoClient` | Endpoint chung (`/`, `/health`, `/ready`) + chuyển đổi địa chỉ |
 
-### VietGeoV1Client / VietGeoV2Client
+### VietGeoV1 / VietGeoV2
 
-| Method | v1 endpoint | v2 endpoint |
+| Method | V1 endpoint | V2 endpoint |
 |--------|-------------|-------------|
 | `tree(local?)` | `GET /api/v1/` | `GET /api/v2/` |
 | `children(code, local?)` | `GET /api/v1/p/{code}` → huyện | `GET /api/v2/p/{code}` → xã |
 | `district_path(code, local?)` | `GET /api/v1/d/{code}/path` | — |
 | `ward_path(code, local?)` | `GET /api/v1/w/{code}/path` | `GET /api/v2/w/{code}/path` |
+
+### VietGeoClient
+
+| Method | Endpoint | Mô tả |
+|--------|----------|-------|
+| `home()` | `GET /` | Trang chủ |
+| `health()` | `GET /health` | Liveness check |
+| `ready()` | `GET /ready` | Readiness check |
+| `convert_old_to_new(body, local?)` | `POST /api/cv/old-to-new` | Chuyển v1 → v2 |
+| `convert_new_to_old(body, local?)` | `POST /api/cv/new-to-old` | Chuyển v2 → v1 |
 
 ## Xử lý lỗi
 

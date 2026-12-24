@@ -4,16 +4,18 @@
  * Entry point. Re-exports client, errors, and types.
  *
  * @example
- * import { VietGeoClient } from 'vietgeo';
+ * import { VietGeoV1, VietGeoV2, VietGeoClient } from 'vietgeo';
  *
- * const client = new VietGeoClient();
- * const v1 = await client.v1.tree();
- * const v2 = await client.v2.tree();
+ * const v1 = new VietGeoV1();
+ * const tree = await v1.tree();
  */
 
+export { VietGeoV1 } from './client';
+export type { VietGeoV1 } from './client';
+export { VietGeoV2 } from './client';
+export type { VietGeoV2 } from './client';
 export { VietGeoClient } from './client';
-export type { VietGeoV1Client } from './client';
-export type { VietGeoV2Client } from './client';
+export type { VietGeoClient } from './client';
 export {
   VietGeoError,
   VietGeoValidationError,

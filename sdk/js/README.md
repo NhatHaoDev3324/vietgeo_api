@@ -23,31 +23,28 @@ npm, Yarn, pnpm và Bun sử dụng chung một package trên npm registry.
 ## Sử dụng nhanh
 
 ```ts
-import { VietGeoClient } from 'vietgeo';
-
-const client = new VietGeoClient();
+import { VietGeoV1, VietGeoV2 } from 'vietgeo';
 
 // v1: 3 cấp (tỉnh → huyện → xã), trước 01/07/2025
-const v1 = await client.v1.tree();           // GET /api/v1/
-const districts = await client.v1.children('01'); // GET /api/v1/p/01 → huyện
-const path = await client.v1.wardPath('00016');   // GET /api/v1/w/00016/path
+const v1 = new VietGeoV1();
+const tree = await v1.tree();           // GET /api/v1/
+const districts = await v1.children('01'); // GET /api/v1/p/01 → huyện
+const path = await v1.wardPath('00016');   // GET /api/v1/w/00016/path
 
 // v2: 2 cấp (tỉnh → xã), từ 01/07/2025
-const v2 = await client.v2.tree();           // GET /api/v2/
-const wards = await client.v2.children('01');  // GET /api/v2/p/01 → xã
-const path2 = await client.v2.wardPath('00016'); // GET /api/v2/w/00016/path
+const v2 = new VietGeoV2();
+const tree = await v2.tree('en');           // GET /api/v2/ (tiếng Anh)
+const wards = await v2.children('01');      // GET /api/v2/p/01 → xã
+const path2 = await v2.wardPath('00016');   // GET /api/v2/w/00016/path
 
-// Tùy chọn local: 'vn' (mặc định) hoặc 'en'
-await client.v1.tree('en');
-await client.v2.tree('en');
-
-// Chuyển địa chỉ (cross-version)
+// Chuyển địa chỉ (cần VietGeoClient)
+import { VietGeoClient } from 'vietgeo';
+const client = new VietGeoClient();
 const targets = await client.convertOldToNew({
   province_code: '01',
   ward_code: '00016',
 });
-
-const targets = await client.convertNewToOld({
+const targets2 = await client.convertNewToOld({
   province_code: '01',
   ward_code: '00004',
 });
@@ -64,24 +61,30 @@ const client = new VietGeoClient({
 
 ## Cấu trúc client
 
-| Thuộc tính | Kiểu | Mô tả |
-|------------|------|-------|
-| `client.v1` | `VietGeoV1Client` | API phiên bản v1 (tỉnh → huyện → xã) |
-| `client.v2` | `VietGeoV2Client` | API phiên bản v2 (tỉnh → xã) |
-| `client.home()` | `() => Promise<HomeResponse>` | `GET /` |
-| `client.health()` | `() => Promise<HealthResponse>` | `GET /health` |
-| `client.ready()` | `() => Promise<ReadyResponse>` | `GET /ready` |
-| `client.convertOldToNew(body, local?)` | `(OldAddressRequest, 'vn'\|'en'?) => Promise<ConversionAddress[]>` | `POST /api/cv/old-to-new` |
-| `client.convertNewToOld(body, local?)` | `(NewAddressRequest, 'vn'\|'en'?) => Promise<ConversionAddress[]>` | `POST /api/cv/new-to-old` |
+| Class | Mô tả |
+|-------|-------|
+| `VietGeoV1` | API phiên bản v1 (tỉnh → huyện → xã) |
+| `VietGeoV2` | API phiên bản v2 (tỉnh → xã) |
+| `VietGeoClient` | Endpoint chung (`/`, `/health`, `/ready`) + chuyển đổi địa chỉ |
 
-### VietGeoV1Client / VietGeoV2Client
+### VietGeoV1 / VietGeoV2
 
-| Method | v1 endpoint | v2 endpoint |
+| Method | V1 endpoint | V2 endpoint |
 |--------|-------------|-------------|
 | `tree(local?)` | `GET /api/v1/` | `GET /api/v2/` |
 | `children(code, local?)` | `GET /api/v1/p/{code}` → huyện | `GET /api/v2/p/{code}` → xã |
 | `districtPath(code, local?)` | `GET /api/v1/d/{code}/path` | — |
 | `wardPath(code, local?)` | `GET /api/v1/w/{code}/path` | `GET /api/v2/w/{code}/path` |
+
+### VietGeoClient
+
+| Method | Endpoint | Mô tả |
+|--------|----------|-------|
+| `home()` | `GET /` | Trang chủ |
+| `health()` | `GET /health` | Liveness check |
+| `ready()` | `GET /ready` | Readiness check |
+| `convertOldToNew(body, local?)` | `POST /api/cv/old-to-new` | Chuyển v1 → v2 |
+| `convertNewToOld(body, local?)` | `POST /api/cv/new-to-old` | Chuyển v2 → v1 |
 
 ## Xử lý lỗi
 

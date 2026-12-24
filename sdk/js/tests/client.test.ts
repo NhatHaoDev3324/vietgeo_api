@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { VietGeoClient } from '../src/client';
+import { VietGeoV1, VietGeoV2, VietGeoClient } from '../src/client';
 import {
   VietGeoError,
   VietGeoNetworkError,
@@ -29,25 +29,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('VietGeoClient', () => {
+describe('VietGeoV1', () => {
   it('uses default base URL', () => {
-    const client = new VietGeoClient();
-    // @ts-ignore — accessing private for test
-    expect(client.v1['baseURL']).toBe('https://api.vietgeo.vn');
+    const v1 = new VietGeoV1();
+    // @ts-ignore
+    expect(v1.baseURL).toBe('https://api.vietgeo.vn');
   });
 
   it('supports custom base URL', () => {
-    const client = new VietGeoClient({ baseURL: 'http://localhost:3000' });
+    const v1 = new VietGeoV1({ baseURL: 'http://localhost:3000' });
     // @ts-ignore
-    expect(client.v1['baseURL']).toBe('http://localhost:3000');
+    expect(v1.baseURL).toBe('http://localhost:3000');
   });
 
-  it('GET /api/v1/ returns provinces tree via v1', async () => {
+  it('GET /api/v1/ returns provinces tree', async () => {
     const body: ProvinceBranchV1[] = [];
     mockFetch.mockImplementation(() => okJson(body));
 
-    const client = new VietGeoClient();
-    const result = await client.v1.tree();
+    const v1 = new VietGeoV1();
+    const result = await v1.tree();
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [url] = mockFetch.mock.calls[0];
@@ -55,32 +55,13 @@ describe('VietGeoClient', () => {
     expect(result).toEqual(body);
   });
 
-  it('GET /api/v2/ returns provinces tree via v2', async () => {
-    const body: ProvinceBranchV2[] = [];
-    mockFetch.mockImplementation(() => okJson(body));
-
-    const client = new VietGeoClient();
-    const result = await client.v2.tree();
-
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    const [url] = mockFetch.mock.calls[0];
-    expect(url).toBe('https://api.vietgeo.vn/api/v2/');
-    expect(result).toEqual(body);
-  });
-
   it('GET /api/v1/p/01 accepts code and slug', async () => {
-    const client = new VietGeoClient();
-    await client.v1.children('01');
+    const v1 = new VietGeoV1();
+    await v1.children('01');
     expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/p/01', expect.anything());
 
-    await client.v1.children('ha-noi');
+    await v1.children('ha-noi');
     expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/p/ha-noi', expect.anything());
-  });
-
-  it('GET /api/v2/p/01 returns wards', async () => {
-    const client = new VietGeoClient();
-    await client.v2.children('01');
-    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v2/p/01', expect.anything());
   });
 
   it('GET /api/v1/d/{code}/path returns path', async () => {
@@ -102,54 +83,25 @@ describe('VietGeoClient', () => {
         },
       ])
     );
-    const client = new VietGeoClient();
-    const result = await client.v1.districtPath('001');
+    const v1 = new VietGeoV1();
+    const result = await v1.districtPath('001');
     expect(result).toHaveLength(1);
     expect(result[0]?.district.code).toBe('001');
   });
 
   it('GET /api/v1/w/{code}/path returns path', async () => {
-    const client = new VietGeoClient();
-    await client.v1.wardPath('00016');
+    const v1 = new VietGeoV1();
+    await v1.wardPath('00016');
     expect(mockFetch).toHaveBeenCalledWith(
       'https://api.vietgeo.vn/api/v1/w/00016/path',
       expect.anything()
     );
   });
 
-  it('GET /api/v2/w/{code}/path returns path', async () => {
-    const client = new VietGeoClient();
-    await client.v2.wardPath('00016');
-    expect(mockFetch).toHaveBeenCalledWith(
-      'https://api.vietgeo.vn/api/v2/w/00016/path',
-      expect.anything()
-    );
-  });
-
   it('GET /api/v1/ supports local=en query', async () => {
-    const client = new VietGeoClient();
-    await client.v1.tree('en');
+    const v1 = new VietGeoV1();
+    await v1.tree('en');
     expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v1/?local=en', expect.anything());
-  });
-
-  it('POST /api/cv/old-to-new sends JSON body', async () => {
-    const client = new VietGeoClient();
-    await client.convertOldToNew({ province_code: '01', ward_code: '00016' });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('https://api.vietgeo.vn/api/cv/old-to-new');
-    expect(init?.method).toBe('POST');
-    expect(init?.body).toBe(JSON.stringify({ province_code: '01', ward_code: '00016' }));
-  });
-
-  it('POST /api/cv/new-to-old sends JSON body', async () => {
-    const client = new VietGeoClient();
-    await client.convertNewToOld({ province_code: '01', ward_code: '00004' });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('https://api.vietgeo.vn/api/cv/new-to-old');
-    expect(init?.method).toBe('POST');
-    expect(init?.body).toBe(JSON.stringify({ province_code: '01', ward_code: '00004' }));
   });
 
   it('throws VietGeoNotFoundError on 404', async () => {
@@ -159,8 +111,8 @@ describe('VietGeoClient', () => {
         404
       )
     );
-    const client = new VietGeoClient();
-    await expect(client.v1.tree()).rejects.toBeInstanceOf(VietGeoNotFoundError);
+    const v1 = new VietGeoV1();
+    await expect(v1.tree()).rejects.toBeInstanceOf(VietGeoNotFoundError);
   });
 
   it('throws VietGeoValidationError on 422', async () => {
@@ -175,16 +127,108 @@ describe('VietGeoClient', () => {
         422
       )
     );
-    const client = new VietGeoClient();
+    const v1 = new VietGeoV1();
     await expect(
-      client.v1.tree('xx' as 'vn' | 'en')
+      v1.tree('xx' as 'vn' | 'en')
     ).rejects.toBeInstanceOf(VietGeoValidationError);
   });
 
   it('throws VietGeoNetworkError on fetch failure', async () => {
     mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    const v1 = new VietGeoV1();
+    await expect(v1.tree()).rejects.toBeInstanceOf(VietGeoNetworkError);
+  });
+});
+
+describe('VietGeoV2', () => {
+  it('GET /api/v2/ returns provinces tree', async () => {
+    const body: ProvinceBranchV2[] = [];
+    mockFetch.mockImplementation(() => okJson(body));
+
+    const v2 = new VietGeoV2();
+    const result = await v2.tree();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url] = mockFetch.mock.calls[0];
+    expect(url).toBe('https://api.vietgeo.vn/api/v2/');
+    expect(result).toEqual(body);
+  });
+
+  it('GET /api/v2/p/01 returns wards', async () => {
+    const v2 = new VietGeoV2();
+    await v2.children('01');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v2/p/01', expect.anything());
+  });
+
+  it('GET /api/v2/w/{code}/path returns path', async () => {
+    const v2 = new VietGeoV2();
+    await v2.wardPath('00016');
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.vietgeo.vn/api/v2/w/00016/path',
+      expect.anything()
+    );
+  });
+
+  it('GET /api/v2/ supports local=en query', async () => {
+    const v2 = new VietGeoV2();
+    await v2.tree('en');
+    expect(mockFetch).toHaveBeenCalledWith('https://api.vietgeo.vn/api/v2/?local=en', expect.anything());
+  });
+
+  it('throws VietGeoNotFoundError on 404', async () => {
+    mockFetch.mockImplementation(() =>
+      okJson(
+        { success: false, code: 'NOT_FOUND', message: 'Resource not found' },
+        404
+      )
+    );
+    const v2 = new VietGeoV2();
+    await expect(v2.tree()).rejects.toBeInstanceOf(VietGeoNotFoundError);
+  });
+});
+
+describe('VietGeoClient', () => {
+  it('has v1 and v2 properties', () => {
     const client = new VietGeoClient();
-    await expect(client.v1.tree()).rejects.toBeInstanceOf(VietGeoNetworkError);
+    expect(client.v1).toBeInstanceOf(VietGeoV1);
+    expect(client.v2).toBeInstanceOf(VietGeoV2);
+  });
+
+  it('GET /api/cv/old-to-new sends JSON body', async () => {
+    const client = new VietGeoClient();
+    await client.convertOldToNew({ province_code: '01', ward_code: '00016' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('https://api.vietgeo.vn/api/cv/old-to-new');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ province_code: '01', ward_code: '00016' }));
+  });
+
+  it('GET /api/cv/new-to-old sends JSON body', async () => {
+    const client = new VietGeoClient();
+    await client.convertNewToOld({ province_code: '01', ward_code: '00004' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('https://api.vietgeo.vn/api/cv/new-to-old');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ province_code: '01', ward_code: '00004' }));
+  });
+
+  it('service endpoints work', async () => {
+    mockFetch.mockImplementation(() => okJson({ success: true, code: 'OK', message: '', data: {} }));
+    const client = new VietGeoClient();
+    await client.home();
+    await client.health();
+    await client.ready();
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('throws VietGeoNetworkError on fetch failure', async () => {
+    mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    const client = new VietGeoClient();
+    await expect(client.convertOldToNew({ province_code: '01', ward_code: '00016' })).rejects.toBeInstanceOf(
+      VietGeoNetworkError
+    );
   });
 
   it('parses error body on 500', async () => {
@@ -200,7 +244,7 @@ describe('VietGeoClient', () => {
     );
     const client = new VietGeoClient();
     try {
-      await client.v1.tree();
+      await client.convertOldToNew({ province_code: '01', ward_code: '00016' });
     } catch (error) {
       expect(isVietGeoError(error)).toBe(true);
       if (error instanceof VietGeoError) {
@@ -208,14 +252,5 @@ describe('VietGeoClient', () => {
         expect(error.code).toBe('INTERNAL_SERVER_ERROR');
       }
     }
-  });
-
-  it('service endpoints work', async () => {
-    mockFetch.mockImplementation(() => okJson({ success: true, code: 'OK', message: '', data: {} }));
-    const client = new VietGeoClient();
-    await client.home();
-    await client.health();
-    await client.ready();
-    expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 });

@@ -22,6 +22,8 @@ import {
   createVietGeoError,
   VietGeoError,
   VietGeoNetworkError,
+  VietGeoNotFoundError,
+  VietGeoValidationError,
 } from './errors';
 
 const DEFAULT_BASE_URL = 'https://api.vietgeo.vn';
@@ -37,151 +39,51 @@ export interface VietGeoClientOptions {
   headers?: Record<string, string>;
 }
 
-/** Client chung cho các endpoint service (/, /health, /ready). */
-class ServiceClient {
-  constructor(private readonly baseURL: string, private readonly timeoutMs: number, private readonly headers: Record<string, string>) {}
+/** Base class cho các client gọi API, xử lý fetch + parse lỗi. */
+abstract class BaseClient {
+  protected readonly baseURL: string;
+  protected readonly timeoutMs: number;
+  protected readonly headers: Record<string, string>;
 
-  async home(): Promise<HomeResponse> {
-    return this.get<HomeResponse>('/');
+  protected constructor(options: VietGeoClientOptions = {}) {
+    this.baseURL = options.baseURL?.replace(/\/+$/, '') ?? DEFAULT_BASE_URL;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.headers = options.headers ?? {};
   }
 
-  async health(): Promise<HealthResponse> {
-    return this.get<HealthResponse>('/health');
-  }
-
-  async ready(): Promise<ReadyResponse> {
-    return this.get<ReadyResponse>('/ready');
-  }
-
-  private async get<T>(path: string): Promise<T> {
+  protected async get<T>(path: string, local?: 'vn' | 'en'): Promise<T> {
+    const url = new URL(`${this.baseURL}${path}`);
+    if (local) url.searchParams.set('local', local);
     let res: Response;
     try {
-      res = await fetch(`${this.baseURL}${path}`, {
+      res = await fetch(url.toString(), {
         signal: AbortSignal.timeout(this.timeoutMs),
         headers: this.headers,
       });
     } catch {
-      throw new VietGeoNetworkError('Network request failed', undefined, `${this.baseURL}${path}`);
+      throw new VietGeoNetworkError('Network request failed', undefined, url.toString());
     }
-    return this.parse<T>(res, `${this.baseURL}${path}`);
+    return this.parse<T>(res, url.toString());
   }
 
-  private async parse<T>(res: Response, url: string): Promise<T> {
-    const text = await res.text();
-    if (!res.ok) {
-      let body: unknown = {};
-      try {
-        body = JSON.parse(text);
-      } catch {
-        // ignore
-      }
-      throw createVietGeoError({
-        status: res.status,
-        ...(body as Record<string, unknown>),
-        url,
-      });
-    }
-    return JSON.parse(text) as T;
-  }
-}
-
-/** Client cho namespace v1 (GET /api/v1/...). */
-export class VietGeoV1Client {
-  constructor(private readonly baseURL: string, private readonly timeoutMs: number, private readonly headers: Record<string, string>) {}
-
-  /** GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã). */
-  async tree(local?: 'vn' | 'en'): Promise<ProvinceBranchV1[]> {
-    const url = new URL(`${this.baseURL}/api/v1/`);
+  protected async post<T, B>(path: string, body: B, local?: 'vn' | 'en'): Promise<T[]> {
+    const url = new URL(`${this.baseURL}${path}`);
     if (local) url.searchParams.set('local', local);
-    return this.get<ProvinceBranchV1[]>(url.toString());
-  }
-
-  /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug). */
-  async children(code: string, local?: 'vn' | 'en'): Promise<DistrictBranchV1[]> {
-    const url = new URL(`${this.baseURL}/api/v1/p/${encodeURIComponent(code)}`);
-    if (local) url.searchParams.set('local', local);
-    return this.get<DistrictBranchV1[]>(url.toString());
-  }
-
-  /** GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện. */
-  async districtPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    const url = new URL(`${this.baseURL}/api/v1/d/${encodeURIComponent(code)}/path`);
-    if (local) url.searchParams.set('local', local);
-    return this.get<AddressPathV1[]>(url.toString());
-  }
-
-  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã. */
-  async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    const url = new URL(`${this.baseURL}/api/v1/w/${encodeURIComponent(code)}/path`);
-    if (local) url.searchParams.set('local', local);
-    return this.get<AddressPathV1[]>(url.toString());
-  }
-
-  private async get<T>(url: string): Promise<T> {
     let res: Response;
     try {
-      res = await fetch(url, { signal: AbortSignal.timeout(this.timeoutMs), headers: this.headers });
-    } catch {
-      throw new VietGeoNetworkError('Network request failed', undefined, url);
-    }
-    return this.parse<T>(res, url);
-  }
-
-  private async parse<T>(res: Response, url: string): Promise<T> {
-    const text = await res.text();
-    if (!res.ok) {
-      let body: unknown = {};
-      try {
-        body = JSON.parse(text);
-      } catch {
-        // ignore
-      }
-      throw createVietGeoError({
-        status: res.status,
-        ...(body as Record<string, unknown>),
-        url,
+      res = await fetch(url.toString(), {
+        method: 'POST',
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: { 'Content-Type': 'application/json', ...this.headers },
+        body: JSON.stringify(body),
       });
-    }
-    return JSON.parse(text) as T;
-  }
-}
-
-/** Client cho namespace v2 (GET /api/v2/...). */
-export class VietGeoV2Client {
-  constructor(private readonly baseURL: string, private readonly timeoutMs: number, private readonly headers: Record<string, string>) {}
-
-  /** GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã). */
-  async tree(local?: 'vn' | 'en'): Promise<ProvinceBranchV2[]> {
-    const url = new URL(`${this.baseURL}/api/v2/`);
-    if (local) url.searchParams.set('local', local);
-    return this.get<ProvinceBranchV2[]>(url.toString());
-  }
-
-  /** GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug). */
-  async children(code: string, local?: 'vn' | 'en'): Promise<WardUnit[]> {
-    const url = new URL(`${this.baseURL}/api/v2/p/${encodeURIComponent(code)}`);
-    if (local) url.searchParams.set('local', local);
-    return this.get<WardUnit[]>(url.toString());
-  }
-
-  /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã. */
-  async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV2[]> {
-    const url = new URL(`${this.baseURL}/api/v2/w/${encodeURIComponent(code)}/path`);
-    if (local) url.searchParams.set('local', local);
-    return this.get<AddressPathV2[]>(url.toString());
-  }
-
-  private async get<T>(url: string): Promise<T> {
-    let res: Response;
-    try {
-      res = await fetch(url, { signal: AbortSignal.timeout(this.timeoutMs), headers: this.headers });
     } catch {
-      throw new VietGeoNetworkError('Network request failed', undefined, url);
+      throw new VietGeoNetworkError('Network request failed', undefined, url.toString());
     }
-    return this.parse<T>(res, url);
+    return this.parse<T[]>(res, url.toString());
   }
 
-  private async parse<T>(res: Response, url: string): Promise<T> {
+  protected async parse<T>(res: Response, url: string): Promise<T> {
     const text = await res.text();
     if (!res.ok) {
       let body: unknown = {};
@@ -201,102 +103,119 @@ export class VietGeoV2Client {
 }
 
 /**
- * Client gọi VietGeo Public API.
+ * Client gọi API phiên bản v1 (3 cấp: tỉnh → huyện → xã).
  *
- * Sử dụng Fetch API gốc, không phụ thuộc HTTP client nặng. Tất cả lỗi HTTP
- * được chuyển thành VietGeoError hoặc subclasses tương ứng.
+ * @example
+ * import { VietGeoV1 } from 'vietgeo';
  *
- * Có hai namespace:
- * - `client.v1` — API phiên bản v1 (3 cấp: tỉnh → huyện → xã)
- * - `client.v2` — API phiên bản v2 (2 cấp: tỉnh → xã)
+ * const v1 = new VietGeoV1();
+ * const tree = await v1.tree();
+ * const districts = await v1.children('01');
+ */
+export class VietGeoV1 extends BaseClient {
+  /** GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã). */
+  async tree(local?: 'vn' | 'en'): Promise<ProvinceBranchV1[]> {
+    return this.get<ProvinceBranchV1[]>('/api/v1/', local);
+  }
+
+  /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug). */
+  async children(code: string, local?: 'vn' | 'en'): Promise<DistrictBranchV1[]> {
+    return this.get<DistrictBranchV1[]>(`/api/v1/p/${encodeURIComponent(code)}`, local);
+  }
+
+  /** GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện. */
+  async districtPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
+    return this.get<AddressPathV1[]>(`/api/v1/d/${encodeURIComponent(code)}/path`, local);
+  }
+
+  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã. */
+  async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
+    return this.get<AddressPathV1[]>(`/api/v1/w/${encodeURIComponent(code)}/path`, local);
+  }
+}
+
+/**
+ * Client gọi API phiên bản v2 (2 cấp: tỉnh → xã).
+ *
+ * @example
+ * import { VietGeoV2 } from 'vietgeo';
+ *
+ * const v2 = new VietGeoV2();
+ * const tree = await v2.tree('en');
+ * const wards = await v2.children('01');
+ */
+export class VietGeoV2 extends BaseClient {
+  /** GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã). */
+  async tree(local?: 'vn' | 'en'): Promise<ProvinceBranchV2[]> {
+    return this.get<ProvinceBranchV2[]>('/api/v2/', local);
+  }
+
+  /** GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug). */
+  async children(code: string, local?: 'vn' | 'en'): Promise<WardUnit[]> {
+    return this.get<WardUnit[]>(`/api/v2/p/${encodeURIComponent(code)}`, local);
+  }
+
+  /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã. */
+  async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV2[]> {
+    return this.get<AddressPathV2[]>(`/api/v2/w/${encodeURIComponent(code)}/path`, local);
+  }
+}
+
+/**
+ * Client tổng hợp gọi VietGeo Public API.
+ *
+ * Chứa các endpoint chung (/, /health, /ready) và chuyển đổi địa chỉ.
+ * Có hai thuộc tính `v1` và `v2` để gọi API theo phiên bản.
  *
  * @example
  * import { VietGeoClient } from 'vietgeo';
  *
  * const client = new VietGeoClient();
- * const v1 = await client.v1.tree();
- * const v2 = await client.v2.tree();
+ * await client.home();
+ * const v1 = new VietGeoV1(client['options']); // hoặc tạo riêng
  */
-export class VietGeoClient {
-  readonly v1: VietGeoV1Client;
-  readonly v2: VietGeoV2Client;
-
-  private readonly service: ServiceClient;
+export class VietGeoClient extends BaseClient {
+  /** Client phiên bản v1 (3 cấp: tỉnh → huyện → xã). */
+  readonly v1: VietGeoV1;
+  /** Client phiên bản v2 (2 cấp: tỉnh → xã). */
+  readonly v2: VietGeoV2;
 
   constructor(options: VietGeoClientOptions = {}) {
-    this.baseURL = options.baseURL?.replace(/\/+$/, '') ?? DEFAULT_BASE_URL;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.headers = options.headers ?? {};
-
-    this.service = new ServiceClient(this.baseURL, this.timeoutMs, this.headers);
-    this.v1 = new VietGeoV1Client(this.baseURL, this.timeoutMs, this.headers);
-    this.v2 = new VietGeoV2Client(this.baseURL, this.timeoutMs, this.headers);
+    super(options);
+    this.v1 = new VietGeoV1(options);
+    this.v2 = new VietGeoV2(options);
   }
 
   /** GET / — Trang chủ. */
   async home(): Promise<HomeResponse> {
-    return this.service.home();
+    return this.get<HomeResponse>('/');
   }
 
   /** GET /health — Liveness check. */
   async health(): Promise<HealthResponse> {
-    return this.service.health();
+    return this.get<HealthResponse>('/health');
   }
 
   /** GET /ready — Readiness check. */
   async ready(): Promise<ReadyResponse> {
-    return this.service.ready();
+    return this.get<ReadyResponse>('/ready');
   }
 
   /** POST /api/cv/old-to-new — Chuyển địa chỉ v1 → v2. */
   async convertOldToNew(body: OldAddressRequest, local?: 'vn' | 'en'): Promise<ConversionAddress[]> {
-    return this.convert('/api/cv/old-to-new', body, local);
+    return this.post<ConversionAddress[], OldAddressRequest>('/api/cv/old-to-new', body, local);
   }
 
   /** POST /api/cv/new-to-old — Chuyển địa chỉ v2 → v1. */
   async convertNewToOld(body: NewAddressRequest, local?: 'vn' | 'en'): Promise<ConversionAddress[]> {
-    return this.convert('/api/cv/new-to-old', body, local);
-  }
-
-  private async convert<T, B>(path: string, body: B, local?: 'vn' | 'en'): Promise<T[]> {
-    const url = new URL(`${this.baseURL}${path}`);
-    if (local) url.searchParams.set('local', local);
-    let res: Response;
-    try {
-      res = await fetch(url.toString(), {
-        method: 'POST',
-        signal: AbortSignal.timeout(this.timeoutMs),
-        headers: { 'Content-Type': 'application/json', ...this.headers },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new VietGeoNetworkError('Network request failed', undefined, url.toString());
-    }
-    return this.parse<T[]>(res, url.toString());
-  }
-
-  private readonly baseURL: string;
-  private readonly timeoutMs: number;
-  private readonly headers: Record<string, string>;
-
-  private async parse<T>(res: Response, url: string): Promise<T> {
-    const text = await res.text();
-    if (!res.ok) {
-      let body: unknown = {};
-      try {
-        body = JSON.parse(text);
-      } catch {
-        // ignore
-      }
-      throw createVietGeoError({
-        status: res.status,
-        ...(body as Record<string, unknown>),
-        url,
-      });
-    }
-    return JSON.parse(text) as T;
+    return this.post<ConversionAddress[], NewAddressRequest>('/api/cv/new-to-old', body, local);
   }
 }
 
-export { VietGeoError, VietGeoValidationError, VietGeoNetworkError };
+export {
+  VietGeoError,
+  VietGeoValidationError,
+  VietGeoNotFoundError,
+  VietGeoNetworkError,
+};
 export type { VietGeoErrorOptions };

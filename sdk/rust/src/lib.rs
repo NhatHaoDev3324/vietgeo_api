@@ -25,8 +25,8 @@ pub mod types;
 
 pub use client::VietGeoClient;
 pub use client::VietGeoClientOptions;
-pub use client::VietGeoV1Client;
-pub use client::VietGeoV2Client;
+pub use client::VietGeoV1;
+pub use client::VietGeoV2;
 pub use errors::VietGeoError;
 pub use errors::VietGeoResult;
 pub use types::*;
