@@ -7,10 +7,13 @@
  * import { VietGeoClient } from 'vietgeo';
  *
  * const client = new VietGeoClient();
- * const provinces = await client.getTreeV1();
+ * const v1 = await client.v1.tree();
+ * const v2 = await client.v2.tree();
  */
 
 export { VietGeoClient } from './client';
+export type { VietGeoV1Client } from './client';
+export type { VietGeoV2Client } from './client';
 export {
   VietGeoError,
   VietGeoValidationError,
@@ -51,4 +54,3 @@ export type {
   VietGeoErrorOptions,
   VietGeoClientOptions,
 } from './types';
-

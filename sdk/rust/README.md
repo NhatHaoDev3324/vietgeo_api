@@ -33,20 +33,23 @@ use vietgeo::{VietGeoClient, types::Locale};
 async fn main() -> vietgeo::VietGeoResult<()> {
     let client = VietGeoClient::new()?;
 
-    // Toàn bộ cây v1 (tỉnh → huyện → xã)
-    let provinces = client.get_tree_v1(Some(Locale::Vn)).await?;
-    for province in &provinces {
+    // v1: 3 cấp (tỉnh → huyện → xã), trước 01/07/2025
+    let v1 = client.v1.tree(Some(Locale::Vn)).await?;
+    for province in &v1 {
         println!("{} ({})", province.name, province.code);
     }
 
-    // Cây v2, tiếng Anh
-    let provinces_en = client.get_tree_v2(Some(Locale::En)).await?;
+    // Huyện thuộc tỉnh (v1)
+    let districts = client.v1.children("01", None).await?;
 
-    // Các huyện thuộc Hà Nội (mã hoặc slug)
-    let districts = client.get_province_children_v1("01", None).await?;
+    // Chuỗi tổ tiên cấp xã (v1)
+    let path = client.v1.ward_path("00016", None).await?;
 
-    // Chuỗi tổ tiên của xã
-    let path = client.get_ward_path_v1("00008", None).await?;
+    // v2: 2 cấp (tỉnh → xã), từ 01/07/2025
+    let v2 = client.v2.tree(Some(Locale::En)).await?;
+
+    // Xã thuộc tỉnh (v2)
+    let wards = client.v2.children("01", None).await?;
 
     // Chuyển địa chỉ v1 → v2
     let targets = client.convert_old_to_new(
@@ -75,6 +78,27 @@ let options = VietGeoClientOptions {
 let client = VietGeoClient::with_options(options)?;
 ```
 
+## Cấu trúc client
+
+| Thuộc tính | Kiểu | Mô tả |
+|------------|------|-------|
+| `client.v1` | `VietGeoV1Client` | API phiên bản v1 (tỉnh → huyện → xã) |
+| `client.v2` | `VietGeoV2Client` | API phiên bản v2 (tỉnh → xã) |
+| `client.home()` | `() -> VietGeoResult<HomeResponse>` | `GET /` |
+| `client.health()` | `() -> VietGeoResult<HealthResponse>` | `GET /health` |
+| `client.ready()` | `() -> VietGeoResult<ReadyResponse>` | `GET /ready` |
+| `client.convert_old_to_new(body, local?)` | `(&OldAddressRequest, Option<Locale>) -> VietGeoResult<Vec<ConversionAddress>>` | `POST /api/cv/old-to-new` |
+| `client.convert_new_to_old(body, local?)` | `(&NewAddressRequest, Option<Locale>) -> VietGeoResult<Vec<ConversionAddress>>` | `POST /api/cv/new-to-old` |
+
+### VietGeoV1Client / VietGeoV2Client
+
+| Method | v1 endpoint | v2 endpoint |
+|--------|-------------|-------------|
+| `tree(local?)` | `GET /api/v1/` | `GET /api/v2/` |
+| `children(code, local?)` | `GET /api/v1/p/{code}` → huyện | `GET /api/v2/p/{code}` → xã |
+| `district_path(code, local?)` | `GET /api/v1/d/{code}/path` | — |
+| `ward_path(code, local?)` | `GET /api/v1/w/{code}/path` | `GET /api/v2/w/{code}/path` |
+
 ## Xử lý lỗi
 
 Tất cả lỗi được ném dưới dạng `VietGeoError`:
@@ -82,8 +106,8 @@ Tất cả lỗi được ném dưới dạng `VietGeoError`:
 ```rust
 use vietgeo::VietGeoError;
 
-match client.get_tree_v1(None).await {
-    Ok(provinces) => { /* ... */ }
+match client.v1.tree(None).await {
+    Ok(tree) => { /* ... */ }
     Err(VietGeoError::Network(e)) => {
         // Lỗi mạng / timeout
     }
@@ -110,26 +134,6 @@ use vietgeo::types::{
     Locale,
 };
 ```
-
-## Endpoint được hỗ trợ
-
-| Phương thức | Endpoint API | Mô tả |
-|---|---|---|
-| `get_home()` | `GET /` | Trang chủ |
-| `get_health()` | `GET /health` | Liveness |
-| `get_ready()` | `GET /ready` | Readiness |
-| `get_tree_v1(local)` | `GET /api/v1/` | Toàn bộ cây v1 |
-| `get_province_children_v1(code, local)` | `GET /api/v1/p/{code}` | Huyện thuộc tỉnh v1 |
-| `get_district_children_v1(code, local)` | `GET /api/v1/d/{code}` | Xã thuộc huyện v1 |
-| `get_district_path_v1(code, local)` | `GET /api/v1/d/{code}/path` | Chuỗi cha cấp huyện v1 |
-| `get_ward_path_v1(code, local)` | `GET /api/v1/w/{code}/path` | Chuỗi cha cấp xã v1 |
-| `get_tree_v2(local)` | `GET /api/v2/` | Toàn bộ cây v2 |
-| `get_province_children_v2(code, local)` | `GET /api/v2/p/{code}` | Xã thuộc tỉnh v2 |
-| `get_ward_path_v2(code, local)` | `GET /api/v2/w/{code}/path` | Chuỗi cha cấp xã v2 |
-| `convert_old_to_new(body, local)` | `POST /api/cv/old-to-new` | Chuyển v1 → v2 |
-| `convert_new_to_old(body, local)` | `POST /api/cv/new-to-old` | Chuyển v2 → v1 |
-
-Tham số `local: Option<Locale>` mặc định là `None` (API sẽ dùng `vn`).
 
 ## Phát triển
 

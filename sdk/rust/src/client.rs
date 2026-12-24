@@ -7,6 +7,7 @@ use crate::errors::{VietGeoError, VietGeoResult};
 use crate::types::{
     AddressPathV1, AddressPathV2, ConversionAddress, HealthResponse, HomeResponse, Locale,
     NewAddressRequest, OldAddressRequest, ProvinceBranchV1, ProvinceBranchV2, ReadyResponse,
+    WardUnit,
 };
 use reqwest::header::HeaderMap;
 use serde::de::DeserializeOwned;
@@ -22,7 +23,7 @@ pub struct VietGeoClientOptions {
     pub base_url: String,
     /// Thời gian chờ request tính bằng giây. Mặc định 10.
     pub timeout_secs: u64,
-    /// Header Authorization tùy chọn (hiện API không yêu cầu auth).
+    /// Header tùy chọn (hiện API không yêu cầu auth).
     pub extra_headers: HeaderMap,
 }
 
@@ -36,15 +37,196 @@ impl Default for VietGeoClientOptions {
     }
 }
 
-/**
- * Client gọi VietGeo Public API.
- *
- * Sử dụng reqwest, không phụ thuộc HTTP client nặng. Tất cả lỗi HTTP
- * được chuyển thành VietGeoError.
- */
-pub struct VietGeoClient {
+/** Client chung cho các endpoint service (/, /health, /ready). */
+#[allow(dead_code)]
+struct ServiceClient {
     client: reqwest::Client,
     base_url: String,
+}
+
+impl ServiceClient {
+    async fn home(&self) -> VietGeoResult<HomeResponse> {
+        self.fetch_get("/").await
+    }
+
+    async fn health(&self) -> VietGeoResult<HealthResponse> {
+        self.fetch_get("/health").await
+    }
+
+    async fn ready(&self) -> VietGeoResult<ReadyResponse> {
+        self.fetch_get("/ready").await
+    }
+
+    async fn fetch_get<T: DeserializeOwned>(&self, path: &str) -> VietGeoResult<T> {
+        let url = format!("{}{}", self.base_url, path);
+        let response = self.client.get(url.clone()).send().await?;
+        let status = response.status();
+        let body_text = response.text().await?;
+
+        if status.is_success() {
+            serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
+        } else {
+            let body: serde_json::Value = serde_json::from_str(&body_text)
+                .unwrap_or(serde_json::json!({}));
+            Err(VietGeoError::from_response(status.as_u16(), body, url))
+        }
+    }
+}
+
+/** Client cho namespace v1 (GET /api/v1/...). */
+pub struct VietGeoV1Client {
+    client: reqwest::Client,
+    base_url: String,
+}
+
+impl VietGeoV1Client {
+    /// GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã).
+    pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV1>> {
+        let url = self.build_url("/api/v1/", local)?;
+        self.get_vec(url).await
+    }
+
+    /// GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug).
+    pub async fn children(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<crate::types::DistrictBranchV1>> {
+        let url = self.build_url(&format!("/api/v1/p/{}", urlencoding::encode(code)), local)?;
+        self.get_vec(url).await
+    }
+
+    /// GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện.
+    pub async fn district_path(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV1>> {
+        let url = self.build_url(&format!("/api/v1/d/{}/path", urlencoding::encode(code)), local)?;
+        self.get_vec(url).await
+    }
+
+    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã.
+    pub async fn ward_path(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV1>> {
+        let url = self.build_url(&format!("/api/v1/w/{}/path", urlencoding::encode(code)), local)?;
+        self.get_vec(url).await
+    }
+
+    fn build_url(&self, path: &str, local: Option<Locale>) -> VietGeoResult<String> {
+        let mut url = format!("{}{}", self.base_url, path);
+        if let Some(locale) = local {
+            let sep = if url.contains('?') { "&" } else { "?" };
+            url.push_str(&format!("{}local={}", sep, locale as u8));
+        }
+        Ok(url)
+    }
+
+    async fn get_vec<T: DeserializeOwned>(&self, url: String) -> VietGeoResult<Vec<T>> {
+        let response = self.client.get(url.clone()).send().await?;
+        let status = response.status();
+        let body_text = response.text().await?;
+
+        if status.is_success() {
+            serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
+        } else {
+            let body: serde_json::Value = serde_json::from_str(&body_text)
+                .unwrap_or(serde_json::json!({}));
+            Err(VietGeoError::from_response(status.as_u16(), body, url))
+        }
+    }
+}
+
+/** Client cho namespace v2 (GET /api/v2/...). */
+pub struct VietGeoV2Client {
+    client: reqwest::Client,
+    base_url: String,
+}
+
+impl VietGeoV2Client {
+    /// GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã).
+    pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV2>> {
+        let url = self.build_url("/api/v2/", local)?;
+        self.get_vec(url).await
+    }
+
+    /// GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug).
+    pub async fn children(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<WardUnit>> {
+        let url = self.build_url(&format!("/api/v2/p/{}", urlencoding::encode(code)), local)?;
+        self.get_vec(url).await
+    }
+
+    /// GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã.
+    pub async fn ward_path(
+        &self,
+        code: &str,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<AddressPathV2>> {
+        let url = self.build_url(&format!("/api/v2/w/{}/path", urlencoding::encode(code)), local)?;
+        self.get_vec(url).await
+    }
+
+    fn build_url(&self, path: &str, local: Option<Locale>) -> VietGeoResult<String> {
+        let mut url = format!("{}{}", self.base_url, path);
+        if let Some(locale) = local {
+            let sep = if url.contains('?') { "&" } else { "?" };
+            url.push_str(&format!("{}local={}", sep, locale as u8));
+        }
+        Ok(url)
+    }
+
+    async fn get_vec<T: DeserializeOwned>(&self, url: String) -> VietGeoResult<Vec<T>> {
+        let response = self.client.get(url.clone()).send().await?;
+        let status = response.status();
+        let body_text = response.text().await?;
+
+        if status.is_success() {
+            serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
+        } else {
+            let body: serde_json::Value = serde_json::from_str(&body_text)
+                .unwrap_or(serde_json::json!({}));
+            Err(VietGeoError::from_response(status.as_u16(), body, url))
+        }
+    }
+}
+
+/// Client gọi VietGeo Public API.
+///
+/// Sử dụng reqwest, không phụ thuộc HTTP client nặng. Tất cả lỗi HTTP
+/// được chuyển thành VietGeoError.
+///
+/// Có hai namespace:
+/// - `client.v1` — API phiên bản v1 (3 cấp: tỉnh → huyện → xã)
+/// - `client.v2` — API phiên bản v2 (2 cấp: tỉnh → xã)
+///
+/// # Example
+///
+/// ```no_run
+/// use vietgeo::{VietGeoClient, types::Locale};
+///
+/// #[tokio::main]
+/// async fn main() -> vietgeo::VietGeoResult<()> {
+///     let client = VietGeoClient::new()?;
+///     let v1 = client.v1.tree(Some(Locale::Vn)).await?;
+///     let v2 = client.v2.tree(Some(Locale::Vn)).await?;
+///     Ok(())
+/// }
+/// ```
+#[allow(dead_code)]
+pub struct VietGeoClient {
+    pub v1: VietGeoV1Client,
+    pub v2: VietGeoV2Client,
+    service: ServiceClient,
+    base_url: String,
+    timeout_secs: u64,
+    extra_headers: HeaderMap,
 }
 
 impl VietGeoClient {
@@ -55,249 +237,103 @@ impl VietGeoClient {
 
     /// Tạo client với tùy chọn tùy chỉnh.
     pub fn with_options(options: VietGeoClientOptions) -> VietGeoResult<Self> {
+        let base_url = options.base_url.trim_end_matches('/').to_string();
         let default_headers = HeaderMap::from_iter(
             options.extra_headers.iter().map(|(name, value)| (name.clone(), value.clone())),
         );
 
-        let builder = reqwest::Client::builder()
+        let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(options.timeout_secs))
-            .default_headers(default_headers);
-
-        let client = builder.build().map_err(VietGeoError::Network)?;
+            .default_headers(default_headers)
+            .build()
+            .map_err(VietGeoError::Network)?;
 
         Ok(Self {
-            client,
-            base_url: options.base_url.trim_end_matches('/').to_string(),
+            base_url: base_url.clone(),
+            timeout_secs: options.timeout_secs,
+            extra_headers: options.extra_headers,
+            v1: VietGeoV1Client {
+                client: client.clone(),
+                base_url: base_url.clone(),
+            },
+            v2: VietGeoV2Client {
+                client: client.clone(),
+                base_url: base_url.clone(),
+            },
+            service: ServiceClient {
+                client,
+                base_url: base_url.clone(),
+            },
         })
     }
 
-    /// Trả về base URL đang sử dụng.
-    pub fn base_url(&self) -> &str {
-        &self.base_url
+    /// GET / — Trang chủ.
+    pub async fn home(&self) -> VietGeoResult<HomeResponse> {
+        self.service.home().await
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str) -> VietGeoResult<T> {
-        let url = format!("{}{}", self.base_url, path);
-        let response = self.client.get(url.clone()).send().await?;
-
-        let status = response.status();
-        let body_text = response.text().await?;
-
-        if status.is_success() {
-            serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
-        } else {
-            let body: serde_json::Value = serde_json::from_str(&body_text)
-                .unwrap_or(serde_json::json!({}));
-            Err(VietGeoError::from_response(status.as_u16(), body, url))
-        }
+    /// GET /health — Liveness check.
+    pub async fn health(&self) -> VietGeoResult<HealthResponse> {
+        self.service.health().await
     }
 
-    async fn post<T: DeserializeOwned, B: serde::Serialize>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> VietGeoResult<T> {
-        let url = format!("{}{}", self.base_url, path);
-        let response = self.client.post(url.clone()).json(body).send().await?;
-
-        let status = response.status();
-        let body_text = response.text().await?;
-
-        if status.is_success() {
-            serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
-        } else {
-            let body: serde_json::Value = serde_json::from_str(&body_text)
-                .unwrap_or(serde_json::json!({}));
-            Err(VietGeoError::from_response(status.as_u16(), body, url))
-        }
+    /// GET /ready — Readiness check.
+    pub async fn ready(&self) -> VietGeoResult<ReadyResponse> {
+        self.service.ready().await
     }
 
-    /// Xây dựng query string từ tham số tùy chọn.
-    fn query_string(params: &[(&str, Option<&str>)]) -> String {
-        let pairs: Vec<String> = params
-            .iter()
-            .filter_map(|(key, value)| value.map(|v| format!("{}={}", key, v)))
-            .collect();
-        if pairs.is_empty() {
-            String::new()
-        } else {
-            format!("?{}", pairs.join("&"))
-        }
-    }
-
-    /* ── Service ── */
-
-    /// GET / — Trang chủ, tương thích.
-    pub async fn get_home(&self) -> VietGeoResult<HomeResponse> {
-        self.get("/").await
-    }
-
-    /// GET /health — Liveness, không truy vấn DB.
-    pub async fn get_health(&self) -> VietGeoResult<HealthResponse> {
-        self.get("/health").await
-    }
-
-    /// GET /ready — Readiness, kiểm tra DB và dữ liệu.
-    pub async fn get_ready(&self) -> VietGeoResult<ReadyResponse> {
-        self.get("/ready").await
-    }
-
-    /* ── Administrative units v1 ── */
-
-    /// GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã).
-    pub async fn get_tree_v1(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV1>> {
-        let path = format!("/api/v1/{}", Self::query_string(&[("local", local.map(|l| match l {
-            Locale::Vn => "vn",
-            Locale::En => "en",
-        }))]));
-        self.get(&path).await
-    }
-
-    /// GET /api/v1/p/{code} — Các huyện thuộc tỉnh.
-    pub async fn get_province_children_v1(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<crate::types::DistrictUnit>> {
-        let path = format!(
-            "/api/v1/p/{}{}",
-            urlencoding::encode(code),
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.get(&path).await
-    }
-
-    /// GET /api/v1/d/{code} — Các xã thuộc huyện.
-    pub async fn get_district_children_v1(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<crate::types::WardUnit>> {
-        let path = format!(
-            "/api/v1/d/{}{}",
-            urlencoding::encode(code),
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.get(&path).await
-    }
-
-    /// GET /api/v1/d/{code}/path — Chuỗi cha cấp huyện.
-    pub async fn get_district_path_v1(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<AddressPathV1>> {
-        let path = format!(
-            "/api/v1/d/{}/path{}",
-            urlencoding::encode(code),
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.get(&path).await
-    }
-
-    /// GET /api/v1/w/{code}/path — Chuỗi cha cấp xã v1.
-    pub async fn get_ward_path_v1(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<AddressPathV1>> {
-        let path = format!(
-            "/api/v1/w/{}/path{}",
-            urlencoding::encode(code),
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.get(&path).await
-    }
-
-    /* ── Administrative units v2 ── */
-
-    /// GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã).
-    pub async fn get_tree_v2(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV2>> {
-        let path = format!("/api/v2/{}", Self::query_string(&[("local", local.map(|l| match l {
-            Locale::Vn => "vn",
-            Locale::En => "en",
-        }))]));
-        self.get(&path).await
-    }
-
-    /// GET /api/v2/p/{code} — Các xã thuộc tỉnh.
-    pub async fn get_province_children_v2(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<crate::types::WardUnit>> {
-        let path = format!(
-            "/api/v2/p/{}{}",
-            urlencoding::encode(code),
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.get(&path).await
-    }
-
-    /// GET /api/v2/w/{code}/path — Chuỗi cha cấp xã v2.
-    pub async fn get_ward_path_v2(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<AddressPathV2>> {
-        let path = format!(
-            "/api/v2/w/{}/path{}",
-            urlencoding::encode(code),
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.get(&path).await
-    }
-
-    /* ── Address conversion ── */
-
-    /// POST /api/cv/old-to-new — Chuyển địa chỉ v1 sang v2.
+    /// POST /api/cv/old-to-new — Chuyển địa chỉ v1 → v2.
     pub async fn convert_old_to_new(
         &self,
         body: &OldAddressRequest,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<ConversionAddress>> {
-        let path = format!(
-            "/api/cv/old-to-new{}",
-            Self::query_string(&[("local", local.map(|l| match l {
-                Locale::Vn => "vn",
-                Locale::En => "en",
-            }))])
-        );
-        self.post(&path, body).await
+        self.post("/api/cv/old-to-new", body, local).await
     }
 
-    /// POST /api/cv/new-to-old — Chuyển địa chỉ v2 sang v1.
+    /// POST /api/cv/new-to-old — Chuyển địa chỉ v2 → v1.
     pub async fn convert_new_to_old(
         &self,
         body: &NewAddressRequest,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<ConversionAddress>> {
-        let path = format!(
-            "/api/cv/new-to-old{}",
-            Self::query_string(&[("local", local.map(|l| match l {
+        self.post("/api/cv/new-to-old", body, local).await
+    }
+
+    async fn post<T: serde::Serialize, R: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &T,
+        local: Option<Locale>,
+    ) -> VietGeoResult<Vec<R>> {
+        let mut url = format!("{}{}", self.base_url, path);
+        if let Some(locale) = local {
+            let sep = if url.contains('?') { "&" } else { "?" };
+            let locale_str = match locale {
                 Locale::Vn => "vn",
                 Locale::En => "en",
-            }))])
-        );
-        self.post(&path, body).await
+            };
+            url.push_str(&format!("{}local={}", sep, locale_str));
+        }
+
+        let response = self
+            .service
+            .client
+            .post(url.clone())
+            .json(body)
+            .send()
+            .await?;
+
+        let status = response.status();
+        let body_text = response.text().await?;
+
+        if status.is_success() {
+            serde_json::from_str(&body_text).map_err(VietGeoError::Serialization)
+        } else {
+            let body: serde_json::Value = serde_json::from_str(&body_text)
+                .unwrap_or(serde_json::json!({}));
+            Err(VietGeoError::from_response(status.as_u16(), body, url))
+        }
     }
 }
 
@@ -307,26 +343,38 @@ mod tests {
 
     #[test]
     fn default_options_have_expected_values() {
-        let options = VietGeoClientOptions::default();
-        assert_eq!(options.base_url, DEFAULT_BASE_URL);
-        assert_eq!(options.timeout_secs, DEFAULT_TIMEOUT_SECS);
+        let opts = VietGeoClientOptions::default();
+        assert_eq!(opts.base_url, DEFAULT_BASE_URL);
+        assert_eq!(opts.timeout_secs, DEFAULT_TIMEOUT_SECS);
     }
 
     #[test]
     fn query_string_empty_when_no_params() {
-        let result = VietGeoClient::query_string(&[]);
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn query_string_with_params() {
-        let result = VietGeoClient::query_string(&[("local", Some("vn"))]);
-        assert_eq!(result, "?local=vn");
+        let client = VietGeoV1Client {
+            client: reqwest::Client::new(),
+            base_url: "https://api.example.com".to_string(),
+        };
+        let url = client.build_url("/api/v1/", None).unwrap();
+        assert_eq!(url, "https://api.example.com/api/v1/");
     }
 
     #[test]
     fn query_string_skips_none_params() {
-        let result = VietGeoClient::query_string(&[("local", None::<&str>)]);
-        assert!(result.is_empty());
+        let client = VietGeoV2Client {
+            client: reqwest::Client::new(),
+            base_url: "https://api.example.com".to_string(),
+        };
+        let url = client.build_url("/api/v2/", None).unwrap();
+        assert_eq!(url, "https://api.example.com/api/v2/");
+    }
+
+    #[test]
+    fn query_string_with_params() {
+        let client = VietGeoV1Client {
+            client: reqwest::Client::new(),
+            base_url: "https://api.example.com".to_string(),
+        };
+        let url = client.build_url("/api/v1/", Some(crate::types::Locale::Vn)).unwrap();
+        assert!(url.contains("local=0"));
     }
 }

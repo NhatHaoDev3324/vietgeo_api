@@ -11,7 +11,7 @@
 //! #[tokio::main]
 //! async fn main() -> vietgeo::VietGeoResult<()> {
 //!     let client = VietGeoClient::new()?;
-//!     let provinces = client.get_tree_v1(Some(vietgeo::types::Locale::Vn)).await?;
+//!     let provinces = client.v1.tree(Some(vietgeo::types::Locale::Vn)).await?;
 //!     for province in provinces {
 //!         println!("{} ({})", province.name, province.code);
 //!     }
@@ -25,6 +25,8 @@ pub mod types;
 
 pub use client::VietGeoClient;
 pub use client::VietGeoClientOptions;
+pub use client::VietGeoV1Client;
+pub use client::VietGeoV2Client;
 pub use errors::VietGeoError;
 pub use errors::VietGeoResult;
 pub use types::*;
