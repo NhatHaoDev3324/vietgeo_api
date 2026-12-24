@@ -8,6 +8,7 @@ default-run = "vietgeo_api"
 [dependencies]
 axum = "0.8.9"
 dotenvy = "0.15.7"
+flate2 = "1"
 file-rotate = "0.8"
 http-body-util = "0.1"
 ipnet = "2"

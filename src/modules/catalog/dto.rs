@@ -1,6 +1,8 @@
+use std::{io::Write, sync::Arc, sync::OnceLock};
+
 use axum::{
     body::Bytes,
-    http::header,
+    http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
@@ -8,12 +10,40 @@ use serde::{Deserialize, Serialize};
 use crate::response::ApiError;
 
 #[derive(Clone)]
-pub(super) struct CatalogJson(Bytes);
+pub(super) struct CatalogJson {
+    data: Arc<CatalogData>,
+}
+
+pub(super) struct CatalogData {
+    plain: Bytes,
+    gzip: OnceLock<Bytes>,
+}
+
+impl CatalogData {
+    fn new(plain: Bytes) -> Arc<Self> {
+        Arc::new(Self {
+            plain,
+            gzip: OnceLock::new(),
+        })
+    }
+
+    fn gzip(&self) -> Option<&Bytes> {
+        Some(self.gzip.get_or_init(|| gzip(&self.plain)))
+    }
+}
+
+fn gzip(bytes: &[u8]) -> Bytes {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).expect("gzip write");
+    Bytes::from(encoder.finish().expect("gzip finish"))
+}
 
 impl CatalogJson {
     pub(super) fn encode(body: impl Serialize) -> Result<Self, ApiError> {
         serde_json::to_vec(&body)
-            .map(|bytes| Self(bytes.into()))
+            .map(|bytes| Self {
+                data: CatalogData::new(bytes.into()),
+            })
             .map_err(|error| {
                 tracing::error!(
                     target: "vietgeo_api::modules::catalog::cache",
@@ -25,25 +55,37 @@ impl CatalogJson {
     }
 
     pub(super) fn len(&self) -> usize {
-        self.0.len()
+        self.data.plain.len()
     }
-}
 
-impl IntoResponse for CatalogJson {
-    fn into_response(self) -> Response {
-        ([(header::CONTENT_TYPE, "application/json")], self.0).into_response()
+    pub(super) fn into_response_with(self, accept_gzip: bool) -> Response {
+        if accept_gzip && let Some(gzipped) = self.data.gzip() {
+            let mut response = (
+                [(header::CONTENT_TYPE, "application/json")],
+                gzipped.clone(),
+            )
+                .into_response();
+            response
+                .headers_mut()
+                .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            response
+                .headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(gzipped.len()));
+            response
+                .headers_mut()
+                .insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+            return response;
+        }
+        let mut response = (
+            [(header::CONTENT_TYPE, "application/json")],
+            self.data.plain.clone(),
+        )
+            .into_response();
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+        response
     }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ListQuery {
-    pub(super) parent_code: Option<String>,
-    #[serde(rename = "type")]
-    pub(super) type_key: Option<String>,
-    pub(super) slug: Option<String>,
-    pub(super) sort: Option<String>,
-    pub(super) local: Option<String>,
 }
 
 #[derive(Deserialize)]
