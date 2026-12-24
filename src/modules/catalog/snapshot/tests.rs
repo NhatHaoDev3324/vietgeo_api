@@ -1,30 +1,14 @@
-use super::super::model::{Filter, Locale, Sort, UnitRow};
+use super::super::model::UnitRow;
 use super::{
     CatalogSnapshot, ResponseKey, SnapshotRow,
     response_cache::{MAX_ENTRIES, MAX_TOTAL_BYTES},
 };
 use crate::response::ApiError;
 
-fn fold(name: &str) -> String {
-    const UPPER_VI: &str = "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ";
-    const LOWER_VI: &str = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ";
-    let upper: Vec<char> = UPPER_VI.chars().collect();
-    let lower: Vec<char> = LOWER_VI.chars().collect();
-    name.chars()
-        .map(|c| {
-            lower
-                .iter()
-                .position(|&l| l == c)
-                .map_or(c, |index| upper[index])
-        })
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 fn row(
     level: i16,
     parent_code: Option<&str>,
-    type_key: &str,
+    type_label: &str,
     code: &str,
     name: &str,
     slug: &str,
@@ -32,13 +16,11 @@ fn row(
     SnapshotRow {
         level,
         parent_code: parent_code.map(str::to_owned),
-        type_key: type_key.to_owned(),
-        folded_name: fold(name),
         unit: UnitRow {
             code: code.to_owned(),
             name: name.to_owned(),
             full_name: name.to_owned(),
-            type_label: type_key.to_owned(),
+            type_label: type_label.to_owned(),
             slug: slug.to_owned(),
         },
     }
@@ -59,115 +41,55 @@ fn sample_snapshot() -> CatalogSnapshot {
     CatalogSnapshot::new(sample_rows())
 }
 
-fn list_filter(
-    level: i16,
-    parent_code: Option<&'static str>,
-    type_key: Option<&'static str>,
-    slug: Option<&'static str>,
-    sort: Sort,
-) -> Filter<'static> {
-    Filter {
-        level,
-        locale: Locale::Vn,
-        parent_code,
-        type_key,
-        slug,
-        sort,
-    }
-}
-
 fn codes<'a>(units: &[&'a UnitRow]) -> Vec<&'a str> {
     units.iter().map(|unit| unit.code.as_str()).collect()
 }
 
 #[test]
-fn list_filters_by_level_parent_type_and_slug() {
+fn children_code_returns_direct_children_ordered_by_code() {
     let snapshot = sample_snapshot();
 
-    let provinces = snapshot.list(&list_filter(1, None, None, None, Sort::Code));
-    assert_eq!(codes(&provinces), vec!["01"]);
-
-    let wards_of_001 = snapshot.list(&list_filter(3, Some("001"), None, None, Sort::Code));
-    assert_eq!(codes(&wards_of_001), vec!["00001", "00002"]);
-
-    let wards_of_province = snapshot.list(&list_filter(3, Some("01"), None, None, Sort::Code));
-    assert_eq!(codes(&wards_of_province), vec!["00001", "00002", "00003"]);
-
-    let districts = snapshot.list(&list_filter(
-        2,
-        Some("01"),
-        Some("district"),
-        None,
-        Sort::Code,
-    ));
+    let districts = snapshot
+        .children_code(1, "01")
+        .expect("tỉnh 01 phải tồn tại");
     assert_eq!(codes(&districts), vec!["001", "002"]);
 
-    let by_slug = snapshot.list(&list_filter(
-        3,
-        None,
-        Some("ward"),
-        Some("xa-c"),
-        Sort::Code,
-    ));
-    assert_eq!(codes(&by_slug), vec!["00003"]);
+    let wards = snapshot
+        .children_code(2, "001")
+        .expect("huyện 001 phải tồn tại");
+    assert_eq!(codes(&wards), vec!["00001", "00002"]);
 
-    let wrong_type = snapshot.list(&list_filter(3, None, Some("district"), None, Sort::Code));
-    assert!(wrong_type.is_empty());
-}
-
-#[test]
-fn list_sorts_by_code_and_by_folded_name_with_code_tiebreak() {
-    let snapshot = sample_snapshot();
-
-    let by_code = snapshot.list(&list_filter(2, None, None, None, Sort::Code));
-    assert_eq!(codes(&by_code), vec!["001", "002"]);
-
-    let by_name = snapshot.list(&list_filter(2, None, None, None, Sort::Name));
-    assert_eq!(codes(&by_name), vec!["002", "001"]);
+    assert!(snapshot.children_code(2, "999").is_none());
 
     let mut rows = sample_rows();
-    rows[1].folded_name = "aaa".into();
-    rows[2].folded_name = "aaa".into();
-    rows[1].unit.code = "009".into();
+    rows.push(row(2, Some("01"), "district", "003", "Huyện C", "huyen-c"));
     let snapshot = CatalogSnapshot::new(rows);
-    let by_name = snapshot.list(&list_filter(2, None, None, None, Sort::Name));
-    assert_eq!(codes(&by_name), vec!["002", "009"]);
+    let empty = snapshot
+        .children_code(1, "01")
+        .expect("tỉnh 01 phải tồn tại");
+    assert_eq!(codes(&empty), vec!["001", "002", "003"]);
+    assert!(
+        snapshot
+            .children_code(2, "003")
+            .expect("huyện 003 phải tồn tại")
+            .is_empty()
+    );
 }
 
 #[test]
-fn name_sort_is_byte_wise_like_collate_c() {
-    let rows = vec![
-        row(1, None, "province", "01", "Hà Nội", "ha-noi"),
-        row(1, None, "province", "02", "Hà", "ha"),
-        row(1, None, "province", "03", "Hoàn Kiếm", "hoan-kiem"),
-    ];
-    let snapshot = CatalogSnapshot::new(rows);
-    let by_name = snapshot.list(&list_filter(1, None, None, None, Sort::Name));
-    assert_eq!(codes(&by_name), vec!["03", "02", "01"]);
-}
-
-#[test]
-fn detail_code_returns_single_unit_and_detail_slug_orders_by_code() {
-    let snapshot = sample_snapshot();
-
-    let unit = snapshot.detail_code(2, "001").expect("mã 001 phải tồn tại");
-    assert_eq!(unit.name, "Quận A");
-    assert!(snapshot.detail_code(2, "999").is_none());
-
+fn children_slug_returns_union_for_matching_parents() {
     let mut rows = sample_rows();
-    rows.push(row(
-        3,
-        Some("002"),
-        "ward",
-        "00004",
-        "Phường khác",
-        "phuong-1",
-    ));
+    rows.push(row(1, None, "province", "02", "TỈNH B", "tinh-b"));
+    rows.push(row(2, Some("02"), "district", "004", "Quận A", "quan-a"));
+    rows.push(row(3, Some("004"), "ward", "00004", "Phường 4", "phuong-4"));
     let snapshot = CatalogSnapshot::new(rows);
-    let units = snapshot.detail_slug(3, "phuong-1");
-    assert_eq!(codes(&units), vec!["00001", "00004"]);
 
-    assert!(snapshot.detail_slug(3, "khong-co").is_empty());
+    let units = snapshot
+        .children_slug(2, "quan-a")
+        .expect("slug quan-a phải khớp huyện");
+    assert_eq!(codes(&units), vec!["00001", "00002", "00004"]);
+
+    assert!(snapshot.children_slug(2, "khong-co").is_none());
 }
 
 #[test]
@@ -200,14 +122,10 @@ fn snapshot_is_empty_and_tree_helpers() {
 
     let empty = CatalogSnapshot::new(Vec::new());
     assert!(empty.is_empty());
-    assert!(
-        empty
-            .list(&list_filter(1, None, None, None, Sort::Code))
-            .is_empty()
-    );
-    assert!(empty.detail_code(1, "01").is_none());
+    assert!(empty.children_code(1, "01").is_none());
     assert!(empty.path(1, "01").is_empty());
 }
+
 #[test]
 fn json_cache_returns_hits_and_separates_keys() {
     let snapshot = sample_snapshot();
@@ -233,45 +151,19 @@ fn json_cache_returns_hits_and_separates_keys() {
     assert!(!hit);
     assert_ne!(body.len(), 5);
 
-    let detail = ResponseKey::Detail {
+    let children = ResponseKey::Children {
         level: 1,
         value: "01".into(),
     };
     assert!(
         snapshot
-            .json(detail.clone(), || Err::<(), _>(ApiError::not_found()))
+            .json(children.clone(), || Err::<(), _>(ApiError::not_found()))
             .is_err()
     );
     let (_, hit) = snapshot
-        .json(detail, || Ok(["c"]))
+        .json(children, || Ok(["c"]))
         .expect("load lại sau lỗi");
     assert!(!hit);
-}
-
-#[test]
-fn json_cache_key_separation_for_list_variants() {
-    let snapshot = sample_snapshot();
-    let base = ResponseKey::List {
-        get: false,
-        level: 3,
-        parent_code: Some("01".into()),
-        type_key: None,
-        slug: None,
-        sort: Sort::Code,
-    };
-    let (first, _) = snapshot.json(base.clone(), || Ok(["x"])).unwrap();
-
-    let changed = ResponseKey::List {
-        get: false,
-        level: 3,
-        parent_code: Some("01".into()),
-        type_key: None,
-        slug: Some("xa-c".into()),
-        sort: Sort::Code,
-    };
-    let (second, hit) = snapshot.json(changed, || Ok(["yyy"])).unwrap();
-    assert!(!hit);
-    assert_ne!(first.len(), second.len());
 }
 
 #[test]

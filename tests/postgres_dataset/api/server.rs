@@ -77,7 +77,7 @@ impl Server {
     pub(in crate::suite) async fn wait_for_import(&mut self) {
         timeout(Duration::from_secs(3), async {
             loop {
-                if self.client.array("/api/v1/p/01").await.len() == 1 {
+                if self.client.array("/api/v1/").await.len() > 1 {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -89,51 +89,44 @@ impl Server {
 
     pub(in crate::suite) async fn check_snapshot_parity(&mut self, sql: &mut Self) {
         let cases = [
-            "/api/v1/",
-            "/api/v1/?local=en",
-            "/api/v1/p/",
-            "/api/v1/d/",
-            "/api/v1/d/?parent_code=01",
-            "/api/v1/w/",
-            "/api/v1/w/?local=en",
-            "/api/v1/w/?parent_code=01&type=ward&sort=name",
-            "/api/v1/w/?parent_code=001&slug=phuc-xa",
-            "/api/v1/w/?slug=1",
-            "/api/v1/w/00001",
-            "/api/v1/w/phuc-xa",
-            "/api/v1/w/tan-thanh",
-            "/api/v1/d/chau-thanh",
-            "/api/v1/d/001/path",
-            "/api/v1/w/00001/path?local=en",
-            "/api/v2/",
-            "/api/v2/?local=en",
-            "/api/v2/p/",
-            "/api/v2/w/",
-            "/api/v2/w/?local=en",
-            "/api/v2/w/?parent_code=01&type=ward&sort=name",
-            "/api/v2/w/?slug=tan-thanh",
-            "/api/v2/w/00008",
-            "/api/v2/w/tan-thanh",
-            "/api/v2/w/00008/path?local=en",
-            "/api/v1/w/99999",
-            "/api/v1/w/not_exists",
-            "/api/v1/w/1",
-            "/api/v1/p/?slug=AB",
-            "/api/v1/p/?unknown=1",
+            ("/api/v1/", 200),
+            ("/api/v1/?local=en", 200),
+            ("/api/v1/p/01", 200),
+            ("/api/v1/p/ha-noi", 200),
+            ("/api/v1/d/001", 200),
+            ("/api/v1/d/ba-dinh", 200),
+            ("/api/v1/d/chau-thanh", 200),
+            ("/api/v1/d/001/path", 200),
+            ("/api/v1/w/00001/path?local=en", 200),
+            ("/api/v2/", 200),
+            ("/api/v2/?local=en", 200),
+            ("/api/v2/p/01", 200),
+            ("/api/v2/p/ha-noi", 200),
+            ("/api/v2/w/00008/path?local=en", 200),
+            ("/api/v1/p/99", 404),
+            ("/api/v1/p/khong-ton-tai", 404),
+            ("/api/v1/d/999", 404),
+            ("/api/v1/d/khong-ton-tai", 404),
+            ("/api/v2/p/99", 404),
+            ("/api/v2/p/khong-ton-tai", 404),
+            ("/api/v1/w/00001", 404),
+            ("/api/v1/w/not_exists", 404),
+            ("/api/v1/w/1", 404),
+            ("/api/v2/w/00008", 404),
+            ("/api/v2/w/tan-thanh", 404),
+            ("/api/v1/p/001", 422),
+            ("/api/v1/d/01", 422),
+            ("/api/v1/p/HA_NOI", 422),
+            ("/api/v2/p/00008", 422),
+            ("/api/v1/p/", 404),
+            ("/api/v1/d/", 404),
+            ("/api/v1/w/", 404),
+            ("/api/v2/p/", 404),
+            ("/api/v2/w/", 404),
+            ("/api/v2/d/001", 404),
+            ("/api/v1/p/?slug=AB", 404),
         ];
-        for path in cases {
-            let expected = if path.contains("99999") {
-                404
-            } else if path.contains("slug=AB")
-                || path.contains("not_exists")
-                || path.ends_with("/1")
-            {
-                422
-            } else if path.contains("unknown=") {
-                400
-            } else {
-                200
-            };
+        for (path, expected) in cases {
             for method in ["GET", "HEAD"] {
                 let snapshot = http::raw_request(self.client.address, method, path).await;
                 let fallback = http::raw_request(sql.client.address, method, path).await;
@@ -155,40 +148,45 @@ impl Server {
         );
         client.error("/ready", 503, "NOT_READY").await;
         for query in ["?local=en", ""] {
-            for route in ["/api/v1/", "/api/v1/p/", "/api/v1/d/", "/api/v1/w/"] {
-                let path = format!("{route}{query}");
-                assert!(client.array(&path).await.is_empty(), "{path}");
+            let path = format!("/api/v1/{query}");
+            assert!(client.array(&path).await.is_empty(), "{path}");
+            for route in [
+                "/api/v1/p/",
+                "/api/v1/d/",
+                "/api/v1/w/",
+                "/api/v2/p/",
+                "/api/v2/w/",
+            ] {
+                client
+                    .error(&format!("{route}{query}"), 404, "NOT_FOUND")
+                    .await;
             }
-            client
-                .error(&format!("/api/v1/w/00000{query}"), 404, "NOT_FOUND")
-                .await;
-            client
-                .error(&format!("/api/v1/w/00000/path{query}"), 404, "NOT_FOUND")
-                .await;
-            client
-                .error(&format!("/api/v1/d/000/path{query}"), 404, "NOT_FOUND")
-                .await;
+            for route in [
+                "/api/v1/p/00",
+                "/api/v1/d/000",
+                "/api/v1/w/00000",
+                "/api/v1/w/00000/path",
+                "/api/v1/d/000/path",
+                "/api/v2/w/00008",
+                "/api/v2/w/tan-thanh",
+            ] {
+                client
+                    .error(&format!("{route}{query}"), 404, "NOT_FOUND")
+                    .await;
+            }
             for route in [
                 "/api/v2/",
-                "/api/v2/p/",
-                "/api/v2/p/01",
-                "/api/v2/w/",
-                "/api/v2/w/00008",
+                "/api/v2/p/00",
+                "/api/v2/p/ha-noi",
                 "/api/v2/w/00008/path",
-                "/api/v2/w/tan-thanh",
             ] {
                 client
                     .error(&format!("{route}{query}"), 503, "DATASET_UNAVAILABLE")
                     .await;
             }
         }
-        client.validation("/api/v2/w/001", "code").await;
-        client
-            .validation("/api/v2/w/?parent_code=001", "parent_code")
-            .await;
-        client
-            .error("/api/v2/p/?unknown=1", 400, "BAD_REQUEST")
-            .await;
+        client.validation("/api/v2/p/001", "code").await;
+        client.error("/api/v2/p/?unknown=1", 404, "NOT_FOUND").await;
         conversion::check_unavailable(client).await;
     }
 
@@ -200,32 +198,37 @@ impl Server {
     pub(in crate::suite) async fn check_migrated_fixture(&mut self) {
         assert_eq!(self.client.data("/ready").await["status"], "ready");
         assert_eq!(
-            self.client.array("/api/v2/w/00008").await,
+            self.client.array("/api/v2/p/01").await,
             [
-                json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "Phường", "slug": "mau"})
+                json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "Phường", "slug": "mau"}),
+                json!({"code": "20333", "name": "Mẫu", "full_name": "Đặc khu Mẫu", "type": "Đặc khu", "slug": "mau"})
             ]
         );
         assert_eq!(
-            self.client.array("/api/v2/w/00008?local=en").await,
+            self.client.array("/api/v2/p/01?local=en").await,
             [
-                json!({"code": "00008", "name": "Mau", "full_name": "Mau Ward", "type": "Ward", "slug": "mau"})
+                json!({"code": "00008", "name": "Mau", "full_name": "Mau Ward", "type": "Ward", "slug": "mau"}),
+                json!({"code": "20333", "name": "Mau", "full_name": "Mau Special Zone", "type": "Special Zone", "slug": "mau"})
             ]
         );
         assert_eq!(
-            self.client.array("/api/v2/w/00000").await,
+            self.client.array("/api/v2/p/00").await,
             [
                 json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "Xã", "slug": "so-khong"})
             ]
         );
-        let legacy_ward = self.client.array("/api/v1/w/00000").await;
+        let legacy_district = self.client.array("/api/v1/p/00").await;
+        assert_eq!(legacy_district.len(), 1);
+        assert_eq!(legacy_district[0]["code"], "000");
+        assert_eq!(legacy_district[0]["slug"], "di-san");
+        let legacy_ward = self.client.array("/api/v1/d/000").await;
         assert_eq!(legacy_ward.len(), 1);
         assert_eq!(legacy_ward[0]["code"], "00000");
         assert_eq!(legacy_ward[0]["slug"], "di-san");
+        self.client.error("/api/v1/w/00000", 404, "NOT_FOUND").await;
         for (route, first_code, label_en) in [
             ("/api/v1/", "00", "Province"),
             ("/api/v2/", "00", "Province"),
-            ("/api/v1/w/", "00000", "Commune"),
-            ("/api/v2/w/", "00000", "Commune"),
         ] {
             let default = self.client.array(route).await;
             assert_eq!(default[0]["code"], first_code, "{route}");
@@ -246,11 +249,13 @@ impl Server {
                 if let Ok(bytes) = tokio::fs::read(&self.statistics_path).await {
                     let statistics: Value = serde_json::from_slice(&bytes).unwrap();
                     if statistics["pid"] == self.child.id().unwrap()
-                        && statistics["cache"]["hits"] == 4
-                        && statistics["cache"]["misses"] == 4
+                        && statistics["cache"]["hits"] == 2
+                        && statistics["cache"]["misses"] == 2
                     {
                         assert_eq!(statistics["cache"]["hit_rate_percent"], 50.0);
-                        for slot in statistics["cache"]["slots"].as_array().unwrap() {
+                        let slots = statistics["cache"]["slots"].as_array().unwrap();
+                        assert_eq!(slots.len(), 2);
+                        for slot in slots {
                             assert_eq!(slot["hits"], 1);
                             assert_eq!(slot["misses"], 1);
                         }
@@ -276,32 +281,13 @@ impl Server {
             json!({"status": "ready", "version": env!("CARGO_PKG_VERSION")})
         );
 
-        let routes = [
-            ("/api/v1/p/", v1[0].as_slice()),
-            ("/api/v1/d/", v1[1].as_slice()),
-            ("/api/v1/w/", v1[2].as_slice()),
-            ("/api/v2/p/", v2[0].as_slice()),
-            ("/api/v2/w/", v2[1].as_slice()),
-        ];
-        for (path, source) in routes {
-            let flat = client.array(path).await;
-            super::unit_checks::assert_units(path, &flat, source, None);
-        }
         scenarios::check_trees(client, v1, v2).await;
-        scenarios::check_filters(client, v1, v2).await;
         scenarios::check_locales(client).await;
         scenarios::check_paths(client, v1, v2).await;
-        scenarios::check_detail_slugs(client, v1, v2).await;
+        scenarios::check_children_slugs(client, v1, v2).await;
+        scenarios::check_children(client, v1, v2).await;
         scenarios::check_invalid_requests(client).await;
         conversion::check_catalogs(client, v1, v2).await;
-
-        let address = client.address;
-        let ((), (), (), ()) = tokio::join!(
-            scenarios::check_details(address, &routes, 0),
-            scenarios::check_details(address, &routes, 1),
-            scenarios::check_details(address, &routes, 2),
-            scenarios::check_details(address, &routes, 3),
-        );
     }
 }
 

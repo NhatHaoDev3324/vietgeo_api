@@ -3,10 +3,7 @@ use super::{
     unit_checks::{assert_unit, assert_units, expected_slug, find},
 };
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    net::SocketAddr,
-};
+use std::collections::BTreeMap;
 
 use crate::suite::harness::code;
 
@@ -62,206 +59,85 @@ fn by_parent(rows: &[Value]) -> BTreeMap<&str, Vec<&Value>> {
     grouped
 }
 
-pub(super) async fn check_detail_slugs(
+fn children_sorted<'a>(rows: &'a [Value], parent: &str) -> Vec<&'a Value> {
+    let mut children: Vec<_> = rows
+        .iter()
+        .filter(|row| row["parent_code"].as_str() == Some(parent))
+        .collect();
+    children.sort_by(|left, right| code(left).cmp(code(right)));
+    children
+}
+
+pub(super) async fn check_children_slugs(
     client: &mut Client,
     v1: &[Vec<Value>; 3],
     v2: &[Vec<Value>; 2],
 ) {
-    let tan_thanh: Vec<_> = v2[1]
-        .iter()
-        .filter(|row| row["slug"] == "tan-thanh")
-        .collect();
-    assert!(
-        tan_thanh.len() >= 2,
-        "fixture must contain multiple tan-thanh wards"
-    );
-    let path = "/api/v2/w/tan-thanh";
-    let rows = client.array(path).await;
-    assert_eq!(rows.len(), tan_thanh.len(), "{path} row count");
-    let mut sorted = rows.clone();
-    sorted.sort_by_cached_key(|row| code(row).to_owned());
-    assert_eq!(rows, sorted, "{path} must be ordered by code ascending");
-    for (actual, expected) in rows.iter().zip(tan_thanh.iter()) {
-        assert_unit(actual, expected, None);
-    }
-
     let chau_thanh: Vec<_> = v1[1]
         .iter()
         .filter(|row| row["slug"] == "chau-thanh")
+        .map(code)
         .collect();
     assert!(
         chau_thanh.len() >= 2,
         "fixture must contain multiple chau-thanh districts"
     );
+    let expected_wards: Vec<&Value> = v1[2]
+        .iter()
+        .filter(|row| {
+            row["parent_code"]
+                .as_str()
+                .is_some_and(|parent| chau_thanh.contains(&parent))
+        })
+        .collect();
+    let mut expected_wards: Vec<_> = expected_wards;
+    expected_wards.sort_by(|left, right| code(left).cmp(code(right)));
     let path = "/api/v1/d/chau-thanh";
     let rows = client.array(path).await;
-    assert_eq!(rows.len(), chau_thanh.len(), "{path} row count");
+    assert_eq!(rows.len(), expected_wards.len(), "{path} row count");
     let mut sorted = rows.clone();
     sorted.sort_by_cached_key(|row| code(row).to_owned());
     assert_eq!(rows, sorted, "{path} must be ordered by code ascending");
-    for (actual, expected) in rows.iter().zip(chau_thanh.iter()) {
+    for (actual, expected) in rows.iter().zip(expected_wards) {
         assert_unit(actual, expected, None);
     }
 
-    let phuc_xa = find(&v1[2], "00001");
+    let ha_noi = find(&v1[0], "01");
+    let districts = children_sorted(&v1[1], code(ha_noi));
     assert_units(
-        "/api/v1/w/phuc-xa",
-        &client.array("/api/v1/w/phuc-xa").await,
-        [phuc_xa],
+        "/api/v1/p/ha-noi",
+        &client.array("/api/v1/p/ha-noi").await,
+        districts,
         None,
     );
-    let ha_noi = find(&v2[0], "01");
+
+    let ha_noi_v2 = find(&v2[0], "01");
+    let wards = children_sorted(&v2[1], code(ha_noi_v2));
     assert_units(
         "/api/v2/p/ha-noi",
         &client.array("/api/v2/p/ha-noi").await,
-        [ha_noi],
+        wards,
         None,
     );
 
-    let phuc_xa_en = client.array("/api/v1/w/phuc-xa?local=en").await;
-    assert_eq!(phuc_xa_en.len(), 1, "/api/v1/w/phuc-xa?local=en");
-    assert_eq!(phuc_xa_en[0]["code"], "00001", "en slug lookup");
+    let ba_dinh_wards = children_sorted(&v1[2], "001");
+    assert_units(
+        "/api/v1/d/001",
+        &client.array("/api/v1/d/001").await,
+        ba_dinh_wards,
+        None,
+    );
 
-    client
-        .error("/api/v1/w/khong-ton-tai", 404, "NOT_FOUND")
-        .await;
-    client
-        .error("/api/v2/w/khong-ton-tai", 404, "NOT_FOUND")
-        .await;
-    client
-        .error("/api/v1/p/khong-ton-tai", 404, "NOT_FOUND")
-        .await;
-}
-
-pub(super) async fn check_filters(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
-    let district = find(&v1[1], "001");
-    let ward = find(&v1[2], "00001");
-    let hanoi_districts: BTreeSet<_> = v1[1]
-        .iter()
-        .filter(|row| row["parent_code"] == "01")
-        .map(code)
-        .collect();
-    let hanoi_wards: Vec<_> = v1[2]
-        .iter()
-        .filter(|row| hanoi_districts.contains(row["parent_code"].as_str().unwrap()))
-        .collect();
-    let district_wards: Vec<_> = v1[2]
-        .iter()
-        .filter(|row| row["parent_code"] == "001")
-        .collect();
-    let current_wards: Vec<_> = v2[1]
-        .iter()
-        .filter(|row| row["parent_code"] == "01")
-        .collect();
-    let special_zones: Vec<_> = v2[1]
-        .iter()
-        .filter(|row| row["type"] == "special_zone")
-        .collect();
-    let hanoi_districts_list: Vec<_> = v1[1]
-        .iter()
-        .filter(|row| row["parent_code"] == "01")
-        .collect();
-    assert!(hanoi_wards.len() > district_wards.len());
-    for (path, expected) in [
-        ("/api/v1/d/?parent_code=01", hanoi_districts_list),
-        ("/api/v1/w/?parent_code=001", district_wards),
-        ("/api/v1/w/?parent_code=01&sort=code", hanoi_wards),
-        ("/api/v2/w/?parent_code=01", current_wards),
-        ("/api/v2/w/?type=special_zone", special_zones),
-    ] {
-        assert_units(path, &client.array(path).await, expected, None);
-    }
-    for (path, expected) in [
-        (
-            "/api/v1/p/?type=central_city&slug=ha-noi",
-            find(&v1[0], "01"),
-        ),
-        ("/api/v1/d/?type=urban_district&slug=ba-dinh", district),
-        ("/api/v1/w/?parent_code=01&type=ward&slug=phuc-xa", ward),
-        (
-            "/api/v2/p/?type=central_city&slug=ha-noi",
-            find(&v2[0], "01"),
-        ),
-        (
-            "/api/v2/w/?parent_code=01&type=ward&slug=ngoc-ha",
-            find(&v2[1], "00008"),
-        ),
-        (
-            "/api/v2/w/?type=special_zone&slug=hoang-sa",
-            find(&v2[1], "20333"),
-        ),
-    ] {
-        assert_units(path, &client.array(path).await, [expected], None);
-    }
     for path in [
-        "/api/v1/w/?parent_code=999",
-        "/api/v1/w/?parent_code=00",
-        "/api/v1/w/?type=commune&slug=phuc-xa",
-        "/api/v2/w/?parent_code=04&slug=ngoc-ha",
-        "/api/v2/w/?parent_code=99",
-        "/api/v2/p/?type=ward",
-        "/api/v1/d/?slug=khong-khop-slug",
-        "/api/v2/w/?slug=khong-khop-slug",
+        "/api/v1/p/khong-ton-tai",
+        "/api/v1/d/khong-ton-tai",
+        "/api/v2/p/khong-ton-tai",
+        "/api/v1/w/phuc-xa",
+        "/api/v2/w/tan-thanh",
+        "/api/v2/w/ngoc-ha",
     ] {
-        assert!(client.array(path).await.is_empty(), "{path}");
+        client.error(path, 404, "NOT_FOUND").await;
     }
-
-    let tan_thanh: Vec<_> = v2[1]
-        .iter()
-        .filter(|row| row["slug"] == "tan-thanh")
-        .collect();
-    assert!(
-        tan_thanh.len() >= 2,
-        "fixture must contain multiple tan-thanh wards"
-    );
-    assert_units(
-        "/api/v2/w/?slug=tan-thanh",
-        &client.array("/api/v2/w/?slug=tan-thanh").await,
-        tan_thanh,
-        None,
-    );
-
-    let chau_thanh: Vec<_> = v1[1]
-        .iter()
-        .filter(|row| row["slug"] == "chau-thanh")
-        .collect();
-    assert!(
-        chau_thanh.len() >= 2,
-        "fixture must contain multiple chau-thanh districts"
-    );
-    assert_units(
-        "/api/v1/d/?slug=chau-thanh",
-        &client.array("/api/v1/d/?slug=chau-thanh").await,
-        chau_thanh,
-        None,
-    );
-
-    let slug_one: Vec<_> = v1[2].iter().filter(|row| row["slug"] == "1").collect();
-    assert!(!slug_one.is_empty(), "fixture must contain numeric slug 1");
-    assert_units(
-        "/api/v1/w/?slug=1",
-        &client.array("/api/v1/w/?slug=1").await,
-        slug_one,
-        None,
-    );
-
-    for (path, all) in [
-        ("/api/v1/p/?sort=name", &v1[0]),
-        ("/api/v2/p/?sort=name", &v2[0]),
-    ] {
-        let mut ordered: Vec<_> = all.iter().collect();
-        ordered.sort_by_cached_key(|&unit| {
-            (unit["name"].as_str().unwrap().to_lowercase(), code(unit))
-        });
-        assert_units(path, &client.array(path).await, ordered, None);
-    }
-
-    let all_wards = client.array("/api/v2/w/").await;
-    let slug_wards = client.array("/api/v2/w/?slug=tan-thanh").await;
-    assert!(
-        slug_wards.len() < all_wards.len(),
-        "slug filter must not return the cached full list"
-    );
 }
 
 pub(super) async fn check_paths(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
@@ -386,81 +262,55 @@ pub(super) async fn check_locales(client: &mut Client) {
     assert_eq!(ward, &phuc_xa);
     assert_eq!(current_ward, &ngoc_ha);
 
-    let ho_chi_minh = json!({"code":"79", "name":"Ho Chi Minh", "full_name":"Ho Chi Minh City", "type":"Centrally Governed City", "slug":"ho-chi-minh"});
-    let hoang_sa = json!({"code":"20333", "name":"Hoang Sa", "full_name":"Hoang Sa Special Zone", "type":"Special Zone", "slug":"hoang-sa"});
-    let numbered_ward =
-        json!({"code":"19333", "name":"1", "full_name":"Ward 1", "type":"Ward", "slug":"1"});
-    for (path, expected) in [
-        ("/api/v1/p/?local=en&slug=ha-noi", &hanoi),
-        ("/api/v1/p/01?local=en", &hanoi),
-        (
-            "/api/v1/d/?local=en&type=urban_district&slug=ba-dinh",
-            &ba_dinh,
-        ),
-        ("/api/v1/d/001?local=en", &ba_dinh),
-        (
-            "/api/v1/w/?local=en&parent_code=001&type=ward&slug=phuc-xa",
-            &phuc_xa,
-        ),
-        ("/api/v1/w/00001?local=en", &phuc_xa),
-        ("/api/v2/p/?local=en&slug=ho-chi-minh", &ho_chi_minh),
-        ("/api/v2/p/79?local=en", &ho_chi_minh),
-        (
-            "/api/v2/w/?local=en&parent_code=01&type=ward&slug=ngoc-ha",
-            &ngoc_ha,
-        ),
-        ("/api/v2/w/00008?local=en", &ngoc_ha),
-        ("/api/v2/w/20333?local=en", &hoang_sa),
-        ("/api/v1/w/19333?local=en", &numbered_ward),
-    ] {
-        assert_eq!(
-            client.array(path).await.as_slice(),
-            std::slice::from_ref(expected),
-            "{path}"
-        );
-    }
-
-    let default = client.array("/api/v1/w/00001").await;
+    let v1_districts_en = client.array("/api/v1/p/01?local=en").await;
+    assert_eq!(find(&v1_districts_en, "001"), &ba_dinh);
     assert_eq!(
-        default,
-        [
-            json!({"code":"00001", "name":"Phúc Xá", "full_name":"Phường Phúc Xá", "type":"Phường", "slug":"phuc-xa"})
-        ]
+        client.array("/api/v1/p/ha-noi?local=en").await,
+        v1_districts_en
     );
-    assert_eq!(client.array("/api/v1/w/00001?local=vn").await, default);
-    let vietnamese_city = client.array("/api/v2/p/79?local=vn").await;
-    assert_eq!(find(&vietnamese_city, "79")["name"], "TP. Hồ Chí Minh");
-    assert_eq!(find(&vietnamese_city, "79")["slug"], "tp-ho-chi-minh");
 
-    for (locale, first, second) in [("en", "11", "01"), ("vn", "01", "11")] {
-        let rows = client
-            .array(&format!("/api/v2/p/?local={locale}&sort=name"))
-            .await;
-        let position = |target| rows.iter().position(|unit| code(unit) == target).unwrap();
-        assert!(
-            position(first) < position(second),
-            "{locale}: {first} before {second}"
-        );
-    }
-    for path in [
-        "/api/v2/w/?local=en&parent_code=99",
-        "/api/v2/p/?local=vn&slug=khong-ton-tai",
-    ] {
-        assert!(client.array(path).await.is_empty(), "{path}");
-    }
+    let v1_wards_en = client.array("/api/v1/d/001?local=en").await;
+    assert_eq!(find(&v1_wards_en, "00001"), &phuc_xa);
+    assert_eq!(
+        client.array("/api/v1/d/ba-dinh?local=en").await,
+        v1_wards_en
+    );
+
+    let v2_wards_en = client.array("/api/v2/p/01?local=en").await;
+    assert_eq!(find(&v2_wards_en, "00008"), &ngoc_ha);
+    assert_eq!(client.array("/api/v2/p/ha-noi?local=en").await, v2_wards_en);
+
+    let default = client.array("/api/v1/d/001").await;
+    let phuc_xa_vn = json!({"code":"00001", "name":"Phúc Xá", "full_name":"Phường Phúc Xá", "type":"Phường", "slug":"phuc-xa"});
+    assert_eq!(find(&default, "00001"), &phuc_xa_vn);
+    assert_eq!(client.array("/api/v1/d/001?local=vn").await, default);
+
+    let hcm_vn = client.array("/api/v2/p/79?local=vn").await;
+    assert_eq!(
+        client.array("/api/v2/p/tp-ho-chi-minh?local=vn").await,
+        hcm_vn
+    );
+    let hcm_en = client.array("/api/v2/p/79?local=en").await;
+    assert_eq!(client.array("/api/v2/p/ho-chi-minh?local=en").await, hcm_en);
+
     client
-        .error("/api/v2/w/00000?local=en", 404, "NOT_FOUND")
+        .error("/api/v2/p/khong-ton-tai?local=vn", 404, "NOT_FOUND")
+        .await;
+    client
+        .error("/api/v2/p/99?local=en", 404, "NOT_FOUND")
         .await;
 }
 
 pub(super) async fn check_invalid_requests(client: &mut Client) {
     for route in [
         "/api/v1/",
-        "/api/v1/w/",
-        "/api/v1/w/00001",
+        "/api/v1/p/01",
+        "/api/v1/d/001",
+        "/api/v1/d/001/path",
+        "/api/v1/w/00001/path",
         "/api/v2/",
-        "/api/v2/w/",
-        "/api/v2/w/00008",
+        "/api/v2/p/01",
+        "/api/v2/w/00008/path",
     ] {
         for value in ["fr", "", "EN", "vi", "%20"] {
             let path = format!("{route}?local={value}");
@@ -492,15 +342,30 @@ pub(super) async fn check_invalid_requests(client: &mut Client) {
         "/api/v1/datasets/current",
         "/api/v1/datasets/versions/vietgeo-2026-11-02",
         "/api/v1/datasets/versions/vietgeo-2026-11-02/changes",
+        "/api/v1/p/",
+        "/api/v1/d/",
+        "/api/v1/w/",
+        "/api/v2/p/",
+        "/api/v2/w/",
+        "/api/v1/p/?slug=AB",
+        "/api/v1/w/?limit=1",
+        "/api/v2/p/?unknown=1",
         "/api/v2/d/",
         "/api/v2/d/001",
         "/api/v1/p/99",
+        "/api/v1/p/khong-ton-tai",
         "/api/v1/d/999",
+        "/api/v1/d/khong-ton-tai",
         "/api/v1/d/00a",
         "/api/v1/w/00000",
+        "/api/v1/w/00001",
+        "/api/v1/w/not_exists",
+        "/api/v1/w/1",
         "/api/v2/p/99",
         "/api/v2/w/00000",
+        "/api/v2/w/00008",
         "/api/v2/w/abcde",
+        "/api/v2/w/tan-thanh",
     ] {
         client.error(path, 404, "NOT_FOUND").await;
     }
@@ -508,85 +373,57 @@ pub(super) async fn check_invalid_requests(client: &mut Client) {
         "/api/v1/?level=1",
         "/api/v1/p/01?q=01",
         "/api/v1/d/001?sort=code",
-        "/api/v1/w/00001?parent_code=01",
-        "/api/v1/p/?parent_code=01",
-        "/api/v1/w/?limit=1",
-        "/api/v1/d/?offset=1",
-        "/api/v1/d/?dataset_version=old",
-        "/api/v1/w/?parent_code=001&parent_code=01",
-        "/api/v1/p/?q=ha-noi",
-        "/api/v1/p/?level=1",
+        "/api/v1/w/00001/path?parent_code=01",
         "/api/v2/w/00008/path?limit=1",
         "/api/v2/?dataset_version=old",
         "/api/v2/p/01?level=1",
-        "/api/v2/w/00008?dataset_version=old",
-        "/api/v2/w/?dataset_version=old",
-        "/api/v2/p/?parent_code=01",
-        "/api/v2/w/?limit=1",
-        "/api/v2/w/?offset=1",
-        "/api/v2/p/?unknown=1",
-        "/api/v2/p/?level=one",
-        "/api/v2/p/?q=ha-noi",
-        "/api/v2/w/?q=ngoc-ha",
+        "/api/v2/p/01?dataset_version=old",
     ] {
         client.error(path, 400, "BAD_REQUEST").await;
     }
     for (path, field) in [
         ("/api/v1/p/001", "code"),
         ("/api/v1/d/01", "code"),
-        ("/api/v1/w/001", "code"),
-        ("/api/v1/w/?parent_code=00001", "parent_code"),
-        ("/api/v1/w/?parent_code=00a", "parent_code"),
-        ("/api/v1/d/?parent_code=00001", "parent_code"),
-        ("/api/v1/d/?parent_code=1", "parent_code"),
-        ("/api/v1/d/?parent_code=00a", "parent_code"),
+        ("/api/v1/p/HA_NOI", "code"),
+        ("/api/v1/p/a_b", "code"),
         ("/api/v1/d/001/path?local=fr", "local"),
         ("/api/v1/d/01/path", "code"),
         ("/api/v1/w/001/path", "code"),
         ("/api/v1/w/00001/path?local=fr", "local"),
-        ("/api/v1/w/?type=special_zone", "type"),
-        ("/api/v1/w/?type=Ward&local=en", "type"),
-        ("/api/v1/d/?sort=rank", "sort"),
-        ("/api/v1/p/?slug=AB", "slug"),
-        ("/api/v1/p/?slug=a_b", "slug"),
-        ("/api/v1/p/?slug=a--b", "slug"),
-        ("/api/v1/p/?slug=-a", "slug"),
-        ("/api/v1/p/?slug=a-", "slug"),
-        ("/api/v1/p/?slug=a%20b", "slug"),
-        ("/api/v1/p/?slug=ha%20noi", "slug"),
-        ("/api/v1/p/?slug=%C3%A0", "slug"),
-        ("/api/v1/p/HA_NOI", "code"),
-        ("/api/v1/p/a_b", "code"),
         ("/api/v2/p/00008", "code"),
-        ("/api/v2/w/01", "code"),
+        ("/api/v2/p/HA_NOI", "code"),
         ("/api/v2/w/00008/path?local=fr", "local"),
         ("/api/v2/w/01/path", "code"),
-        ("/api/v2/w/?parent_code=001", "parent_code"),
-        ("/api/v2/w/?type=township", "type"),
-        ("/api/v2/w/?type=Ward&local=en", "type"),
-        ("/api/v2/w/HA_NOI", "code"),
-        ("/api/v2/w/12", "code"),
-        ("/api/v2/w/?slug=AB", "slug"),
-        ("/api/v2/w/?slug=a_b", "slug"),
     ] {
         client.validation(path, field).await;
     }
-    let too_long = format!("/api/v2/p/?slug={}", "a".repeat(121));
-    client.validation(&too_long, "slug").await;
     client
-        .method_error("POST", "/api/v1/p/", 405, "METHOD_NOT_ALLOWED")
+        .method_error("POST", "/api/v1/p/01", 405, "METHOD_NOT_ALLOWED")
         .await;
     client
-        .method_error("POST", "/api/v2/w/00008", 405, "METHOD_NOT_ALLOWED")
+        .method_error("POST", "/api/v2/p/01", 405, "METHOD_NOT_ALLOWED")
         .await;
 }
 
-pub(super) async fn check_details(address: SocketAddr, routes: &[(&str, &[Value])], lane: usize) {
-    let mut client = Client::connect(address).await;
-    for (route, rows) in routes {
-        for expected in rows.iter().skip(lane).step_by(4) {
-            let path = format!("{route}{}", code(expected));
-            assert_units(&path, &client.array(&path).await, [expected], None);
+pub(super) async fn check_children(
+    client: &mut Client,
+    v1: &[Vec<Value>; 3],
+    v2: &[Vec<Value>; 2],
+) {
+    for (prefix, parents, children) in [
+        ("/api/v1/p/", v1[0].as_slice(), v1[1].as_slice()),
+        ("/api/v1/d/", v1[1].as_slice(), v1[2].as_slice()),
+        ("/api/v2/p/", v2[0].as_slice(), v2[1].as_slice()),
+    ] {
+        let grouped = by_parent(children);
+        for parent in parents {
+            let path = format!("{prefix}{}", code(parent));
+            let expected = grouped.get(code(parent)).map(Vec::as_slice).unwrap_or(&[]);
+            let actual = client.array(&path).await;
+            assert_eq!(actual.len(), expected.len(), "{path}: row count");
+            for (actual, expected) in actual.iter().zip(expected.iter().copied()) {
+                assert_unit(actual, expected, None);
+            }
         }
     }
 }

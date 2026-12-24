@@ -5,9 +5,7 @@ use serde::Serialize;
 #[derive(Clone, Copy)]
 pub(super) enum Slot {
     HistoricalTree,
-    HistoricalWard,
     CurrentTree,
-    CurrentWard,
 }
 
 #[derive(Default)]
@@ -28,12 +26,12 @@ pub(crate) struct CacheStatistics {
     hits: u64,
     misses: u64,
     hit_rate_percent: Option<f64>,
-    slots: [SlotStatistics; 4],
+    slots: [SlotStatistics; 2],
 }
 
 #[derive(Default)]
 pub(crate) struct CacheMetrics {
-    counters: [Counters; 4],
+    counters: [Counters; 2],
 }
 
 impl CacheMetrics {
@@ -47,7 +45,7 @@ impl CacheMetrics {
     }
 
     pub(crate) fn statistics(&self) -> CacheStatistics {
-        let names = ["v1_tree", "v1_wards", "v2_tree", "v2_wards"];
+        let names = ["v1_tree", "v2_tree"];
         let slots = std::array::from_fn(|index| SlotStatistics {
             slot: names[index],
             hits: self.counters[index].hits.load(Relaxed),
