@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Cài Node.js
-        uses: actions/setup-node@49933ea0a3d992a05bde5cc3965999d7440b2875 # v4.1.0
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
