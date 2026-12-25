@@ -85,6 +85,8 @@ jobs:
         env:
           RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: python3 scripts/release-pr.py verify "$RELEASE_BRANCH"
+      - name: Kiểm tra đồng bộ phiên bản SDK
+        run: python3 scripts/sync-sdk-version.py --check
       - name: Cài Rust stable
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Tạo Git tag và GitHub Release
