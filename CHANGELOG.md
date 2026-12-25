@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/NhatHaoDev3324/vietgeo_api/compare/v0.5.0...v0.6.0) - 2026-12-25
+
+### Fixed
+
+- *(sdk)* point default API base URL to vietgeo.nhathaodev.com
+
+### Other
+
+- *(sdk)* bump SDK versions to 0.6.0 and configure prettier
+- remove unused response code and Rust SDK dependencies
+- *(sdk)* [**breaking**] rename branch types to ProvinceV1/DistrictV1/ProvinceV2
+- *(sdk)* rewrite JS and Rust SDK READMEs in English
+- *(sdk)* [**breaking**] simplify SDK to versioned clients
+- *(sdk/js)* update README and export v1/v2/client classes
+- *(js-sdk)* bump to 0.5.1 with VietGeoV1/VietGeoV2/VietGeoClient exports
+- publish JS SDK to npm and update project docs
+
 ## [0.5.0](https://github.com/NhatHaoDev3324/vietgeo_api/compare/v0.4.0...v0.5.0) - 2026-12-25
 
 ### Added
