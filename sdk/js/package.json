@@ -1,6 +1,6 @@
 {
   "name": "vietgeo",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "VietGeo Public API client SDK for JavaScript and TypeScript",
   "license": "MIT",
   "repository": {
