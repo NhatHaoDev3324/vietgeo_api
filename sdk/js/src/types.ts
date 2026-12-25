@@ -49,17 +49,17 @@ export interface WardUnit extends UnitFields {
 }
 
 /** Nhánh tỉnh v1: tỉnh → huyện → xã. */
-export interface ProvinceBranchV1 extends ProvinceUnit {
-  districts: DistrictBranchV1[];
+export interface ProvinceV1 extends ProvinceUnit {
+  districts: DistrictV1[];
 }
 
 /** Nhánh huyện v1: huyện → xã. */
-export interface DistrictBranchV1 extends DistrictUnit {
+export interface DistrictV1 extends DistrictUnit {
   wards: WardUnit[];
 }
 
 /** Nhánh tỉnh v2: tỉnh → xã. */
-export interface ProvinceBranchV2 extends ProvinceUnit {
+export interface ProvinceV2 extends ProvinceUnit {
   wards: WardUnit[];
 }
 

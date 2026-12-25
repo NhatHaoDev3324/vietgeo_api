@@ -56,9 +56,9 @@ Every method accepts `local: Option<Locale>`: `Some(Locale::Vn)`, `Some(Locale::
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceBranchV1>>` |
-| `get_province(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceBranchV1>>` (alias of `tree`) |
-| `get_district(code, local)` | `GET /api/v1/p/{code}` | `VietGeoResult<Vec<DistrictBranchV1>>` |
+| `tree(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceV1>>` |
+| `get_province(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceV1>>` (alias of `tree`) |
+| `get_district(code, local)` | `GET /api/v1/p/{code}` | `VietGeoResult<Vec<DistrictV1>>` |
 | `get_ward(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<Vec<AddressPathV1>>` |
 | `get_district_path(code, local)` | `GET /api/v1/d/{code}/path` | `VietGeoResult<Vec<DistrictPathV1>>` |
 | `get_ward_path(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<Vec<AddressPathV1>>` |
@@ -92,8 +92,8 @@ let targets = v1
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceBranchV2>>` |
-| `get_province(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceBranchV2>>` (alias of `tree`) |
+| `tree(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceV2>>` |
+| `get_province(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceV2>>` (alias of `tree`) |
 | `get_ward(code, local)` | `GET /api/v2/p/{code}` | `VietGeoResult<Vec<WardUnit>>` |
 | `get_ward_path(code, local)` | `GET /api/v2/w/{code}/path` | `VietGeoResult<Vec<AddressPathV2>>` |
 | `convert_v2_to_v1(body, local)` | `POST /api/cv/new-to-old` | `VietGeoResult<Vec<ConversionAddress>>` |
@@ -129,16 +129,16 @@ pub struct UnitFields {
     pub slug: String,
 }
 
-pub struct ProvinceBranchV1 {
+pub struct ProvinceV1 {
     pub code: String,
     pub name: String,
     pub full_name: String,
     pub type_label: String,
     pub slug: String,
-    pub districts: Vec<DistrictBranchV1>, // each district has wards: Vec<WardUnit>
+    pub districts: Vec<DistrictV1>, // each district has wards: Vec<WardUnit>
 }
 
-pub struct ProvinceBranchV2 {
+pub struct ProvinceV2 {
     pub code: String,
     pub name: String,
     pub full_name: String,
@@ -175,8 +175,8 @@ All types live under `vietgeo::types`:
 ```rust
 use vietgeo::types::{
     ProvinceUnit, DistrictUnit, WardUnit,
-    ProvinceBranchV1, ProvinceBranchV2,
-    DistrictBranchV1, DistrictPathV1,
+    ProvinceV1, ProvinceV2,
+    DistrictV1, DistrictPathV1,
     AddressPathV1, AddressPathV2,
     ConversionAddress,
     OldAddressRequest, NewAddressRequest,

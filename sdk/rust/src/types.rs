@@ -98,19 +98,19 @@ pub struct WardUnit {
 
 /// Nhánh tỉnh v1: tỉnh → huyện → xã.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProvinceBranchV1 {
+pub struct ProvinceV1 {
     pub code: ProvinceCode,
     pub name: String,
     pub full_name: String,
     #[serde(rename = "type")]
     pub type_label: String,
     pub slug: String,
-    pub districts: Vec<DistrictBranchV1>,
+    pub districts: Vec<DistrictV1>,
 }
 
 /// Nhánh huyện v1: huyện → xã.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DistrictBranchV1 {
+pub struct DistrictV1 {
     pub code: DistrictCode,
     pub name: String,
     pub full_name: String,
@@ -122,7 +122,7 @@ pub struct DistrictBranchV1 {
 
 /// Nhánh tỉnh v2: tỉnh → xã.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProvinceBranchV2 {
+pub struct ProvinceV2 {
     pub code: ProvinceCode,
     pub name: String,
     pub full_name: String,

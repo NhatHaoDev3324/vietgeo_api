@@ -5,8 +5,8 @@
 
 use crate::errors::{VietGeoError, VietGeoResult};
 use crate::types::{
-    AddressPathV1, AddressPathV2, ConversionAddress, DistrictBranchV1, DistrictPathV1, Locale,
-    NewAddressRequest, OldAddressRequest, ProvinceBranchV1, ProvinceBranchV2, WardUnit,
+    AddressPathV1, AddressPathV2, ConversionAddress, DistrictPathV1, DistrictV1, Locale,
+    NewAddressRequest, OldAddressRequest, ProvinceV1, ProvinceV2, WardUnit,
 };
 use serde::de::DeserializeOwned;
 use std::time::Duration;
@@ -123,15 +123,12 @@ impl VietGeoV1 {
     }
 
     /// GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã).
-    pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV1>> {
+    pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceV1>> {
         self.base.get("/api/v1/", local).await
     }
 
     /// GET /api/v1/ — Toàn bộ tỉnh (alias của tree).
-    pub async fn get_province(
-        &self,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<ProvinceBranchV1>> {
+    pub async fn get_province(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceV1>> {
         self.tree(local).await
     }
 
@@ -140,7 +137,7 @@ impl VietGeoV1 {
         &self,
         code: &str,
         local: Option<Locale>,
-    ) -> VietGeoResult<Vec<DistrictBranchV1>> {
+    ) -> VietGeoResult<Vec<DistrictV1>> {
         let path = format!("/api/v1/p/{}", urlencoding::encode(code));
         self.base.get(&path, local).await
     }
@@ -213,15 +210,12 @@ impl VietGeoV2 {
     }
 
     /// GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã).
-    pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV2>> {
+    pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceV2>> {
         self.base.get("/api/v2/", local).await
     }
 
     /// GET /api/v2/ — Toàn bộ tỉnh (alias của tree).
-    pub async fn get_province(
-        &self,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<ProvinceBranchV2>> {
+    pub async fn get_province(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceV2>> {
         self.tree(local).await
     }
 

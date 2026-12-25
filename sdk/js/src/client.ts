@@ -9,12 +9,12 @@ import type {
   AddressPathV1,
   AddressPathV2,
   ConversionAddress,
-  DistrictBranchV1,
+  DistrictV1,
   DistrictPathV1,
   NewAddressRequest,
   OldAddressRequest,
-  ProvinceBranchV1,
-  ProvinceBranchV2,
+  ProvinceV1,
+  ProvinceV2,
   WardUnit,
   VietGeoErrorOptions,
 } from "./types";
@@ -117,21 +117,18 @@ abstract class BaseClient {
  */
 export class VietGeoV1 extends BaseClient {
   /** GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã). */
-  async tree(local?: "vn" | "en"): Promise<ProvinceBranchV1[]> {
-    return this.get<ProvinceBranchV1[]>("/api/v1/", local);
+  async tree(local?: "vn" | "en"): Promise<ProvinceV1[]> {
+    return this.get<ProvinceV1[]>("/api/v1/", local);
   }
 
   /** GET /api/v1/ — Toàn bộ tỉnh (alias của tree). */
-  async getProvince(local?: "vn" | "en"): Promise<ProvinceBranchV1[]> {
+  async getProvince(local?: "vn" | "en"): Promise<ProvinceV1[]> {
     return this.tree(local);
   }
 
   /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug). */
-  async getDistrict(
-    code: string,
-    local?: "vn" | "en",
-  ): Promise<DistrictBranchV1[]> {
-    return this.get<DistrictBranchV1[]>(
+  async getDistrict(code: string, local?: "vn" | "en"): Promise<DistrictV1[]> {
+    return this.get<DistrictV1[]>(
       `/api/v1/p/${encodeURIComponent(code)}`,
       local,
     );
@@ -192,12 +189,12 @@ export class VietGeoV1 extends BaseClient {
  */
 export class VietGeoV2 extends BaseClient {
   /** GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã). */
-  async tree(local?: "vn" | "en"): Promise<ProvinceBranchV2[]> {
-    return this.get<ProvinceBranchV2[]>("/api/v2/", local);
+  async tree(local?: "vn" | "en"): Promise<ProvinceV2[]> {
+    return this.get<ProvinceV2[]>("/api/v2/", local);
   }
 
   /** GET /api/v2/ — Toàn bộ tỉnh (alias của tree). */
-  async getProvince(local?: "vn" | "en"): Promise<ProvinceBranchV2[]> {
+  async getProvince(local?: "vn" | "en"): Promise<ProvinceV2[]> {
     return this.tree(local);
   }
 

@@ -49,9 +49,9 @@ Every method accepts an optional final `local?: "vn" | "en"`. Omit it to use the
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local?)` | `GET /api/v1/` | `ProvinceBranchV1[]` |
-| `getProvince(local?)` | `GET /api/v1/` | `ProvinceBranchV1[]` (alias of `tree`) |
-| `getDistrict(code, local?)` | `GET /api/v1/p/{code}` | `DistrictBranchV1[]` |
+| `tree(local?)` | `GET /api/v1/` | `ProvinceV1[]` |
+| `getProvince(local?)` | `GET /api/v1/` | `ProvinceV1[]` (alias of `tree`) |
+| `getDistrict(code, local?)` | `GET /api/v1/p/{code}` | `DistrictV1[]` |
 | `getWard(code, local?)` | `GET /api/v1/w/{code}/path` | `AddressPathV1[]` |
 | `getDistrictPath(code, local?)` | `GET /api/v1/d/{code}/path` | `DistrictPathV1[]` |
 | `getWardPath(code, local?)` | `GET /api/v1/w/{code}/path` | `AddressPathV1[]` |
@@ -78,8 +78,8 @@ const targets = await v1.convertV1ToV2({
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local?)` | `GET /api/v2/` | `ProvinceBranchV2[]` |
-| `getProvince(local?)` | `GET /api/v2/` | `ProvinceBranchV2[]` (alias of `tree`) |
+| `tree(local?)` | `GET /api/v2/` | `ProvinceV2[]` |
+| `getProvince(local?)` | `GET /api/v2/` | `ProvinceV2[]` (alias of `tree`) |
 | `getWard(code, local?)` | `GET /api/v2/p/{code}` | `WardUnit[]` |
 | `getWardPath(code, local?)` | `GET /api/v2/w/{code}/path` | `AddressPathV2[]` |
 | `convertV2ToV1(body, local?)` | `POST /api/cv/new-to-old` | `ConversionAddress[]` |
@@ -108,11 +108,11 @@ interface UnitFields {
   slug: string;
 }
 
-interface ProvinceBranchV1 extends UnitFields {
-  districts: DistrictBranchV1[]; // each district has wards: WardUnit[]
+interface ProvinceV1 extends UnitFields {
+  districts: DistrictV1[]; // each district has wards: WardUnit[]
 }
 
-interface ProvinceBranchV2 extends UnitFields {
+interface ProvinceV2 extends UnitFields {
   wards: WardUnit[];
 }
 
@@ -143,8 +143,8 @@ All types are exported from `vietgeo`, for example:
 
 ```ts
 import type {
-  ProvinceBranchV1,
-  ProvinceBranchV2,
+  ProvinceV1,
+  ProvinceV2,
   AddressPathV1,
   AddressPathV2,
   DistrictPathV1,
