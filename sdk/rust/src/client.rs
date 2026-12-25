@@ -107,7 +107,7 @@ impl BaseClient {
         }
     }
 
-    fn build_url(&self, path: &str, local: Option<Locale>) -> VietGeoResult<String> {
+    pub(crate) fn build_url(&self, path: &str, local: Option<Locale>) -> VietGeoResult<String> {
         let mut url = format!("{}{}", self.base_url, path);
         if let Some(locale) = local {
             let sep = if url.contains('?') { "&" } else { "?" };

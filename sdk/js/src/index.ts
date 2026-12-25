@@ -1,28 +1,22 @@
 /**
  * VietGeo Public API - JavaScript / TypeScript SDK
  *
- * Entry point. Re-exports client, errors, and types.
+ * Entry point. Re-exports the main VietGeo class, errors, and types.
  *
  * @example
- * import { VietGeoV1, VietGeoV2, VietGeoClient } from 'vietgeo';
+ * import VietGeo from 'vietgeo';
  *
- * const v1 = new VietGeoV1();
- * const tree = await v1.tree();
+ * const geo = new VietGeo('v1');
+ * const provinces = await geo.provinces();
  */
 
-export { VietGeoV1 } from './client';
-export type { VietGeoV1 } from './client';
-export { VietGeoV2 } from './client';
-export type { VietGeoV2 } from './client';
-export { VietGeoClient } from './client';
-export type { VietGeoClient } from './client';
+export { VietGeo } from './VietGeo';
+
 export {
   VietGeoError,
   VietGeoValidationError,
   VietGeoNotFoundError,
-  VietGeoRateLimitedError,
-  VietGeoServerBusyError,
-  VietGeoDatasetUnavailableError,
+  VietGeoNotSupportedError,
   VietGeoNetworkError,
   createVietGeoError,
   isVietGeoError,
@@ -44,6 +38,9 @@ export type {
   ProvinceBranchV2,
   AddressPathV1,
   AddressPathV2,
+  DistrictPathV1,
+  ChildrenResult,
+  ProvinceTree,
   ConversionAddress,
   OldAddressRequest,
   NewAddressRequest,
@@ -54,5 +51,8 @@ export type {
   ReadyResponse,
   HomeResponse,
   VietGeoErrorOptions,
-  VietGeoClientOptions,
+  VietGeoConfig,
+  UnitMatch,
+  ConversionOptions,
+  ApiVersion,
 } from './types';

@@ -33,11 +33,7 @@ pub type VietGeoResult<T> = Result<T, VietGeoError>;
 
 impl VietGeoError {
     /// Tạo lỗi API từ response HTTP và body đã parse.
-    pub fn from_response(
-        status: u16,
-        body: serde_json::Value,
-        url: String,
-    ) -> Self {
+    pub fn from_response(status: u16, body: serde_json::Value, url: String) -> Self {
         let code = body
             .get("code")
             .and_then(|v| v.as_str())
