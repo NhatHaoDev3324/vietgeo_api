@@ -44,3 +44,26 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for ApiPath
             .map_err(|error| ApiError::from_rejection_status(error.status()))
     }
 }
+
+pub struct AcceptEncoding(pub bool);
+
+impl<S> FromRequestParts<S> for AcceptEncoding
+where
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let accept = parts
+            .headers
+            .get(axum::http::header::ACCEPT_ENCODING)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| {
+                value
+                    .split(',')
+                    .any(|token| token.trim().eq_ignore_ascii_case("gzip"))
+            })
+            .unwrap_or(false);
+        Ok(Self(accept))
+    }
+}

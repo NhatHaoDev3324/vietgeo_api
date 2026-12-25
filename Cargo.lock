@@ -2250,6 +2250,7 @@ dependencies = [
  "bigdecimal",
  "dotenvy",
  "file-rotate",
+ "flate2",
  "http-body-util",
  "ipnet",
  "serde",

@@ -6,3 +6,6 @@
 .env.docker
 /secrets/
 /exported-catalogs/
+/node_modules/
+/package-lock.json
+/sdk/rust/target/

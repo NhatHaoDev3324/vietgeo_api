@@ -63,3 +63,22 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 - release-plz quản lý version phần mềm, changelog, Git tag và GitHub Release. Không tự sửa `version` trong `Cargo.toml`; xem [quy trình phát hành](README.md#phát-hành-phiên-bản-phần-mềm).
 - Không commit `.env`, `.env.docker`, `secrets/`, `logs/`, `exported-catalogs/`.
 - Không chạy `docker compose down -v` trên DB cần giữ; không chạy migration/import lên DB đang phục vụ khi chưa backup.
+
+## Hệ sinh thái SDK và Public OpenAPI
+
+- Public OpenAPI nằm tại `openapi/vietgeo.openapi.yaml` (chuẩn hóa từ `docs/api/openapi.yaml`). Là nguồn contract chính thức giữa backend và SDK.
+- JavaScript/TypeScript SDK tại `sdk/js/`, phát hành với tên `vietgeo` trên npm. Có `package.json`, `tsconfig.json`, `vitest.config.ts`, source trong `src/`, tests trong `tests/`.
+  - Class: `VietGeoV1`, `VietGeoV2`, `VietGeoClient`.
+  - Method v1: `tree()`, `children(code)`, `districtPath(code)`, `wardPath(code)`, `getProvince(local?)`, `getDistrict(code, local?)`, `getWard(code, local?)`, `getDistrictPath(code, local?)`, `getWardPath(code, local?)`.
+  - Method v2: `tree()`, `children(code)`, `wardPath(code)`, `getProvince(local?)`, `getWard(code, local?)`, `getWardPath(code, local?)`.
+  - Method chung (VietGeoClient): `home()`, `health()`, `ready()`, `convertOldToNew(body, local?)`, `convertNewToOld(body, local?)`.
+- Rust SDK tại `sdk/rust/`, phát hành với tên `vietgeo` trên crates.io. Có `Cargo.toml`, source trong `src/`, tests inline.
+  - Class: `VietGeoV1`, `VietGeoV2`, `VietGeoClient`.
+  - Method v1: `tree()`, `children()`, `district_path()`, `ward_path()`, `get_province()`, `get_district()`, `get_ward()`, `get_district_path()`, `get_ward_path()`.
+  - Method v2: `tree()`, `children()`, `ward_path()`, `get_province()`, `get_ward()`, `get_ward_path()`.
+  - Method chung (VietGeoClient): `home()`, `health()`, `ready()`, `convert_old_to_new()`, `convert_new_to_old()`.
+- Khi thay đổi API: cập nhật `openapi/vietgeo.openapi.yaml` → build lại backend → cập nhật types trong cả 2 SDK.
+- Không tạo endpoint hoặc schema không tồn tại trong backend. SDK chỉ gọi các endpoint đã có trong OpenAPI.
+- Quy tắc verify cho SDK JS/TS: `npx tsc --noEmit` → `npx prettier --check src tests` → `npx vitest run` → `npm run build`.
+- Quy tắc verify cho SDK Rust: `cargo fmt --all -- --check --manifest-path sdk/rust/Cargo.toml` → `cargo clippy --locked --all-targets --all-features --manifest-path sdk/rust/Cargo.toml -- -D warnings` → `cargo test --locked --all-features --manifest-path sdk/rust/Cargo.toml` → `cargo build --locked --release --manifest-path sdk/rust/Cargo.toml`.
+- Không commit `node_modules/`, `package-lock.json`, `sdk/rust/target/` (xem `.gitignore`).

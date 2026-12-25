@@ -7,9 +7,9 @@ use crate::{modules::ApiState, response::ApiError};
 
 use super::{
     cache_metrics::Slot,
-    dto::{CatalogJson, ListQuery},
+    dto::CatalogJson,
     model::{Catalog, Locale, UnitRow},
-    query::DetailValue,
+    query::LookupValue,
     snapshot::{CatalogSnapshot, ResponseKey},
     v1, v2,
 };
@@ -50,106 +50,60 @@ pub(super) async fn tree(
     CatalogJson::encode(build_tree(catalog, rows)?)
 }
 
-pub(super) async fn list(
-    state: &ApiState,
-    catalog: Catalog,
-    query: &ListQuery,
-    level: i16,
-    get: bool,
-) -> Result<CatalogJson, ApiError> {
-    let filter = catalog.filter(query, level)?;
-    if let Some(snapshot) = snapshot(state, catalog, filter.locale).await? {
-        require_available(catalog, &snapshot)?;
-        let slot = (get
-            && level == catalog.ward_level()
-            && filter.locale == Locale::Vn
-            && filter.is_default())
-        .then_some(match catalog {
-            Catalog::Historical => Slot::HistoricalWard,
-            Catalog::Current => Slot::CurrentWard,
-        });
-        let key = ResponseKey::List {
-            get,
-            level,
-            parent_code: filter.parent_code.map(str::to_owned),
-            type_key: filter.type_key.map(str::to_owned),
-            slug: filter.slug.map(str::to_owned),
-            sort: filter.sort,
-        };
-        return cached_json(state, &snapshot, key, slot, || Ok(snapshot.list(&filter)));
-    }
-    match catalog {
-        Catalog::Historical => {
-            CatalogJson::encode(v1::repository::list(&state.pool, &filter).await?)
-        }
-        Catalog::Current => {
-            let rows = v2::repository::list(&state.pool, &filter).await?;
-            if matches!(rows.as_slice(), [None]) {
-                return Err(ApiError::dataset_unavailable());
-            }
-            CatalogJson::encode(rows.into_iter().flatten().collect::<Vec<_>>())
-        }
-    }
-}
-
-pub(super) async fn detail(
+pub(super) async fn children(
     state: &ApiState,
     catalog: Catalog,
     value: &str,
-    level: i16,
+    parent_level: i16,
+    child_level: i16,
     locale: Locale,
 ) -> Result<CatalogJson, ApiError> {
-    let detail = catalog.classify_detail(value, level)?;
+    let lookup = catalog.classify_lookup(value, parent_level)?;
     let pool = &state.pool;
     if let Some(snapshot) = snapshot(state, catalog, locale).await? {
         require_available(catalog, &snapshot)?;
-        let rows = match detail {
-            DetailValue::Code(code) => snapshot.detail_code(level, code).into_iter().collect(),
-            DetailValue::Slug(slug) => snapshot.detail_slug(level, slug),
-        };
-        if rows.is_empty() {
-            return Err(ApiError::not_found());
+        let rows = match lookup {
+            LookupValue::Code(code) => snapshot.children_code(parent_level, code),
+            LookupValue::Slug(slug) => snapshot.children_slug(parent_level, slug),
         }
+        .ok_or_else(ApiError::not_found)?;
         return snapshot
             .json(
-                ResponseKey::Detail {
-                    level,
+                ResponseKey::Children {
+                    level: parent_level,
                     value: value.to_owned(),
                 },
                 || Ok(rows),
             )
             .map(|(json, _)| json);
     }
-    match detail {
-        DetailValue::Code(code) => {
-            let row = match catalog {
-                Catalog::Historical => v1::repository::detail(pool, level, code, locale).await?,
-                Catalog::Current => {
-                    match v2::repository::detail(pool, level, code, locale).await? {
-                        Some(Some(row)) => Some(row),
-                        Some(None) => return Err(ApiError::dataset_unavailable()),
-                        None => None,
-                    }
-                }
-            };
-            CatalogJson::encode([row.ok_or_else(ApiError::not_found)?])
-        }
-        DetailValue::Slug(slug) => {
-            let rows = match catalog {
-                Catalog::Historical => {
-                    v1::repository::detail_by_slug(pool, level, slug, locale).await?
-                }
-                Catalog::Current => {
-                    v2::repository::detail_by_slug(pool, level, slug, locale).await?
-                }
-            };
-            if rows.is_empty() {
-                require_current_catalog(catalog, pool).await?;
-                return Err(ApiError::not_found());
+    let rows = match lookup {
+        LookupValue::Code(code) => match catalog {
+            Catalog::Historical => {
+                v1::repository::children_by_code(pool, parent_level, child_level, code, locale)
+                    .await?
             }
-            CatalogJson::encode(rows)
-        }
-    }
+            Catalog::Current => {
+                v2::repository::children_by_code(pool, parent_level, child_level, code, locale)
+                    .await?
+            }
+        },
+        LookupValue::Slug(slug) => match catalog {
+            Catalog::Historical => {
+                v1::repository::children_by_slug(pool, parent_level, child_level, slug, locale)
+                    .await?
+            }
+            Catalog::Current => {
+                v2::repository::children_by_slug(pool, parent_level, child_level, slug, locale)
+                    .await?
+            }
+        },
+    };
+    let Some(rows) = rows else {
+        require_current_catalog(catalog, pool).await?;
+        return Err(ApiError::not_found());
+    };
+    CatalogJson::encode(rows)
 }
 
 pub(super) async fn path(
@@ -159,7 +113,7 @@ pub(super) async fn path(
     level: i16,
     locale: Locale,
 ) -> Result<CatalogJson, ApiError> {
-    catalog.validate_detail_code(code, level)?;
+    catalog.validate_code(code, level)?;
     if let Some(snapshot) = snapshot(state, catalog, locale).await? {
         require_available(catalog, &snapshot)?;
         let path = build_path(catalog, clone_rows(snapshot.path(level, code)), level)?;

@@ -1,0 +1,27 @@
+[package]
+name = "vietgeo"
+version = "0.1.0"
+edition = "2024"
+description = "VietGeo Public API client SDK for Rust"
+license = "MIT"
+repository = "https://github.com/NhatHaoDev3324/vietgeo_api"
+documentation = "https://docs.rs/vietgeo"
+readme = "README.md"
+keywords = ["vietgeo", "vietnam", "administrative-units", "api-client", "sdk"]
+categories = ["api-bindings", "web-programming::http-client"]
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+url = "2"
+urlencoding = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
+serde_test = "1"
+tokio-test = "0.2"
+
+[lib]
+path = "src/lib.rs"

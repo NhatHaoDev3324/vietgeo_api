@@ -219,7 +219,7 @@ Bộ tệp này dành cho DB mới hoặc DB có lịch sử tương thích qua 
 | `code` | Mã chính thức dạng chuỗi, giữ số `0` đầu: tỉnh 2, huyện 3, xã 5 chữ số |
 | `name` | Tên hiển thị ngắn, ví dụ `Ba Đình` |
 | `full_name` | Tên gồm danh xưng, ví dụ `Phường Ba Đình` |
-| `type` | Khóa loại trong [v1](docs/api/v1.md#đơn-vị-và-bộ-lọc) hoặc [v2](docs/api/v2.md#bộ-lọc), ví dụ `ward` |
+| `type` | Khóa loại trong [v1](docs/api/v1.md#đơn-vị-và-tra-cứu) hoặc [v2](docs/api/v2.md#tra-cứu), ví dụ `ward` |
 | `parent_code` | Mã đơn vị cấp trên trực tiếp; bắt buộc ghi `null` ở cấp tỉnh |
 | `slug` | Sinh từ `name`: viết thường, bỏ dấu và ký tự đặc biệt, dùng `-` giữa từ; không phải khóa duy nhất |
 
@@ -269,21 +269,18 @@ Migration `0011` đồng bộ tên cột với dataset: `type_key` → `type`, `
 
 ## Endpoint
 
-Các endpoint tra cứu dưới đây dùng `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết bộ lọc, schema và lỗi.
+Các endpoint tra cứu dưới đây dùng `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết cách tra cứu, schema và lỗi.
 
 | Tài nguyên | V1 trước 01/07/2025 | V2 từ 01/07/2025 |
 |---|---|---|
 | Toàn bộ cây | `/api/v1/` | `/api/v2/` |
-| Danh sách cấp tỉnh | `/api/v1/p/` | `/api/v2/p/` |
-| Chi tiết cấp tỉnh | `/api/v1/p/{code}` | `/api/v2/p/{code}` |
-| Danh sách cấp huyện | `/api/v1/d/` | — |
-| Chi tiết cấp huyện | `/api/v1/d/{code}` | — |
-| Danh sách cấp xã | `/api/v1/w/` | `/api/v2/w/` |
-| Chi tiết cấp xã | `/api/v1/w/{code}` | `/api/v2/w/{code}` |
+| Huyện thuộc tỉnh/thành phố | `/api/v1/p/{code}` | — |
+| Xã/phường thuộc huyện | `/api/v1/d/{code}` | — |
+| Xã/phường/đặc khu thuộc tỉnh/thành phố | — | `/api/v2/p/{code}` |
 
-Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Tra cứu chi tiết nhận cả mã lẫn slug ở đường dẫn: theo mã trả mảng có đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp vẫn trả `404`. Đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con tương ứng.
+Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Các endpoint trả con nhận `{code}` là mã hoặc slug của **đơn vị cha**: theo mã trả các đơn vị con của cha đó sắp theo mã tăng dần; theo slug có thể khớp nhiều cha và trả hợp nhất các đơn vị con, sắp theo mã tăng dần; cha không khớp trả `404`, cha tồn tại nhưng không có con trả `[]`. Không còn endpoint trả chi tiết một đơn vị. Các endpoint danh sách cũ `/api/v1/{p,d,w}/`, `/api/v2/{p,w}/` và chi tiết cấp xã `/api/v1/w/{code}`, `/api/v2/w/{code}` đã bị bỏ và trả `404`. Đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con tương ứng. Chuỗi cha vẫn tra qua `/api/v1/d/{code}/path`, `/api/v1/w/{code}/path`, `/api/v2/w/{code}/path`.
 
-Mọi endpoint danh mục nhận `?local=vn|en`. Bỏ `local` tương đương `local=vn`: giữ nguyên mã, tên và slug. **Giá trị `type` mặc định nay là nhãn tiếng Việt** (ví dụ `Phường` thay vì `ward`), không đổi tên trường JSON. `local=en` trả tên và nhãn loại tiếng Anh, tạo slug từ tên tiếng Anh. Bộ lọc `type` và tệp dataset vẫn dùng khóa kỹ thuật như `ward`.
+Mọi endpoint danh mục chỉ nhận query `?local=vn|en` (query khác hoặc trùng trả `400`). Bỏ `local` tương đương `local=vn`: giữ nguyên mã, tên và slug. **Giá trị `type` mặc định nay là nhãn tiếng Việt** (ví dụ `Phường` thay vì `ward`), không đổi tên trường JSON. `local=en` trả tên và nhãn loại tiếng Anh, tạo slug từ tên tiếng Anh. Tệp dataset vẫn dùng khóa kỹ thuật như `ward`.
 
 Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness cho cả hai danh mục), `/docs` và `/openapi.yaml`.
 
@@ -293,7 +290,7 @@ Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "Viet
 
 - **Log:** terminal `stderr` và `logs/vietgeo-api`; `LOG_LEVEL=trace|debug|info|warn|error`. Access logs có target `vietgeo_api::access`; PowerShell: `Get-Content logs/vietgeo-api -Wait | Select-String 'vietgeo_api::access'`. Tra lỗi theo `X-Request-ID`. Rotation theo `LOG_MAX_SIZE_MB` (mặc định 10 MiB, giữ nguyên dòng cắt ngưỡng), lưu `LOG_MAX_FILES` file tính cả file active; archive có đuôi thời gian. Mỗi process dùng thư mục log riêng. `Ctrl+C`/Unix `SIGTERM` dừng nhận request, drain và flush log.
 - **PostgreSQL:** là nguồn dữ liệu của mọi endpoint danh mục. Giới hạn pool, timeout kết nối lúc khởi động và timeout lấy kết nối từ pool được cấu hình riêng. Nếu không kết nối được lúc khởi động, API thoát; kiểm tra service, host/port, role và `DATABASE_URL`. Với lỗi `FATAL: password authentication failed for user "..."`, kiểm tra mật khẩu và URL-encoding trong `DATABASE_URL`; thử kết nối bằng `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. Nếu DB mất trong khi chạy, `/health` vẫn trả `200` và `/ready` trả `503 NOT_READY`. `/ready` cũng trả `503 NOT_READY` nếu chưa có dữ liệu v1 hoặc v2.
-- **Snapshot danh mục trong RAM:** khi bật cache, tree/list/detail/path của v1/v2 ở cả `vn` và `en` đọc từ snapshot bất biến, không chạy SQL cho từng request. `CATALOG_REFRESH_INTERVAL_MS=1000` gom kiểm tra `MAX(id)` theo từng phiên bản; dữ liệu sau import có thể trễ tối đa khoảng interval cộng thời gian nạp. Đặt interval `0` để kiểm tra generation mỗi request. `CATALOG_CACHE_TTL_SECONDS=300`; đặt `0` để tắt snapshot và đọc trực tiếp PostgreSQL. Không phục vụ snapshot cũ khi lần kiểm tra/nạp DB thất bại; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
+- **Snapshot danh mục trong RAM:** khi bật cache, tree/children/path của v1/v2 ở cả `vn` và `en` đọc từ snapshot bất biến, không chạy SQL cho từng request. `CATALOG_REFRESH_INTERVAL_MS=1000` gom kiểm tra `MAX(id)` theo từng phiên bản; dữ liệu sau import có thể trễ tối đa khoảng interval cộng thời gian nạp. Đặt interval `0` để kiểm tra generation mỗi request. `CATALOG_CACHE_TTL_SECONDS=300`; đặt `0` để tắt snapshot và đọc trực tiếp PostgreSQL. Không phục vụ snapshot cũ khi lần kiểm tra/nạp DB thất bại; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
 - **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
 - **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có bốn slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
 
@@ -305,7 +302,7 @@ Không dùng Redis Insight. Đọc mục `cache` của file giám sát (đườn
 (Get-Content .\logs\vietgeo-log-health.json -Raw | ConvertFrom-Json).cache | ConvertTo-Json -Depth 3
 ```
 
-Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, `v1_wards`, `v2_tree`, `v2_wards`. File cập nhật khoảng một giây khi counter đổi; số liệu reset theo process khi restart. Tỷ lệ là `null` nếu chưa có lượt tra cache. Request đi thẳng DB hoặc cache bị tắt không tính vào tỷ lệ; xem [quy tắc đếm](docs/architecture/api.md#đường-đọc-và-hiệu-năng).
+Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, `v2_tree`. File cập nhật khoảng một giây khi counter đổi; số liệu reset theo process khi restart. Tỷ lệ là `null` nếu chưa có lượt tra cache. Request đi thẳng DB hoặc cache bị tắt không tính vào tỷ lệ; xem [quy tắc đếm](docs/architecture/api.md#đường-đọc-và-hiệu-năng).
 
 ### Benchmark HTTP
 
@@ -313,7 +310,7 @@ Build và chạy binary **release** trên cùng máy/DB cần đo, warm up rồi
 
 ```powershell
 $env:BENCH_REPEATS = "3"
-bun run bench http://127.0.0.1:3000 v1-tree-vn v1-w v1-w-parent v1-w-sort-name v2-w v1-w-detail head-v1-tree
+bun run bench http://127.0.0.1:3000 v1-tree-vn v2-tree-vn v1-p-children v1-d-children v2-p-children v2-p-slug-children v2-w-path head-v1-tree
 ```
 
 `bun run bench --list` liệt kê các case. Bỏ URL để dùng `http://127.0.0.1:3000`; bỏ tên case để đo tất cả. Kết quả gồm p50/p95/p99, RPS, số byte body nhận được, lỗi 5xx hoặc lỗi kết nối/đọc body, và lượt 429. Mỗi lượt đo ngừng gửi request mới khi đạt `BENCH_DURATION_MS` (mặc định 30 giây) hoặc `BENCH_MIN_REQUESTS` (mặc định 10.000 lượt gửi); request đang chạy có timeout 15 giây. Khi đo nhanh, giảm hai ngưỡng này và đặt `BENCH_CONCURRENCY=1`, `BENCH_WARMUP_MS=0`. Giữ nguyên rate limit/access log khi đo để đối chiếu production; không so số đo debug với release hoặc với cấu hình DB khác.

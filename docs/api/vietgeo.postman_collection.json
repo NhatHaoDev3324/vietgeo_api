@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "VietGeo API v1/v2",
-    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Ví dụ 200 của cây và danh sách được rút gọn; response thực tế là mảng đầy đủ theo bộ lọc. Các request dùng local={{country}}. Các request chuyển đổi gửi body JSON; /api/cv chỉ trả địa chỉ đích. Đặt biến collection country thành vn (mặc định) hoặc en. Ví dụ 200 dùng mặc định vn: type là nhãn tiếng Việt, còn bộ lọc type vẫn dùng khóa kỹ thuật.",
+    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Các endpoint danh sách cũ và endpoint chi tiết cấp xã /api/v1/w/:code, /api/v2/w/:code đã bị bỏ; /api/v1/p/:code, /api/v1/d/:code và /api/v2/p/:code trả mảng đơn vị con của đơn vị cha có mã hoặc slug :code. Các request dùng local={{country}}. Các request chuyển đổi gửi body JSON; /api/cv chỉ trả địa chỉ đích. Đặt biến collection country thành vn (mặc định) hoặc en. Ví dụ 200 dùng mặc định vn: type là nhãn tiếng Việt.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -89,9 +89,11 @@
           "    if (entry.ward) assertWard(entry.ward);",
           "    return;",
           "  }",
-          "  const level = path.split('/')[3];",
-          "  const assertRow = level === 'w' ? assertWard : row => assertUnit(row, level === 'p' ? 2 : 3);",
-          "  if (!path.endsWith('/')) pm.expect(body.length).to.be.at.least(1);",
+          "  const segments = path.split('/');",
+          "  const version = segments[2];",
+          "  const level = segments[3];",
+          "  const assertRow = version === 'v2' || level === 'd' ? assertWard : row => assertUnit(row, 3);",
+          "  pm.expect(body.length).to.be.at.least(1);",
           "  body.forEach(assertRow);",
           "});"
         ]
@@ -162,7 +164,7 @@
                     }
                   ]
                 },
-                "description": "Trả mảng nhánh tỉnh. Tỉnh, huyện và xã được xếp theo mã ở từng cấp.\n\nMảng nhánh tỉnh của danh mục ba cấp trước sáp nhập."
+                "description": "Trả mảng nhánh tỉnh. Tỉnh, huyện và xã được xếp theo mã ở từng cấp."
               },
               "status": "OK",
               "code": 200,
@@ -177,113 +179,7 @@
           ]
         },
         {
-          "name": "Danh sách tỉnh và thành phố trước sáp nhập",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/p/?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "p",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "type",
-                  "value": "central_city",
-                  "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.",
-                  "disabled": true
-                },
-                {
-                  "key": "slug",
-                  "value": "ha-noi",
-                  "description": "Lọc theo slug của local đang chọn. Slug hợp lệ 1–120 ký tự, chỉ chữ thường a-z, số 0-9 và dấu - đơn. Sai định dạng trả 422 với errors.slug; hợp lệ nhưng không khớp trả 200 với mảng rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.",
-                  "disabled": true
-                },
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp tỉnh khớp bộ lọc."
-          },
-          "response": [
-            {
-              "name": "200 OK · Ví dụ rút gọn",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v1/p/",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v1",
-                    "p",
-                    ""
-                  ],
-                  "query": [
-                    {
-                      "key": "type",
-                      "value": "central_city",
-                      "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
-                      "disabled": true
-                    },
-                    {
-                      "key": "sort",
-                      "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
-                      "disabled": true
-                    },
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng đơn vị cấp tỉnh khớp bộ lọc."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
-            }
-          ]
-        },
-        {
-          "name": "Chi tiết tỉnh hoặc thành phố trước sáp nhập",
+          "name": "Các huyện thuộc tỉnh hoặc thành phố trước sáp nhập",
           "request": {
             "method": "GET",
             "header": [
@@ -307,7 +203,7 @@
                 {
                   "key": "code",
                   "value": "01",
-                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
                 }
               ],
               "query": [
@@ -318,11 +214,11 @@
                 }
               ]
             },
-            "description": "Mảng đơn vị cấp tỉnh. Theo mã trả đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp trả 404."
+            "description": "Trả mảng đơn vị cấp huyện thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
           },
           "response": [
             {
-              "name": "200 OK",
+              "name": "200 OK · Ví dụ rút gọn",
               "originalRequest": {
                 "method": "GET",
                 "header": [
@@ -346,7 +242,7 @@
                     {
                       "key": "code",
                       "value": "01",
-                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
                     }
                   ],
                   "query": [
@@ -358,119 +254,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một đơn vị cấp tỉnh theo mã."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
-            }
-          ]
-        },
-        {
-          "name": "Danh sách đơn vị cấp huyện trước sáp nhập",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/d/?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "d",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "parent_code",
-                  "value": "01",
-                  "description": "Mã tỉnh 2 chữ số. Mã hợp lệ nhưng không tồn tại trả danh sách rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "type",
-                  "value": "urban_district",
-                  "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.",
-                  "disabled": true
-                },
-                {
-                  "key": "slug",
-                  "value": "ha-noi",
-                  "description": "Lọc theo slug của local đang chọn. Slug hợp lệ 1–120 ký tự, chỉ chữ thường a-z, số 0-9 và dấu - đơn. Sai định dạng trả 422 với errors.slug; hợp lệ nhưng không khớp trả 200 với mảng rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.",
-                  "disabled": true
-                },
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp huyện khớp bộ lọc."
-          },
-          "response": [
-            {
-              "name": "200 OK · Ví dụ rút gọn",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v1/d/",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v1",
-                    "d",
-                    ""
-                  ],
-                  "query": [
-                    {
-                      "key": "type",
-                      "value": "urban_district",
-                      "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
-                      "disabled": true
-                    },
-                    {
-                      "key": "sort",
-                      "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
-                      "disabled": true
-                    },
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng đơn vị cấp huyện khớp bộ lọc."
+                "description": "Trả mảng đơn vị cấp huyện thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
               },
               "status": "OK",
               "code": 200,
@@ -485,7 +269,7 @@
           ]
         },
         {
-          "name": "Chi tiết đơn vị cấp huyện trước sáp nhập",
+          "name": "Các xã, phường thuộc quận, huyện trước sáp nhập",
           "request": {
             "method": "GET",
             "header": [
@@ -509,7 +293,7 @@
                 {
                   "key": "code",
                   "value": "001",
-                  "description": "Mã huyện 3 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                  "description": "Mã huyện 3 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều huyện."
                 }
               ],
               "query": [
@@ -520,11 +304,11 @@
                 }
               ]
             },
-            "description": "Mảng đơn vị cấp huyện. Theo mã trả đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp trả 404."
+            "description": "Trả mảng đơn vị cấp xã thuộc huyện {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều huyện khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
           },
           "response": [
             {
-              "name": "200 OK",
+              "name": "200 OK · Ví dụ rút gọn",
               "originalRequest": {
                 "method": "GET",
                 "header": [
@@ -548,7 +332,7 @@
                     {
                       "key": "code",
                       "value": "001",
-                      "description": "Mã huyện 3 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                      "description": "Mã huyện 3 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều huyện."
                     }
                   ],
                   "query": [
@@ -560,7 +344,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một đơn vị cấp huyện theo mã."
+                "description": "Trả mảng đơn vị cấp xã thuộc huyện {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều huyện khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
               },
               "status": "OK",
               "code": 200,
@@ -570,7 +354,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"00001\",\n    \"name\": \"Phúc Xá\",\n    \"full_name\": \"Phường Phúc Xá\",\n    \"type\": \"Phường\",\n    \"slug\": \"phuc-xa\"\n  }\n]"
             }
           ]
         },
@@ -667,214 +451,6 @@
           ]
         },
         {
-          "name": "Danh sách xã, phường và thị trấn trước sáp nhập",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/w/?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "w",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "parent_code",
-                  "value": "01",
-                  "description": "Mã huyện 3 chữ số hoặc mã tỉnh 2 chữ số. Mã tỉnh lọc qua cấp huyện; mã hợp lệ nhưng không tồn tại trả danh sách rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "type",
-                  "value": "ward",
-                  "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.",
-                  "disabled": true
-                },
-                {
-                  "key": "slug",
-                  "value": "ha-noi",
-                  "description": "Lọc theo slug của local đang chọn. Slug hợp lệ 1–120 ký tự, chỉ chữ thường a-z, số 0-9 và dấu - đơn. Sai định dạng trả 422 với errors.slug; hợp lệ nhưng không khớp trả 200 với mảng rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.",
-                  "disabled": true
-                },
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp xã khớp bộ lọc."
-          },
-          "response": [
-            {
-              "name": "200 OK · Ví dụ rút gọn",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v1/w/",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v1",
-                    "w",
-                    ""
-                  ],
-                  "query": [
-                    {
-                      "key": "parent_code",
-                      "value": "01",
-                      "description": "Mã huyện 3 chữ số hoặc mã tỉnh 2 chữ số. Mã tỉnh lọc qua cấp huyện; mã hợp lệ nhưng không tồn tại trả danh sách rỗng.",
-                      "disabled": true
-                    },
-                    {
-                      "key": "type",
-                      "value": "ward",
-                      "description": "Khóa loại đơn vị của danh mục ba cấp, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, district, urban_district, town, provincial_city, municipal_city, commune, ward, township",
-                      "disabled": true
-                    },
-                    {
-                      "key": "sort",
-                      "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
-                      "disabled": true
-                    },
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng đơn vị cấp xã khớp bộ lọc."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"Phường\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
-            }
-          ]
-        },
-        {
-          "name": "Chi tiết xã, phường hoặc thị trấn trước sáp nhập",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/w/:code?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "w",
-                ":code"
-              ],
-              "variable": [
-                {
-                  "key": "code",
-                  "value": "00008",
-                  "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
-                }
-              ],
-              "query": [
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp xã. Theo mã trả đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp trả 404."
-          },
-          "response": [
-            {
-              "name": "200 OK",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v1/w/:code",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v1",
-                    "w",
-                    ":code"
-                  ],
-                  "variable": [
-                    {
-                      "key": "code",
-                      "value": "00008",
-                      "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
-                    }
-                  ],
-                  "query": [
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng chứa đúng một đơn vị cấp xã theo mã."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"Phường\",\n    \"slug\": \"lieu-giai\"\n  }\n]"
-            }
-          ]
-        },
-        {
           "name": "Chuỗi cha của đơn vị cấp xã trước sáp nhập",
           "request": {
             "method": "GET",
@@ -900,7 +476,7 @@
                 {
                   "key": "code",
                   "value": "00008",
-                  "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                  "description": "Mã xã 5 chữ số ASCII, giữ số 0 đầu."
                 }
               ],
               "query": [
@@ -911,7 +487,7 @@
                 }
               ]
             },
-            "description": "Mảng chứa đúng một chuỗi cha cấp huyện của danh mục ba cấp."
+            "description": "Mảng chứa đúng một chuỗi cha cấp xã của danh mục ba cấp."
           },
           "response": [
             {
@@ -940,7 +516,7 @@
                     {
                       "key": "code",
                       "value": "00008",
-                      "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                      "description": "Mã xã 5 chữ số ASCII, giữ số 0 đầu."
                     }
                   ],
                   "query": [
@@ -952,7 +528,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một chuỗi cha cấp huyện của danh mục ba cấp."
+                "description": "Mảng chứa đúng một chuỗi cha cấp xã của danh mục ba cấp."
               },
               "status": "OK",
               "code": 200,
@@ -1031,7 +607,7 @@
                     }
                   ]
                 },
-                "description": "Trả mảng nhánh tỉnh. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã ở từng cấp.\n\nMảng nhánh tỉnh của danh mục hai cấp hiện hành."
+                "description": "Trả mảng nhánh tỉnh. Tỉnh và các đơn vị cấp xã trực thuộc được xếp theo mã ở từng cấp."
               },
               "status": "OK",
               "code": 200,
@@ -1046,113 +622,7 @@
           ]
         },
         {
-          "name": "Danh sách tỉnh và thành phố hiện hành",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v2/p/?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v2",
-                "p",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "type",
-                  "value": "central_city",
-                  "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.",
-                  "disabled": true
-                },
-                {
-                  "key": "slug",
-                  "value": "ha-noi",
-                  "description": "Lọc theo slug của local đang chọn. Slug hợp lệ 1–120 ký tự, chỉ chữ thường a-z, số 0-9 và dấu - đơn. Sai định dạng trả 422 với errors.slug; hợp lệ nhưng không khớp trả 200 với mảng rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.",
-                  "disabled": true
-                },
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp tỉnh khớp bộ lọc."
-          },
-          "response": [
-            {
-              "name": "200 OK · Ví dụ rút gọn",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v2/p/",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v2",
-                    "p",
-                    ""
-                  ],
-                  "query": [
-                    {
-                      "key": "type",
-                      "value": "central_city",
-                      "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, commune, ward, special_zone",
-                      "disabled": true
-                    },
-                    {
-                      "key": "sort",
-                      "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
-                      "disabled": true
-                    },
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng đơn vị cấp tỉnh khớp bộ lọc."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
-            }
-          ]
-        },
-        {
-          "name": "Chi tiết tỉnh hoặc thành phố hiện hành",
+          "name": "Các xã, phường, đặc khu thuộc tỉnh hoặc thành phố hiện hành",
           "request": {
             "method": "GET",
             "header": [
@@ -1176,7 +646,7 @@
                 {
                   "key": "code",
                   "value": "01",
-                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
                 }
               ],
               "query": [
@@ -1187,11 +657,11 @@
                 }
               ]
             },
-            "description": "Mảng đơn vị cấp tỉnh. Theo mã trả đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp trả 404."
+            "description": "Trả mảng đơn vị cấp xã thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
           },
           "response": [
             {
-              "name": "200 OK",
+              "name": "200 OK · Ví dụ rút gọn",
               "originalRequest": {
                 "method": "GET",
                 "header": [
@@ -1215,7 +685,7 @@
                     {
                       "key": "code",
                       "value": "01",
-                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
                     }
                   ],
                   "query": [
@@ -1227,215 +697,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một đơn vị cấp tỉnh theo mã."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
-            }
-          ]
-        },
-        {
-          "name": "Danh sách xã, phường và đặc khu hiện hành",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v2/w/?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v2",
-                "w",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "parent_code",
-                  "value": "01",
-                  "description": "Mã tỉnh cha 2 chữ số. Mã hợp lệ nhưng không tồn tại trả danh sách rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "type",
-                  "value": "ward",
-                  "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.",
-                  "disabled": true
-                },
-                {
-                  "key": "slug",
-                  "value": "ha-noi",
-                  "description": "Lọc theo slug của local đang chọn. Slug hợp lệ 1–120 ký tự, chỉ chữ thường a-z, số 0-9 và dấu - đơn. Sai định dạng trả 422 với errors.slug; hợp lệ nhưng không khớp trả 200 với mảng rỗng.",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "code",
-                  "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.",
-                  "disabled": true
-                },
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp xã khớp bộ lọc."
-          },
-          "response": [
-            {
-              "name": "200 OK · Ví dụ rút gọn",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v2/w/",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v2",
-                    "w",
-                    ""
-                  ],
-                  "query": [
-                    {
-                      "key": "parent_code",
-                      "value": "01",
-                      "description": "Mã tỉnh cha 2 chữ số. Mã hợp lệ nhưng không tồn tại trả danh sách rỗng.",
-                      "disabled": true
-                    },
-                    {
-                      "key": "type",
-                      "value": "ward",
-                      "description": "Khóa loại đơn vị của danh mục hiện hành, không phải nhãn trong phản hồi.\nGiá trị: province, central_city, commune, ward, special_zone",
-                      "disabled": true
-                    },
-                    {
-                      "key": "sort",
-                      "value": "code",
-                      "description": "code sắp theo mã; name sắp theo tên của local đã chọn, không phân biệt hoa/thường, rồi theo mã; không dùng thứ tự từ điển tiếng Việt.\nGiá trị: code, name",
-                      "disabled": true
-                    },
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng đơn vị cấp xã khớp bộ lọc."
-              },
-              "status": "OK",
-              "code": 200,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
-            }
-          ]
-        },
-        {
-          "name": "Chi tiết xã, phường hoặc đặc khu hiện hành",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v2/w/:code?local={{country}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v2",
-                "w",
-                ":code"
-              ],
-              "variable": [
-                {
-                  "key": "code",
-                  "value": "00008",
-                  "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
-                }
-              ],
-              "query": [
-                {
-                  "key": "local",
-                  "value": "{{country}}",
-                  "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local."
-                }
-              ]
-            },
-            "description": "Mảng đơn vị cấp xã. Theo mã trả đúng một phần tử; theo slug trả tất cả đơn vị khớp sắp theo mã tăng dần (có thể nhiều phần tử); không khớp trả 404."
-          },
-          "response": [
-            {
-              "name": "200 OK",
-              "originalRequest": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrl}}/api/v2/w/:code",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v2",
-                    "w",
-                    ":code"
-                  ],
-                  "variable": [
-                    {
-                      "key": "code",
-                      "value": "00008",
-                      "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
-                    }
-                  ],
-                  "query": [
-                    {
-                      "key": "local",
-                      "value": "en",
-                      "description": "vn giữ tên và slug gốc, trả nhãn loại tiếng Việt; en trả tên và nhãn loại tiếng Anh, sinh slug từ tên tiếng Anh. Giá trị khác trả 422 với errors.local.\nGiá trị: vn, en",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Mảng chứa đúng một đơn vị cấp xã theo mã."
+                "description": "Trả mảng đơn vị cấp xã thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
               },
               "status": "OK",
               "code": 200,
@@ -1475,7 +737,7 @@
                 {
                   "key": "code",
                   "value": "00008",
-                  "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                  "description": "Mã xã 5 chữ số ASCII, giữ số 0 đầu."
                 }
               ],
               "query": [
@@ -1515,7 +777,7 @@
                     {
                       "key": "code",
                       "value": "00008",
-                      "description": "Mã xã 5 chữ số hoặc slug hợp lệ. Theo slug có thể trả nhiều đơn vị khớp."
+                      "description": "Mã xã 5 chữ số ASCII, giữ số 0 đầu."
                     }
                   ],
                   "query": [

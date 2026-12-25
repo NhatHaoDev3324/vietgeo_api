@@ -116,6 +116,7 @@ impl From<sqlx::Error> for ApiError {
             state.starts_with("08") || matches!(state, "57P01" | "57P02" | "57P03")
         });
         tracing::error!(
+            %error,
             sqlstate = sqlstate.as_deref(),
             unavailable,
             "PostgreSQL operation failed"
