@@ -61,6 +61,10 @@ def prepare():
             return
 
         version = version_at(preview)
+        subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("sync-sdk-version.py")), "--version", version],
+            check=True,
+        )
         prefix = f"release/v{version}/release-plz-"
         config = Path("release-plz.toml").read_text(encoding="utf-8")
         config = re.sub(r"(?m)^pr_branch_prefix\s*=.*$", f'pr_branch_prefix = "{prefix}"', config)
@@ -68,7 +72,9 @@ def prepare():
             raise SystemExit("Không đặt được tiền tố nhánh Release PR.")
         generated = Path(temporary) / "release-plz.toml"
         generated.write_text(config, encoding="utf-8")
-        prs = json.loads(output("release-plz", "release-pr", *common, "--config", generated, "-o", "json"))["prs"]
+        prs = json.loads(
+            output("release-plz", "release-pr", *common, "--config", generated, "--allow-dirty", "-o", "json")
+        )["prs"]
         if prs:
             print(prs[0]["html_url"])
             supersede_other_versions(repo, version, prs[0]["html_url"])
