@@ -65,10 +65,15 @@ describe("GeoCache", () => {
   });
 
   it("fetch deduplicates concurrent calls", async () => {
+    let resolveDeferred: (value: { code: string }[]) => void = () => {};
+    const deferred = new Promise<{ code: string }[]>((resolve) => {
+      resolveDeferred = resolve;
+    });
+    let callCount = 0;
     const fn = vi.fn().mockImplementation(() => {
-      const { promise, resolve } = Promise.withResolvers<{ code: string }[]>();
-      setImmediate(() => resolve([{ code: "01" }]));
-      return promise;
+      callCount++;
+      setImmediate(() => resolveDeferred([{ code: "01" }]));
+      return deferred;
     });
 
     const [a, b] = await Promise.all([
@@ -78,6 +83,7 @@ describe("GeoCache", () => {
 
     expect(a).toEqual([{ code: "01" }]);
     expect(b).toEqual([{ code: "01" }]);
+    expect(callCount).toBe(1);
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
