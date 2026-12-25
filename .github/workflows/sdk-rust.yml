@@ -40,7 +40,7 @@ jobs:
       - name: Cài Rust
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
       - name: Kiểm tra format
-        run: cargo +"$RUST_TOOLCHAIN" fmt --all -- --check --manifest-path sdk/rust/Cargo.toml
+        run: cargo +"$RUST_TOOLCHAIN" fmt --manifest-path sdk/rust/Cargo.toml --all -- --check
       - name: Kiểm tra Clippy
         run: cargo +"$RUST_TOOLCHAIN" clippy --locked --all-targets --all-features --manifest-path sdk/rust/Cargo.toml -- -D warnings
       - name: Chạy test
