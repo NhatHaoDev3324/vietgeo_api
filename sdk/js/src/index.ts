@@ -10,7 +10,7 @@
  * const provinces = await geo.provinces();
  */
 
-export { VietGeo } from './VietGeo';
+export { VietGeo } from "./VietGeo";
 
 export {
   VietGeoError,
@@ -21,7 +21,7 @@ export {
   createVietGeoError,
   isVietGeoError,
   isVietGeoNetworkError,
-} from './errors';
+} from "./errors";
 
 export type {
   Locale,
@@ -55,4 +55,4 @@ export type {
   UnitMatch,
   ConversionOptions,
   ApiVersion,
-} from './types';
+} from "./types";

@@ -35,8 +35,8 @@ import type {
   UnitMatch,
   VietGeoErrorOptions,
   WardUnit,
-} from './types';
-import type { ApiVersion, ConversionOptions, VietGeoConfig } from './types';
+} from "./types";
+import type { ApiVersion, ConversionOptions, VietGeoConfig } from "./types";
 import {
   createVietGeoError,
   VietGeoError,
@@ -44,21 +44,31 @@ import {
   VietGeoNotFoundError,
   VietGeoNotSupportedError,
   VietGeoValidationError,
-} from './errors';
-import { GeoCache } from './cache';
-import { getUnitByCode, searchUnits } from './search';
-import { buildNewToOld, buildOldToNew, resolveConversionOptions } from './convert';
-import { ENDPOINTS as V1_ENDPOINTS, VERSION as V1_VERSION } from './versions/v1';
-import { ENDPOINTS as V2_ENDPOINTS, VERSION as V2_VERSION } from './versions/v2';
+} from "./errors";
+import { GeoCache } from "./cache";
+import { getUnitByCode, searchUnits } from "./search";
+import {
+  buildNewToOld,
+  buildOldToNew,
+  resolveConversionOptions,
+} from "./convert";
+import {
+  ENDPOINTS as V1_ENDPOINTS,
+  VERSION as V1_VERSION,
+} from "./versions/v1";
+import {
+  ENDPOINTS as V2_ENDPOINTS,
+  VERSION as V2_VERSION,
+} from "./versions/v2";
 
-const DEFAULT_BASE_URL = 'https://api.vietgeo.vn';
+const DEFAULT_BASE_URL = "https://api.vietgeo.vn";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 /** Kết quả normalize từ constructor. */
 interface ResolvedConfig {
   baseURL: string;
   timeoutMs: number;
-  local: 'vn' | 'en';
+  local: "vn" | "en";
   cache: boolean;
   cacheTTLSeconds: number;
   headers: Record<string, string>;
@@ -72,14 +82,14 @@ class BaseClient {
   protected readonly headers: Record<string, string>;
 
   constructor(config: ResolvedConfig) {
-    this.baseURL = config.baseURL.replace(/\/+$/, '');
+    this.baseURL = config.baseURL.replace(/\/+$/, "");
     this.timeoutMs = config.timeoutMs;
     this.headers = config.headers;
   }
 
-  protected async requestGet<T>(path: string, local?: 'vn' | 'en'): Promise<T> {
+  protected async requestGet<T>(path: string, local?: "vn" | "en"): Promise<T> {
     const url = new URL(`${this.baseURL}${path}`);
-    if (local) url.searchParams.set('local', local);
+    if (local) url.searchParams.set("local", local);
     let res: Response;
     try {
       res = await fetch(url.toString(), {
@@ -88,7 +98,7 @@ class BaseClient {
       });
     } catch {
       throw new VietGeoNetworkError(
-        'Network request failed',
+        "Network request failed",
         undefined,
         url.toString(),
       );
@@ -99,21 +109,21 @@ class BaseClient {
   protected async requestPost<T, B>(
     path: string,
     body: B,
-    local?: 'vn' | 'en',
+    local?: "vn" | "en",
   ): Promise<T[]> {
     const url = new URL(`${this.baseURL}${path}`);
-    if (local) url.searchParams.set('local', local);
+    if (local) url.searchParams.set("local", local);
     let res: Response;
     try {
       res = await fetch(url.toString(), {
-        method: 'POST',
+        method: "POST",
         signal: AbortSignal.timeout(this.timeoutMs),
-        headers: { 'Content-Type': 'application/json', ...this.headers },
+        headers: { "Content-Type": "application/json", ...this.headers },
         body: JSON.stringify(body),
       });
     } catch {
       throw new VietGeoNetworkError(
-        'Network request failed',
+        "Network request failed",
         undefined,
         url.toString(),
       );
@@ -137,8 +147,8 @@ class BaseClient {
       };
       throw createVietGeoError({
         status: res.status,
-        code: errorBody.code ?? 'UNKNOWN',
-        message: errorBody.message ?? 'Request failed',
+        code: errorBody.code ?? "UNKNOWN",
+        message: errorBody.message ?? "Request failed",
         errors: errorBody.errors,
         body,
         url,
@@ -166,7 +176,7 @@ export class VietGeo extends BaseClient {
   readonly version: ApiVersion;
 
   /** Ngôn ngữ phản hồi hiện tại. */
-  readonly local: 'vn' | 'en';
+  readonly local: "vn" | "en";
 
   /** Cache trong bộ nhớ. */
   readonly cache: GeoCache;
@@ -179,7 +189,7 @@ export class VietGeo extends BaseClient {
    *
    * @param versionOrConfig Hoặc là `"v1"`, `"v2"`, hoặc đối tượng cấu hình đầy đủ.
    */
-  constructor(versionOrConfig: ApiVersion | VietGeoConfig = 'v1') {
+  constructor(versionOrConfig: ApiVersion | VietGeoConfig = "v1") {
     const config = VietGeo.resolveConfig(versionOrConfig);
     super(config);
 
@@ -191,7 +201,7 @@ export class VietGeo extends BaseClient {
     });
 
     this.versionConfig =
-      this.version === 'v1'
+      this.version === "v1"
         ? {
             version: V1_VERSION,
             endpoints: {
@@ -218,11 +228,11 @@ export class VietGeo extends BaseClient {
   private static resolveConfig(
     input: ApiVersion | VietGeoConfig,
   ): ResolvedConfig {
-    if (typeof input === 'string') {
+    if (typeof input === "string") {
       return {
         baseURL: DEFAULT_BASE_URL,
         timeoutMs: DEFAULT_TIMEOUT_MS,
-        local: 'vn',
+        local: "vn",
         cache: true,
         cacheTTLSeconds: 0,
         headers: {},
@@ -233,62 +243,61 @@ export class VietGeo extends BaseClient {
     return {
       baseURL: input.baseURL ?? DEFAULT_BASE_URL,
       timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      local: input.local ?? 'vn',
+      local: input.local ?? "vn",
       cache: input.cache ?? true,
       cacheTTLSeconds: input.cacheTTLSeconds ?? 0,
       headers: input.headers ?? {},
-      version: input.version ?? 'v1',
+      version: input.version ?? "v1",
     };
   }
 
   /** Lấy toàn bộ cây tỉnh theo phiên bản hiện tại. Có cache. */
-  async provinces(local?: 'vn' | 'en'): Promise<ProvinceTree> {
+  async provinces(local?: "vn" | "en"): Promise<ProvinceTree> {
     const locale = local ?? this.local;
     const path = this.versionConfig.endpoints.provinces;
 
-    const data = await this.cache.fetch<ProvinceBranchV1[] | ProvinceBranchV2[]>(
-      path,
-      locale,
-      async () => {
-        return this.requestGet<ProvinceBranchV1[] | ProvinceBranchV2[]>(
-          path,
-          locale,
-        );
-      },
-    );
+    const data = await this.cache.fetch<
+      ProvinceBranchV1[] | ProvinceBranchV2[]
+    >(path, locale, async () => {
+      return this.requestGet<ProvinceBranchV1[] | ProvinceBranchV2[]>(
+        path,
+        locale,
+      );
+    });
 
-    if (this.version === 'v1') {
-      return { version: 'v1', data: data as ProvinceBranchV1[] };
+    if (this.version === "v1") {
+      return { version: "v1", data: data as ProvinceBranchV1[] };
     }
-    return { version: 'v2', data: data as ProvinceBranchV2[] };
+    return { version: "v2", data: data as ProvinceBranchV2[] };
   }
 
   /** Lấy cấp con của tỉnh: huyện (V1) hoặc xã (V2). Có cache. */
-  async children(
-    code: string,
-    local?: 'vn' | 'en',
-  ): Promise<ChildrenResult> {
+  async children(code: string, local?: "vn" | "en"): Promise<ChildrenResult> {
     const locale = local ?? this.local;
 
-    if (this.version === 'v1') {
+    if (this.version === "v1") {
       const path = this.versionConfig.endpoints.districts!(code);
-      const data = await this.cache.fetch<DistrictBranchV1[]>(path, locale, async () => {
-        return this.requestGet<DistrictBranchV1[]>(path, locale);
-      });
-      return { version: 'v1', data };
+      const data = await this.cache.fetch<DistrictBranchV1[]>(
+        path,
+        locale,
+        async () => {
+          return this.requestGet<DistrictBranchV1[]>(path, locale);
+        },
+      );
+      return { version: "v1", data };
     }
 
     const path = this.versionConfig.endpoints.wards!(code);
     const data = await this.cache.fetch<WardUnit[]>(path, locale, async () => {
       return this.requestGet<WardUnit[]>(path, locale);
     });
-    return { version: 'v2', data };
+    return { version: "v2", data };
   }
 
   /** Lấy đường dẫn tổ tiên cấp xã/phường. Có cache. */
   async path(
     code: string,
-    local?: 'vn' | 'en',
+    local?: "vn" | "en",
   ): Promise<AddressPathV1[] | AddressPathV2[]> {
     const locale = local ?? this.local;
     const path = this.versionConfig.endpoints.wardPath(code);
@@ -305,13 +314,13 @@ export class VietGeo extends BaseClient {
   /** Lấy đường dẫn tổ tiên cấp huyện (chỉ V1). Có cache. */
   async districtPath(
     code: string,
-    local?: 'vn' | 'en',
+    local?: "vn" | "en",
   ): Promise<DistrictPathV1[]> {
-    if (this.version !== 'v1') {
+    if (this.version !== "v1") {
       throw new VietGeoNotSupportedError({
         status: 400,
-        code: 'NOT_SUPPORTED',
-        message: 'districtPath() is only available in V1 API version',
+        code: "NOT_SUPPORTED",
+        message: "districtPath() is only available in V1 API version",
         url: this.baseURL,
       });
     }
@@ -329,17 +338,14 @@ export class VietGeo extends BaseClient {
    * Dữ liệu được tìm kiếm trong cây đã fetch qua `provinces()`.
    * Nếu chưa có dữ liệu trong cache, sẽ fetch toàn bộ tỉnh trước.
    */
-  async search(
-    keyword: string,
-    local?: 'vn' | 'en',
-  ): Promise<UnitMatch[]> {
+  async search(keyword: string, local?: "vn" | "en"): Promise<UnitMatch[]> {
     const locale = local ?? this.local;
 
     // Đảm bảo có dữ liệu tỉnh trong cache
     const tree = await this.provinces(locale);
 
-    if (tree.version === 'v1') {
-      return searchUnits(tree.data as ProvinceBranchV1[], keyword, 'v1');
+    if (tree.version === "v1") {
+      return searchUnits(tree.data as ProvinceBranchV1[], keyword, "v1");
     }
     // Flatten V2 provinces + wards for search
     const allUnits: UnitMatch[] = [];
@@ -350,8 +356,8 @@ export class VietGeo extends BaseClient {
         full_name: p.full_name,
         type: p.type,
         slug: p.slug,
-        level: 'province',
-        version: 'v2',
+        level: "province",
+        version: "v2",
       });
       for (const w of p.wards) {
         allUnits.push({
@@ -360,17 +366,18 @@ export class VietGeo extends BaseClient {
           full_name: w.full_name,
           type: w.type,
           slug: w.slug,
-          level: 'ward',
-          version: 'v2',
+          level: "ward",
+          version: "v2",
         });
       }
     }
     const kw = keyword.trim().toLowerCase();
-    return allUnits.filter((u) =>
-      u.code === kw ||
-      u.name.toLowerCase().includes(kw) ||
-      u.full_name.toLowerCase().includes(kw) ||
-      u.slug.includes(kw)
+    return allUnits.filter(
+      (u) =>
+        u.code === kw ||
+        u.name.toLowerCase().includes(kw) ||
+        u.full_name.toLowerCase().includes(kw) ||
+        u.slug.includes(kw),
     );
   }
 
@@ -378,16 +385,13 @@ export class VietGeo extends BaseClient {
    * Lấy thông tin đơn vị hành chính theo mã.
    * Tìm kiếm trong cây dữ liệu đã cache.
    */
-  async getUnit(
-    code: string,
-    local?: 'vn' | 'en',
-  ): Promise<UnitMatch | null> {
+  async getUnit(code: string, local?: "vn" | "en"): Promise<UnitMatch | null> {
     const locale = local ?? this.local;
 
     const tree = await this.provinces(locale);
 
-    if (tree.version === 'v1') {
-      return getUnitByCode(tree.data as ProvinceBranchV1[], code, 'v1');
+    if (tree.version === "v1") {
+      return getUnitByCode(tree.data as ProvinceBranchV1[], code, "v1");
     }
     // V2: search manually
     for (const p of tree.data as ProvinceBranchV2[]) {
@@ -398,8 +402,8 @@ export class VietGeo extends BaseClient {
           full_name: p.full_name,
           type: p.type,
           slug: p.slug,
-          level: 'province',
-          version: 'v2',
+          level: "province",
+          version: "v2",
         };
       }
       for (const w of p.wards) {
@@ -410,8 +414,8 @@ export class VietGeo extends BaseClient {
             full_name: w.full_name,
             type: w.type,
             slug: w.slug,
-            level: 'ward',
-            version: 'v2',
+            level: "ward",
+            version: "v2",
           };
         }
       }
@@ -429,24 +433,24 @@ export class VietGeo extends BaseClient {
   async convert(
     body: OldAddressRequest | NewAddressRequest,
     options: ConversionOptions,
-    local?: 'vn' | 'en',
+    local?: "vn" | "en",
   ): Promise<ConversionAddress[]> {
     const { from, to } = resolveConversionOptions(options);
     const locale = local ?? this.local;
 
-    if (from === 'v1' && to === 'v2') {
+    if (from === "v1" && to === "v2") {
       const request = buildOldToNew(body as OldAddressRequest, options);
       return this.requestPost<ConversionAddress, OldAddressRequest>(
-        '/api/cv/old-to-new',
+        "/api/cv/old-to-new",
         request,
         locale,
       );
     }
 
-    if (from === 'v2' && to === 'v1') {
+    if (from === "v2" && to === "v1") {
       const request = buildNewToOld(body as NewAddressRequest, options);
       return this.requestPost<ConversionAddress, NewAddressRequest>(
-        '/api/cv/new-to-old',
+        "/api/cv/new-to-old",
         request,
         locale,
       );
@@ -454,7 +458,7 @@ export class VietGeo extends BaseClient {
 
     throw new VietGeoNotSupportedError({
       status: 400,
-      code: 'NOT_SUPPORTED',
+      code: "NOT_SUPPORTED",
       message: `Conversion from ${from} to ${to} is not supported`,
       url: `${this.baseURL}/api/cv`,
     });
