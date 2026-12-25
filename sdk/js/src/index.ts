@@ -11,6 +11,7 @@
  */
 
 export { VietGeo } from "./VietGeo";
+export { VietGeoV1, VietGeoV2, VietGeoClient } from "./client";
 
 export {
   VietGeoError,
