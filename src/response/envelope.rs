@@ -20,7 +20,6 @@ pub(super) struct Envelope<T> {
 impl<T> Envelope<T> {
     pub(super) fn for_code(
         code: BusinessCode,
-        message: Option<&'static str>,
         data: Option<T>,
         errors: ValidationErrors,
     ) -> (StatusCode, Self) {
@@ -30,7 +29,7 @@ impl<T> Envelope<T> {
             Self {
                 success: status.is_success(),
                 code,
-                message: message.unwrap_or(default_message),
+                message: default_message,
                 data,
                 errors,
             },
@@ -41,7 +40,6 @@ impl<T> Envelope<T> {
 pub struct ApiResponse<T> {
     code: BusinessCode,
     data: Option<T>,
-    message: Option<&'static str>,
 }
 
 impl<T> ApiResponse<T> {
@@ -49,38 +47,14 @@ impl<T> ApiResponse<T> {
         Self::new(BusinessCode::Success, Some(data))
     }
 
-    pub fn created(data: T) -> Self {
-        Self::new(BusinessCode::Created, Some(data))
-    }
-
-    pub fn with_message(mut self, message: &'static str) -> Self {
-        self.message = Some(message);
-        self
-    }
-
     fn new(code: BusinessCode, data: Option<T>) -> Self {
-        Self {
-            code,
-            data,
-            message: None,
-        }
-    }
-}
-
-impl ApiResponse<()> {
-    pub fn success_without_data() -> Self {
-        Self::new(BusinessCode::Success, None)
+        Self { code, data }
     }
 }
 
 impl<T: Serialize> IntoResponse for ApiResponse<T> {
     fn into_response(self) -> Response {
-        let (status, body) = Envelope::for_code(
-            self.code,
-            self.message,
-            self.data,
-            ValidationErrors::default(),
-        );
+        let (status, body) = Envelope::for_code(self.code, self.data, ValidationErrors::default());
         match serde_json::to_vec(&body) {
             Ok(bytes) => (status, [(CONTENT_TYPE, "application/json")], bytes).into_response(),
             Err(_) => ApiError::internal_server_error().into_response(),

@@ -30,7 +30,7 @@ info:
     name: MIT
     url: https://opensource.org/licenses/MIT
 servers:
-  - url: https://api.vietgeo.vn
+  - url: https://vietgeo.nhathaodev.com
     description: Production server
   - url: http://127.0.0.1:3000
     description: Local development server
@@ -443,7 +443,7 @@ components:
         application/json:
           schema:
             type: array
-            items: { $ref: '#/components/schemas/ProvinceBranchV1' }
+            items: { $ref: '#/components/schemas/ProvinceV1' }
     TreeV2:
       description: Mảng nhánh tỉnh của danh mục hai cấp hiện hành.
       headers:
@@ -452,7 +452,7 @@ components:
         application/json:
           schema:
             type: array
-            items: { $ref: '#/components/schemas/ProvinceBranchV2' }
+            items: { $ref: '#/components/schemas/ProvinceV2' }
     ProvinceChildrenV1:
       description: Mảng đơn vị cấp huyện thuộc tỉnh/thành phố, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp. Cha tồn tại nhưng không có con trả mảng rỗng; cha không khớp trả 404.
       headers:
@@ -791,15 +791,15 @@ components:
       properties:
         code: { $ref: '#/components/schemas/WardCode' }
       unevaluatedProperties: false
-    ProvinceBranchV1:
+    ProvinceV1:
       $ref: '#/components/schemas/ProvinceUnit'
       required: [districts]
       properties:
         districts:
           type: array
-          items: { $ref: '#/components/schemas/DistrictBranchV1' }
+          items: { $ref: '#/components/schemas/DistrictV1' }
       unevaluatedProperties: false
-    DistrictBranchV1:
+    DistrictV1:
       $ref: '#/components/schemas/DistrictUnit'
       required: [wards]
       properties:
@@ -807,7 +807,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/WardUnit' }
       unevaluatedProperties: false
-    ProvinceBranchV2:
+    ProvinceV2:
       $ref: '#/components/schemas/ProvinceUnit'
       required: [wards]
       properties:

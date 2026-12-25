@@ -68,15 +68,13 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 
 - Public OpenAPI nằm tại `openapi/vietgeo.openapi.yaml` (chuẩn hóa từ `docs/api/openapi.yaml`). Là nguồn contract chính thức giữa backend và SDK.
 - JavaScript/TypeScript SDK tại `sdk/js/`, phát hành với tên `vietgeo` trên npm. Có `package.json`, `tsconfig.json`, `vitest.config.ts`, source trong `src/`, tests trong `tests/`.
-  - Class: `VietGeoV1`, `VietGeoV2`, `VietGeoClient`.
-  - Method v1: `tree()`, `children(code)`, `districtPath(code)`, `wardPath(code)`, `getProvince(local?)`, `getDistrict(code, local?)`, `getWard(code, local?)`, `getDistrictPath(code, local?)`, `getWardPath(code, local?)`.
-  - Method v2: `tree()`, `children(code)`, `wardPath(code)`, `getProvince(local?)`, `getWard(code, local?)`, `getWardPath(code, local?)`.
-  - Method chung (VietGeoClient): `home()`, `health()`, `ready()`, `convertOldToNew(body, local?)`, `convertNewToOld(body, local?)`.
+  - Class: `VietGeoV1`, `VietGeoV2`.
+  - Method v1: `tree(local?)`, `getProvince(local?)`, `getDistrict(code, local?)`, `getWard(code, local?)`, `getDistrictPath(code, local?)`, `getWardPath(code, local?)`, `convertV1ToV2(body, local?)`.
+  - Method v2: `tree(local?)`, `getProvince(local?)`, `getWard(code, local?)`, `getWardPath(code, local?)`, `convertV2ToV1(body, local?)`.
 - Rust SDK tại `sdk/rust/`, phát hành với tên `vietgeo` trên crates.io. Có `Cargo.toml`, source trong `src/`, tests inline.
-  - Class: `VietGeoV1`, `VietGeoV2`, `VietGeoClient`.
-  - Method v1: `tree()`, `children()`, `district_path()`, `ward_path()`, `get_province()`, `get_district()`, `get_ward()`, `get_district_path()`, `get_ward_path()`.
-  - Method v2: `tree()`, `children()`, `ward_path()`, `get_province()`, `get_ward()`, `get_ward_path()`.
-  - Method chung (VietGeoClient): `home()`, `health()`, `ready()`, `convert_old_to_new()`, `convert_new_to_old()`.
+  - Class: `VietGeoV1`, `VietGeoV2`.
+  - Method v1: `tree()`, `get_province()`, `get_district()`, `get_ward()`, `get_district_path()`, `get_ward_path()`, `convert_v1_to_v2()`.
+  - Method v2: `tree()`, `get_province()`, `get_ward()`, `get_ward_path()`, `convert_v2_to_v1()`.
 - Khi thay đổi API: cập nhật `openapi/vietgeo.openapi.yaml` → build lại backend → cập nhật types trong cả 2 SDK.
 - Không tạo endpoint hoặc schema không tồn tại trong backend. SDK chỉ gọi các endpoint đã có trong OpenAPI.
 - Quy tắc verify cho SDK JS/TS: `npx tsc --noEmit` → `npx prettier --check src tests` → `npx vitest run` → `npm run build`.

@@ -5,9 +5,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const DEFAULT_BASE_URL: &str = "https://api.vietgeo.vn";
-const DEFAULT_TIMEOUT_SECS: u64 = 10;
-
 /// Locale for localized responses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -101,19 +98,19 @@ pub struct WardUnit {
 
 /// Nhánh tỉnh v1: tỉnh → huyện → xã.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProvinceBranchV1 {
+pub struct ProvinceV1 {
     pub code: ProvinceCode,
     pub name: String,
     pub full_name: String,
     #[serde(rename = "type")]
     pub type_label: String,
     pub slug: String,
-    pub districts: Vec<DistrictBranchV1>,
+    pub districts: Vec<DistrictV1>,
 }
 
 /// Nhánh huyện v1: huyện → xã.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DistrictBranchV1 {
+pub struct DistrictV1 {
     pub code: DistrictCode,
     pub name: String,
     pub full_name: String,
@@ -125,7 +122,7 @@ pub struct DistrictBranchV1 {
 
 /// Nhánh tỉnh v2: tỉnh → xã.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProvinceBranchV2 {
+pub struct ProvinceV2 {
     pub code: ProvinceCode,
     pub name: String,
     pub full_name: String,
@@ -165,10 +162,8 @@ pub struct ConversionAddress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OldAddressRequest {
     pub province_code: ProvinceCode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub district_code: Option<DistrictCode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ward_code: Option<WardCode>,
+    pub district_code: DistrictCode,
+    pub ward_code: WardCode,
 }
 
 /// Yêu cầu chuyển đổi v2 → v1.
@@ -217,76 +212,9 @@ pub struct HomeResponse {
     pub data: String,
 }
 
-/// Phiên bản dữ liệu được hỗ trợ.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ApiVersion {
-    V1,
-    V2,
-}
-
-/// Cây tỉnh được bao bọc với phiên bản, tránh union type khó xử lý.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ProvinceTree {
-    V1(Vec<ProvinceBranchV1>),
-    V2(Vec<ProvinceBranchV2>),
-}
-
-/// Kết quả lấy cấp con (huyện V1 / xã V2), bao bọc phiên bản.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ChildrenResult {
-    V1(Vec<DistrictBranchV1>),
-    V2(Vec<WardUnit>),
-}
-
 /// Chuỗi tổ tiên cấp huyện v1 (dùng cho district_path endpoint).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistrictPathV1 {
     pub province: ProvinceUnit,
     pub district: DistrictUnit,
-}
-
-/// Kết quả tìm kiếm địa giới (trả về từ geo.search).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnitMatch {
-    pub code: String,
-    pub name: String,
-    pub full_name: String,
-    pub type_label: String,
-    pub slug: String,
-    pub level: String,
-    pub version: ApiVersion,
-}
-
-/// Tùy chọn chuyển đổi địa chỉ V1↔V2.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConversionOptions {
-    pub from: ApiVersion,
-    pub to: ApiVersion,
-}
-
-/// Cấu hình tạo VietGeo.
-#[derive(Debug, Clone)]
-pub struct VietGeoConfig {
-    pub version: ApiVersion,
-    pub base_url: String,
-    pub timeout_secs: u64,
-    pub local: Locale,
-    pub cache: bool,
-    pub cache_ttl_seconds: u64,
-    pub extra_headers: reqwest::header::HeaderMap,
-}
-
-impl Default for VietGeoConfig {
-    fn default() -> Self {
-        Self {
-            version: ApiVersion::V1,
-            base_url: DEFAULT_BASE_URL.to_string(),
-            timeout_secs: DEFAULT_TIMEOUT_SECS,
-            local: Locale::Vn,
-            cache: true,
-            cache_ttl_seconds: 0,
-            extra_headers: reqwest::header::HeaderMap::new(),
-        }
-    }
 }

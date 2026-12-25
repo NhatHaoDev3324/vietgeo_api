@@ -1,11 +1,11 @@
 {
   "name": "vietgeo",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "description": "VietGeo Public API client SDK for JavaScript and TypeScript",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/NhatHaoDev3324/vietgeo_api.git",
+    "url": "git+https://github.com/NhatHaoDev3324/vietgeo_api.git",
     "directory": "sdk/js"
   },
   "homepage": "https://github.com/NhatHaoDev3324/vietgeo_api#readme",
@@ -52,5 +52,8 @@
     "api-client",
     "sdk",
     "typescript"
-  ]
+  ],
+  "prettier": {
+    "endOfLine": "auto"
+  }
 }

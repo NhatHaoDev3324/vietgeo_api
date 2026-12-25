@@ -1,11 +1,45 @@
-/.idea/
-/target
-/logs/
-/api-logs/
+# IDE
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Rust
+target/
+sdk/rust/target/
+
+# Bun / Node
+node_modules/
+package-lock.json
+bun.lock
+bun.lockb
+pnpm-lock.yaml
+
+# Environment and secrets (never commit)
 .env
 .env.docker
-/secrets/
-/exported-catalogs/
-/node_modules/
-/package-lock.json
-/sdk/rust/target/
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+secrets/
+.npmrc
+
+# Build output
+dist/
+
+# Logs
+logs/
+api-logs/
+*.log
+
+# Exports and scratch
+exported-catalogs/
+
+# npm
+*.tgz
+
+# Test coverage
+coverage/
+.vitest/

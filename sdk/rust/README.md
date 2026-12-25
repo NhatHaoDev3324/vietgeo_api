@@ -1,140 +1,182 @@
-# vietgeo — VietGeo Public API SDK for Rust
+# vietgeo — VietGeo API SDK for Rust
 
-[![crates.io](https://img.shields.io/crates/v/vietgeo.svg)](https://crates.io/crates/vietgeo)
-[![docs.rs](https://img.shields.io/docsrs/vietgeo)](https://docs.rs/vietgeo)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/Rust-1.100+-blue)](https://www.rust-lang.org/)
+Official client for the [VietGeo Public API](https://github.com/NhatHaoDev3324/vietgeo_api) — a read-only REST API for Vietnamese administrative units (v1 before 01/07/2025, v2 from 01/07/2025) and address conversion between the two versions.
 
-Thư viện client Rust gọi [VietGeo Public API](https://github.com/NhatHaoDev3324/vietgeo_api) — REST API chỉ đọc danh mục đơn vị hành chính Việt Nam (v1 trước 01/07/2025, v2 từ 01/07/2025) và chuyển đổi địa chỉ giữa hai mô hình.
+**Easy:** `VietGeoV1::new()?` and call — no configuration, no API key.  
+**Fast:** a thin `reqwest` client that talks directly to the REST API — no hidden cache, no state.  
+**Simple:** one method maps to exactly one endpoint; responses are ready-to-use Rust structs.
 
-Đây là **thư viện client độc lập**, không phải backend VietGeo. Nó gọi Public REST API qua HTTP.
-
-## Cài đặt
-
-Thêm vào `Cargo.toml`:
+## Installation
 
 ```toml
 [dependencies]
 vietgeo = "0.1"
+tokio = { version = "1", features = ["full"] }
 ```
 
-Hoặc:
+Or:
 
 ```sh
 cargo add vietgeo
 ```
 
-## Sử dụng nhanh
+The client always uses `https://vietgeo.nhathaodev.com` with a 10-second timeout.
+
+## Quick start
 
 ```rust
-use vietgeo::{VietGeoV1, VietGeoV2, VietGeoClient, types::Locale};
+use vietgeo::{VietGeoV1, VietGeoV2, types::Locale};
 
 #[tokio::main]
 async fn main() -> vietgeo::VietGeoResult<()> {
-    // v1: 3 cấp (tỉnh → huyện → xã), trước 01/07/2025
+    // v1: 3 levels — province → district → ward (before 01/07/2025)
     let v1 = VietGeoV1::new()?;
-    let tree = v1.tree(Some(Locale::Vn)).await?;
-    for province in &tree {
-        println!("{} ({})", province.name, province.code);
-    }
+    let provinces = v1.tree(Some(Locale::Vn)).await?;
+    let districts = v1.get_district("01", None).await?;
 
-    // Huyện thuộc tỉnh (v1)
-    let districts = v1.children("01", None).await?;
-
-    // Chuỗi tổ tiên cấp xã (v1)
-    let path = v1.ward_path("00016", None).await?;
-
-    // v2: 2 cấp (tỉnh → xã), từ 01/07/2025
+    // v2: 2 levels — province → ward (from 01/07/2025)
     let v2 = VietGeoV2::new()?;
-    let tree = v2.tree(Some(Locale::En)).await?;
-
-    // Xã thuộc tỉnh (v2)
-    let wards = v2.children("01", None).await?;
-
-    // Chuyển địa chỉ (cần VietGeoClient)
-    let client = VietGeoClient::new()?;
-    let targets = client.convert_old_to_new(
-        &vietgeo::types::OldAddressRequest {
-            province_code: "01".to_string(),
-            district_code: None,
-            ward_code: Some("00016".to_string()),
-        },
-        None,
-    ).await?;
+    let provinces_v2 = v2.tree(Some(Locale::En)).await?;
+    let wards = v2.get_ward("79", None).await?;
 
     Ok(())
 }
 ```
 
-## Tùy chọn client
+## Choose an API version
+
+| Type | Structure | Use for |
+|---|---|---|
+| `VietGeoV1` | 3 levels: province → district → ward | Data before 01/07/2025 |
+| `VietGeoV2` | 2 levels: province → ward | Data from 01/07/2025 |
+
+Every method accepts `local: Option<Locale>`: `Some(Locale::Vn)`, `Some(Locale::En)`, or `None` to let the API use its default (`vn`).
+
+## VietGeoV1
+
+| Method | Endpoint | Returns |
+|---|---|---|
+| `tree(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceV1>>` |
+| `get_province(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceV1>>` (alias of `tree`) |
+| `get_district(code, local)` | `GET /api/v1/p/{code}` | `VietGeoResult<Vec<DistrictV1>>` |
+| `get_ward(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<Vec<AddressPathV1>>` |
+| `get_district_path(code, local)` | `GET /api/v1/d/{code}/path` | `VietGeoResult<Vec<DistrictPathV1>>` |
+| `get_ward_path(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<Vec<AddressPathV1>>` |
+| `convert_v1_to_v2(body, local)` | `POST /api/cv/old-to-new` | `VietGeoResult<Vec<ConversionAddress>>` |
 
 ```rust
-use vietgeo::VietGeoClientOptions;
+use vietgeo::{VietGeoV1, types::{Locale, OldAddressRequest}};
 
-let options = VietGeoClientOptions {
-    base_url: "http://127.0.0.1:3000".to_string(),
-    timeout_secs: 5,
-    extra_headers: Default::default(),
-};
-let client = VietGeoClient::with_options(options)?;
+let v1 = VietGeoV1::new()?;
+
+let tree = v1.tree(Some(Locale::Vn)).await?;
+let districts = v1.get_district("01", None).await?;
+let ward_path = v1.get_ward("00016", None).await?;
+let district_path = v1.get_district_path("001", None).await?;
+
+let targets = v1
+    .convert_v1_to_v2(
+        &OldAddressRequest {
+            province_code: "01".to_string(),
+            district_code: "001".to_string(),
+            ward_code: "00016".to_string(),
+        },
+        Some(Locale::Vn),
+    )
+    .await?;
 ```
 
-## Cấu trúc client
+`OldAddressRequest` requires all of `province_code`, `district_code`, and `ward_code`.
 
-| Class | Mô tả |
-|-------|-------|
-| `VietGeoV1` | API phiên bản v1 (tỉnh → huyện → xã) |
-| `VietGeoV2` | API phiên bản v2 (tỉnh → xã) |
-| `VietGeoClient` | Endpoint chung (`/`, `/health`, `/ready`) + chuyển đổi địa chỉ |
+## VietGeoV2
 
-### VietGeoV1 / VietGeoV2
-
-| Method | V1 endpoint | V2 endpoint |
-|--------|-------------|-------------|
-| `tree(local?)` | `GET /api/v1/` | `GET /api/v2/` |
-| `children(code, local?)` | `GET /api/v1/p/{code}` → huyện | `GET /api/v2/p/{code}` → xã |
-| `district_path(code, local?)` | `GET /api/v1/d/{code}/path` | — |
-| `ward_path(code, local?)` | `GET /api/v1/w/{code}/path` | `GET /api/v2/w/{code}/path` |
-
-### VietGeoClient
-
-| Method | Endpoint | Mô tả |
-|--------|----------|-------|
-| `home()` | `GET /` | Trang chủ |
-| `health()` | `GET /health` | Liveness check |
-| `ready()` | `GET /ready` | Readiness check |
-| `convert_old_to_new(body, local?)` | `POST /api/cv/old-to-new` | Chuyển v1 → v2 |
-| `convert_new_to_old(body, local?)` | `POST /api/cv/new-to-old` | Chuyển v2 → v1 |
-
-## Xử lý lỗi
-
-Tất cả lỗi được ném dưới dạng `VietGeoError`:
+| Method | Endpoint | Returns |
+|---|---|---|
+| `tree(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceV2>>` |
+| `get_province(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceV2>>` (alias of `tree`) |
+| `get_ward(code, local)` | `GET /api/v2/p/{code}` | `VietGeoResult<Vec<WardUnit>>` |
+| `get_ward_path(code, local)` | `GET /api/v2/w/{code}/path` | `VietGeoResult<Vec<AddressPathV2>>` |
+| `convert_v2_to_v1(body, local)` | `POST /api/cv/new-to-old` | `VietGeoResult<Vec<ConversionAddress>>` |
 
 ```rust
-use vietgeo::VietGeoError;
+use vietgeo::{VietGeoV2, types::{Locale, NewAddressRequest}};
 
-match client.v1.tree(None).await {
-    Ok(tree) => { /* ... */ }
-    Err(VietGeoError::Network(e)) => {
-        // Lỗi mạng / timeout
-    }
-    Err(VietGeoError::Api { status, code, message, .. }) => {
-        // Lỗi từ API: status, code (VALIDATION_ERROR, NOT_FOUND, ...)
-    }
-    Err(VietGeoError::Serialization(e)) => {
-        // Lỗi parse JSON
-    }
+let v2 = VietGeoV2::new()?;
+
+let tree = v2.tree(Some(Locale::En)).await?;
+let wards = v2.get_ward("79", None).await?;
+let path = v2.get_ward_path("26734", None).await?;
+
+let back = v2
+    .convert_v2_to_v1(
+        &NewAddressRequest {
+            province_code: "01".to_string(),
+            ward_code: "26734".to_string(),
+        },
+        None,
+    )
+    .await?;
+```
+
+## Main types
+
+```rust
+pub struct UnitFields {
+    pub code: String,
+    pub name: String,
+    pub full_name: String,
+    pub type_label: String, // corresponds to JSON field "type"
+    pub slug: String,
+}
+
+pub struct ProvinceV1 {
+    pub code: String,
+    pub name: String,
+    pub full_name: String,
+    pub type_label: String,
+    pub slug: String,
+    pub districts: Vec<DistrictV1>, // each district has wards: Vec<WardUnit>
+}
+
+pub struct ProvinceV2 {
+    pub code: String,
+    pub name: String,
+    pub full_name: String,
+    pub type_label: String,
+    pub slug: String,
+    pub wards: Vec<WardUnit>,
+}
+
+pub struct AddressPathV1 {
+    pub province: ProvinceUnit,
+    pub district: DistrictUnit,
+    pub ward: Option<WardUnit>,
+}
+
+pub struct DistrictPathV1 {
+    pub province: ProvinceUnit,
+    pub district: DistrictUnit,
+}
+
+pub struct AddressPathV2 {
+    pub province: ProvinceUnit,
+    pub ward: WardUnit,
+}
+
+pub struct ConversionAddress {
+    pub province: ProvinceUnit,
+    pub district: Option<DistrictUnit>,
+    pub ward: Option<WardUnit>,
 }
 ```
 
-## Types
-
-Tất cả types được export từ `vietgeo::types`:
+All types live under `vietgeo::types`:
 
 ```rust
 use vietgeo::types::{
     ProvinceUnit, DistrictUnit, WardUnit,
-    ProvinceBranchV1, ProvinceBranchV2,
+    ProvinceV1, ProvinceV2,
+    DistrictV1, DistrictPathV1,
     AddressPathV1, AddressPathV2,
     ConversionAddress,
     OldAddressRequest, NewAddressRequest,
@@ -142,21 +184,49 @@ use vietgeo::types::{
 };
 ```
 
-## Phát triển
+## Error handling
+
+Every call returns `VietGeoResult<T> = Result<T, VietGeoError>`:
+
+```rust
+use vietgeo::VietGeoError;
+
+match v1.tree(None).await {
+    Ok(tree) => { /* ... */ }
+    Err(VietGeoError::Api { status, code, message, .. }) => {
+        // API error: status, code, message
+    }
+    Err(VietGeoError::Network(e)) => {
+        // network failure / timeout
+    }
+    Err(VietGeoError::Serialization(e)) => {
+        // JSON parse failure
+    }
+    Err(VietGeoError::NotSupported { message, .. }) => {
+        // method not supported
+    }
+}
+```
+
+`VietGeoError::Api` carries `status`, `code`, `message`, `errors`, and `url`.
+
+## Development
 
 ```sh
-cargo fmt
+cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
+cargo test --locked --all-features --doc
 cargo build --locked --release
 ```
 
-## Giấy phép
-
-MIT. Xem [LICENSE](LICENSE).
-
-## Liên hệ
+Source layout: `src/client.rs` (v1/v2 clients), `src/errors.rs`, `src/types.rs`, `src/lib.rs`.
 
 - Repository: https://github.com/NhatHaoDev3324/vietgeo_api
-- SDK thu tại: `sdk/rust/`
+- SDK location: `sdk/rust/`
 - OpenAPI: `openapi/vietgeo.openapi.yaml`
+- API docs: `docs/api/v1.md`, `docs/api/v2.md`, `docs/api/conversion.md`
+
+## License
+
+MIT. See [LICENSE](LICENSE).

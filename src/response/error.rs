@@ -24,32 +24,12 @@ impl ApiError {
         Self::new(BusinessCode::BadRequest)
     }
 
-    pub fn unauthorized() -> Self {
-        Self::new(BusinessCode::Unauthorized)
-    }
-
-    pub fn forbidden() -> Self {
-        Self::new(BusinessCode::Forbidden)
-    }
-
     pub fn not_found() -> Self {
         Self::new(BusinessCode::NotFound)
     }
 
-    pub fn product_not_found() -> Self {
-        Self::new(BusinessCode::ProductNotFound)
-    }
-
-    pub fn user_not_found() -> Self {
-        Self::new(BusinessCode::UserNotFound)
-    }
-
     pub fn method_not_allowed() -> Self {
         Self::new(BusinessCode::MethodNotAllowed)
-    }
-
-    pub fn conflict() -> Self {
-        Self::new(BusinessCode::Conflict)
     }
 
     pub fn validation_error(errors: ValidationErrors) -> Self {
@@ -85,10 +65,6 @@ impl ApiError {
 
     pub(crate) fn not_ready() -> Self {
         Self::new(BusinessCode::NotReady)
-    }
-
-    pub fn insufficient_storage() -> Self {
-        Self::new(BusinessCode::InsufficientStorage)
     }
 
     pub(crate) fn from_rejection_status(status: StatusCode) -> Self {
@@ -131,7 +107,7 @@ impl From<sqlx::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, body) = Envelope::<()>::for_code(self.code, None, None, self.errors);
+        let (status, body) = Envelope::<()>::for_code(self.code, None, self.errors);
         (status, Json(body)).into_response()
     }
 }
