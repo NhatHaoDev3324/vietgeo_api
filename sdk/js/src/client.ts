@@ -9,13 +9,12 @@ import type {
   AddressPathV1,
   AddressPathV2,
   ConversionAddress,
-  HealthResponse,
-  HomeResponse,
+  DistrictBranchV1,
   NewAddressRequest,
   OldAddressRequest,
   ProvinceBranchV1,
   ProvinceBranchV2,
-  ReadyResponse,
+  WardUnit,
   VietGeoErrorOptions,
 } from './types';
 import {
@@ -92,9 +91,13 @@ abstract class BaseClient {
       } catch {
         // ignore
       }
+      const errorBody = body as { code?: string; message?: string; errors?: Record<string, string[]> };
       throw createVietGeoError({
         status: res.status,
-        ...(body as Record<string, unknown>),
+        code: errorBody.code ?? 'UNKNOWN',
+        message: errorBody.message ?? 'Request failed',
+        errors: errorBody.errors,
+        body,
         url,
       });
     }
@@ -118,44 +121,29 @@ export class VietGeoV1 extends BaseClient {
     return this.get<ProvinceBranchV1[]>('/api/v1/', local);
   }
 
-  /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug). */
-  async children(code: string, local?: 'vn' | 'en'): Promise<DistrictBranchV1[]> {
-    return this.get<DistrictBranchV1[]>(`/api/v1/p/${encodeURIComponent(code)}`, local);
-  }
-
-  /** GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện. */
-  async districtPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    return this.get<AddressPathV1[]>(`/api/v1/d/${encodeURIComponent(code)}/path`, local);
-  }
-
-  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã. */
-  async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    return this.get<AddressPathV1[]>(`/api/v1/w/${encodeURIComponent(code)}/path`, local);
-  }
-
   /** GET /api/v1/ — Toàn bộ tỉnh (alias của tree). */
   async getProvince(local?: 'vn' | 'en'): Promise<ProvinceBranchV1[]> {
     return this.tree(local);
   }
 
-  /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (alias của children). */
+  /** GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug). */
   async getDistrict(code: string, local?: 'vn' | 'en'): Promise<DistrictBranchV1[]> {
-    return this.children(code, local);
+    return this.get<DistrictBranchV1[]>(`/api/v1/p/${encodeURIComponent(code)}`, local);
   }
 
-  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của wardPath). */
+  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã. */
   async getWard(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    return this.wardPath(code, local);
+    return this.get<AddressPathV1[]>(`/api/v1/w/${encodeURIComponent(code)}/path`, local);
   }
 
-  /** GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện (alias của districtPath). */
+  /** GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện. */
   async getDistrictPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    return this.districtPath(code, local);
+    return this.get<AddressPathV1[]>(`/api/v1/d/${encodeURIComponent(code)}/path`, local);
   }
 
-  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của wardPath). */
+  /** GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã. */
   async getWardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV1[]> {
-    return this.wardPath(code, local);
+    return this.get<AddressPathV1[]>(`/api/v1/w/${encodeURIComponent(code)}/path`, local);
   }
 }
 
@@ -175,29 +163,19 @@ export class VietGeoV2 extends BaseClient {
     return this.get<ProvinceBranchV2[]>('/api/v2/', local);
   }
 
-  /** GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug). */
-  async children(code: string, local?: 'vn' | 'en'): Promise<WardUnit[]> {
-    return this.get<WardUnit[]>(`/api/v2/p/${encodeURIComponent(code)}`, local);
-  }
-
-  /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã. */
-  async wardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV2[]> {
-    return this.get<AddressPathV2[]>(`/api/v2/w/${encodeURIComponent(code)}/path`, local);
-  }
-
   /** GET /api/v2/ — Toàn bộ tỉnh (alias của tree). */
   async getProvince(local?: 'vn' | 'en'): Promise<ProvinceBranchV2[]> {
     return this.tree(local);
   }
 
-  /** GET /api/v2/p/{code} — Xã thuộc tỉnh (alias của children). */
+  /** GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug). */
   async getWard(code: string, local?: 'vn' | 'en'): Promise<WardUnit[]> {
-    return this.children(code, local);
+    return this.get<WardUnit[]>(`/api/v2/p/${encodeURIComponent(code)}`, local);
   }
 
-  /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của wardPath). */
+  /** GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã. */
   async getWardPath(code: string, local?: 'vn' | 'en'): Promise<AddressPathV2[]> {
-    return this.wardPath(code, local);
+    return this.get<AddressPathV2[]>(`/api/v2/w/${encodeURIComponent(code)}/path`, local);
   }
 }
 
@@ -226,29 +204,14 @@ export class VietGeoClient extends BaseClient {
     this.v2 = new VietGeoV2(options);
   }
 
-  /** GET / — Trang chủ. */
-  async home(): Promise<HomeResponse> {
-    return this.get<HomeResponse>('/');
-  }
-
-  /** GET /health — Liveness check. */
-  async health(): Promise<HealthResponse> {
-    return this.get<HealthResponse>('/health');
-  }
-
-  /** GET /ready — Readiness check. */
-  async ready(): Promise<ReadyResponse> {
-    return this.get<ReadyResponse>('/ready');
-  }
-
   /** POST /api/cv/old-to-new — Chuyển địa chỉ v1 → v2. */
   async convertOldToNew(body: OldAddressRequest, local?: 'vn' | 'en'): Promise<ConversionAddress[]> {
-    return this.post<ConversionAddress[], OldAddressRequest>('/api/cv/old-to-new', body, local);
+    return this.post<ConversionAddress, OldAddressRequest>('/api/cv/old-to-new', body, local);
   }
 
   /** POST /api/cv/new-to-old — Chuyển địa chỉ v2 → v1. */
   async convertNewToOld(body: NewAddressRequest, local?: 'vn' | 'en'): Promise<ConversionAddress[]> {
-    return this.post<ConversionAddress[], NewAddressRequest>('/api/cv/new-to-old', body, local);
+    return this.post<ConversionAddress, NewAddressRequest>('/api/cv/new-to-old', body, local);
   }
 }
 

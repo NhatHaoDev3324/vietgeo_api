@@ -5,9 +5,8 @@
 
 use crate::errors::{VietGeoError, VietGeoResult};
 use crate::types::{
-    AddressPathV1, AddressPathV2, ConversionAddress, HealthResponse, HomeResponse, Locale,
-    NewAddressRequest, OldAddressRequest, ProvinceBranchV1, ProvinceBranchV2, ReadyResponse,
-    WardUnit,
+    AddressPathV1, AddressPathV2, ConversionAddress, Locale, NewAddressRequest, OldAddressRequest,
+    ProvinceBranchV1, ProvinceBranchV2, WardUnit,
 };
 use reqwest::header::HeaderMap;
 use serde::de::DeserializeOwned;
@@ -39,15 +38,15 @@ impl Default for VietGeoClientOptions {
 
 /// Base class cho các client gọi API, xử lý reqwest + parse lỗi.
 #[allow(dead_code)]
-struct BaseClient {
-    client: reqwest::Client,
-    base_url: String,
-    timeout_secs: u64,
-    extra_headers: HeaderMap,
+pub(crate) struct BaseClient {
+    pub(crate) client: reqwest::Client,
+    pub(crate) base_url: String,
+    pub(crate) timeout_secs: u64,
+    pub(crate) extra_headers: HeaderMap,
 }
 
 impl BaseClient {
-    fn new(options: &VietGeoClientOptions) -> VietGeoResult<Self> {
+    pub(crate) fn new(options: &VietGeoClientOptions) -> VietGeoResult<Self> {
         let default_headers = HeaderMap::from_iter(
             options
                 .extra_headers
@@ -68,7 +67,7 @@ impl BaseClient {
         })
     }
 
-    async fn get<T: DeserializeOwned>(
+    pub(crate) async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
         local: Option<Locale>,
@@ -87,7 +86,7 @@ impl BaseClient {
         }
     }
 
-    async fn post<T: serde::Serialize, R: DeserializeOwned>(
+    pub(crate) async fn post<T: serde::Serialize, R: DeserializeOwned>(
         &self,
         path: &str,
         body: &T,
@@ -123,24 +122,12 @@ impl BaseClient {
 }
 
 /// Client gọi API phiên bản v1 (3 cấp: tỉnh → huyện → xã).
-///
-/// # Example
-///
-/// ```no_run
-/// use vietgeo::VietGeoV1;
-///
-/// #[tokio::main]
-/// async fn main() -> vietgeo::VietGeoResult<()> {
-///     let v1 = VietGeoV1::new()?;
-///     let tree = v1.tree(None).await?;
-///     let districts = v1.children("01", None).await?;
-///     Ok(())
-/// }
-/// ```
+#[allow(dead_code)]
 pub struct VietGeoV1 {
     base: BaseClient,
 }
 
+#[allow(dead_code)]
 impl VietGeoV1 {
     /// Tạo client v1 với các tùy chọn mặc định.
     pub fn new() -> VietGeoResult<Self> {
@@ -154,39 +141,22 @@ impl VietGeoV1 {
         })
     }
 
+    /// # Example
+    ///
+    /// ```no_run
+    /// use vietgeo::VietGeo;
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> vietgeo::VietGeoResult<()> {
+    ///     let mut v1 = VietGeo::new("v1")?;
+    ///     let tree = v1.provinces(None).await?;
+    ///     let children = v1.children("01", None).await?;
+    ///     Ok(())
+    /// }
+    /// ```
     /// GET /api/v1/ — Toàn bộ cây v1 (tỉnh → huyện → xã).
     pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV1>> {
         self.base.get("/api/v1/", local).await
-    }
-
-    /// GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug).
-    pub async fn children(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<crate::types::DistrictBranchV1>> {
-        let path = &format!("/api/v1/p/{}", urlencoding::encode(code));
-        self.base.get(path, local).await
-    }
-
-    /// GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện.
-    pub async fn district_path(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<AddressPathV1>> {
-        let path = &format!("/api/v1/d/{}/path", urlencoding::encode(code));
-        self.base.get(path, local).await
-    }
-
-    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã.
-    pub async fn ward_path(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<AddressPathV1>> {
-        let path = &format!("/api/v1/w/{}/path", urlencoding::encode(code));
-        self.base.get(path, local).await
     }
 
     /// GET /api/v1/ — Toàn bộ tỉnh (alias của tree).
@@ -197,62 +167,54 @@ impl VietGeoV1 {
         self.tree(local).await
     }
 
-    /// GET /api/v1/p/{code} — Huyện thuộc tỉnh (alias của children).
+    /// GET /api/v1/p/{code} — Huyện thuộc tỉnh (mã hoặc slug).
     pub async fn get_district(
         &self,
         code: &str,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<crate::types::DistrictBranchV1>> {
-        self.children(code, local).await
+        let path = &format!("/api/v1/p/{}", urlencoding::encode(code));
+        self.base.get(path, local).await
     }
 
-    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của ward_path).
+    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã.
     pub async fn get_ward(
         &self,
         code: &str,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<AddressPathV1>> {
-        self.ward_path(code, local).await
+        let path = &format!("/api/v1/w/{}/path", urlencoding::encode(code));
+        self.base.get(path, local).await
     }
 
-    /// GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện (alias của district_path).
+    /// GET /api/v1/d/{code}/path — Chuỗi tổ tiên cấp huyện.
     pub async fn get_district_path(
         &self,
         code: &str,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<AddressPathV1>> {
-        self.district_path(code, local).await
+        let path = &format!("/api/v1/d/{}/path", urlencoding::encode(code));
+        self.base.get(path, local).await
     }
 
-    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của ward_path).
+    /// GET /api/v1/w/{code}/path — Chuỗi tổ tiên cấp xã.
     pub async fn get_ward_path(
         &self,
         code: &str,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<AddressPathV1>> {
-        self.ward_path(code, local).await
+        let path = &format!("/api/v1/w/{}/path", urlencoding::encode(code));
+        self.base.get(path, local).await
     }
 }
 
 /// Client gọi API phiên bản v2 (2 cấp: tỉnh → xã).
-///
-/// # Example
-///
-/// ```no_run
-/// use vietgeo::VietGeoV2;
-///
-/// #[tokio::main]
-/// async fn main() -> vietgeo::VietGeoResult<()> {
-///     let v2 = VietGeoV2::new()?;
-///     let tree = v2.tree(None).await?;
-///     let wards = v2.children("01", None).await?;
-///     Ok(())
-/// }
-/// ```
+#[allow(dead_code)]
 pub struct VietGeoV2 {
     base: BaseClient,
 }
 
+#[allow(dead_code)]
 impl VietGeoV2 {
     /// Tạo client v2 với các tùy chọn mặc định.
     pub fn new() -> VietGeoResult<Self> {
@@ -266,29 +228,22 @@ impl VietGeoV2 {
         })
     }
 
+    /// # Example
+    ///
+    /// ```no_run
+    /// use vietgeo::VietGeo;
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> vietgeo::VietGeoResult<()> {
+    ///     let mut v2 = VietGeo::new("v2")?;
+    ///     let tree = v2.provinces(None).await?;
+    ///     let children = v2.children("01", None).await?;
+    ///     Ok(())
+    /// }
+    /// ```
     /// GET /api/v2/ — Toàn bộ cây v2 (tỉnh → xã).
     pub async fn tree(&self, local: Option<Locale>) -> VietGeoResult<Vec<ProvinceBranchV2>> {
         self.base.get("/api/v2/", local).await
-    }
-
-    /// GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug).
-    pub async fn children(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<WardUnit>> {
-        let path = &format!("/api/v2/p/{}", urlencoding::encode(code));
-        self.base.get(path, local).await
-    }
-
-    /// GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã.
-    pub async fn ward_path(
-        &self,
-        code: &str,
-        local: Option<Locale>,
-    ) -> VietGeoResult<Vec<AddressPathV2>> {
-        let path = &format!("/api/v2/w/{}/path", urlencoding::encode(code));
-        self.base.get(path, local).await
     }
 
     /// GET /api/v2/ — Toàn bộ tỉnh (alias của tree).
@@ -299,22 +254,24 @@ impl VietGeoV2 {
         self.tree(local).await
     }
 
-    /// GET /api/v2/p/{code} — Xã thuộc tỉnh (alias của children).
+    /// GET /api/v2/p/{code} — Xã thuộc tỉnh (mã hoặc slug).
     pub async fn get_ward(
         &self,
         code: &str,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<WardUnit>> {
-        self.children(code, local).await
+        let path = &format!("/api/v2/p/{}", urlencoding::encode(code));
+        self.base.get(path, local).await
     }
 
-    /// GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã (alias của ward_path).
+    /// GET /api/v2/w/{code}/path — Chuỗi tổ tiên cấp xã.
     pub async fn get_ward_path(
         &self,
         code: &str,
         local: Option<Locale>,
     ) -> VietGeoResult<Vec<AddressPathV2>> {
-        self.ward_path(code, local).await
+        let path = &format!("/api/v2/w/{}/path", urlencoding::encode(code));
+        self.base.get(path, local).await
     }
 }
 
@@ -322,21 +279,6 @@ impl VietGeoV2 {
 ///
 /// Chứa các endpoint chung (/, /health, /ready) và chuyển đổi địa chỉ.
 /// Có hai thuộc tính `v1` và `v2` để gọi API theo phiên bản.
-///
-/// # Example
-///
-/// ```no_run
-/// use vietgeo::{VietGeoClient, types::Locale};
-///
-/// #[tokio::main]
-/// async fn main() -> vietgeo::VietGeoResult<()> {
-///     let client = VietGeoClient::new()?;
-///     client.home().await?;
-///     let v1 = client.v1.tree(Some(Locale::Vn)).await?;
-///     let v2 = client.v2.tree(Some(Locale::Vn)).await?;
-///     Ok(())
-/// }
-/// ```
 #[allow(dead_code)]
 pub struct VietGeoClient {
     pub v1: VietGeoV1,
@@ -345,6 +287,7 @@ pub struct VietGeoClient {
     options: VietGeoClientOptions,
 }
 
+#[allow(dead_code)]
 impl VietGeoClient {
     /// Tạo client với các tùy chọn mặc định.
     pub fn new() -> VietGeoResult<Self> {
@@ -364,21 +307,20 @@ impl VietGeoClient {
         })
     }
 
-    /// GET / — Trang chủ.
-    pub async fn home(&self) -> VietGeoResult<HomeResponse> {
-        self.base.get("/", None).await
-    }
-
-    /// GET /health — Liveness check.
-    pub async fn health(&self) -> VietGeoResult<HealthResponse> {
-        self.base.get("/health", None).await
-    }
-
-    /// GET /ready — Readiness check.
-    pub async fn ready(&self) -> VietGeoResult<ReadyResponse> {
-        self.base.get("/ready", None).await
-    }
-
+    /// # Example
+    ///
+    /// ```no_run
+    /// use serde_json::json;
+    /// use vietgeo::{VietGeo, types::{ApiVersion, Locale}};
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> vietgeo::VietGeoResult<()> {
+    ///     let mut client = VietGeo::new("v1")?;
+    ///     let body = json!({ "province_code": "01", "district_code": null, "ward_code": "00016" });
+    ///     let converted = client.convert(body, ApiVersion::V1, ApiVersion::V2, Some(Locale::Vn)).await?;
+    ///     Ok(())
+    /// }
+    /// ```
     /// POST /api/cv/old-to-new — Chuyển địa chỉ v1 → v2.
     pub async fn convert_old_to_new(
         &self,

@@ -22,6 +22,10 @@ pub enum VietGeoError {
         errors: Option<std::collections::BTreeMap<String, Vec<String>>>,
         url: String,
     },
+
+    /// Lỗi method không được hỗ trợ ở phiên bản API hiện tại.
+    #[error("not supported: {message}")]
+    NotSupported { message: String, url: String },
 }
 
 /// Kết quả kiểu Result của SDK.
@@ -54,6 +58,14 @@ impl VietGeoError {
             message,
             errors,
             url,
+        }
+    }
+
+    /// Tạo lỗi NotSupported.
+    pub fn not_supported(message: &str, url: &str) -> Self {
+        Self::NotSupported {
+            message: message.to_string(),
+            url: url.to_string(),
         }
     }
 }
