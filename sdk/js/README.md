@@ -34,7 +34,7 @@ const treeV1 = await v1.tree(); // v1: province → district → ward
 const treeV2 = await v2.tree(); // v2: province → ward
 ```
 
-The client always uses `https://api.vietgeo.vn` with a 10-second timeout.
+The client always uses `https://vietgeo.nhathaodev.com` with a 10-second timeout.
 
 ## Choose an API version
 

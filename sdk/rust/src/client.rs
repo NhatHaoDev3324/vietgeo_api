@@ -11,7 +11,7 @@ use crate::types::{
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 
-const DEFAULT_BASE_URL: &str = "https://api.vietgeo.vn";
+const DEFAULT_BASE_URL: &str = "https://vietgeo.nhathaodev.com";
 const DEFAULT_TIMEOUT_SECS: u64 = 10;
 
 /// Base class cho các client gọi API, xử lý reqwest + parse lỗi.
@@ -264,11 +264,11 @@ mod tests {
         let client = VietGeoV1::new().unwrap();
         assert_eq!(
             client.base.build_url("/api/v1/", Some(Locale::En)),
-            "https://api.vietgeo.vn/api/v1/?local=en"
+            "https://vietgeo.nhathaodev.com/api/v1/?local=en"
         );
         assert_eq!(
             client.base.build_url("/api/v1/", None),
-            "https://api.vietgeo.vn/api/v1/"
+            "https://vietgeo.nhathaodev.com/api/v1/"
         );
     }
 }

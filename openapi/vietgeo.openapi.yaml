@@ -30,7 +30,7 @@ info:
     name: MIT
     url: https://opensource.org/licenses/MIT
 servers:
-  - url: https://api.vietgeo.vn
+  - url: https://vietgeo.nhathaodev.com
     description: Production server
   - url: http://127.0.0.1:3000
     description: Local development server

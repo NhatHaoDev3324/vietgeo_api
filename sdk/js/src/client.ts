@@ -27,7 +27,7 @@ import {
 } from "./errors";
 import { buildNewToOld, buildOldToNew } from "./convert";
 
-const DEFAULT_BASE_URL = "https://api.vietgeo.vn";
+const DEFAULT_BASE_URL = "https://vietgeo.nhathaodev.com";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 /** Base class cho các client gọi API, xử lý fetch + parse lỗi. */

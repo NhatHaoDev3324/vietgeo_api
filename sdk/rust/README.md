@@ -20,7 +20,7 @@ Or:
 cargo add vietgeo
 ```
 
-The client always uses `https://api.vietgeo.vn` with a 10-second timeout.
+The client always uses `https://vietgeo.nhathaodev.com` with a 10-second timeout.
 
 ## Quick start
 

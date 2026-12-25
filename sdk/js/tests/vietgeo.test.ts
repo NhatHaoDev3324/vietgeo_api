@@ -30,12 +30,12 @@ describe("VietGeoV1", () => {
     await v1.getProvince("en");
     expect(mockFetch).toHaveBeenNthCalledWith(
       1,
-      "https://api.vietgeo.vn/api/v1/?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1/?local=vn",
       expect.anything(),
     );
     expect(mockFetch).toHaveBeenNthCalledWith(
       2,
-      "https://api.vietgeo.vn/api/v1/?local=en",
+      "https://vietgeo.nhathaodev.com/api/v1/?local=en",
       expect.anything(),
     );
   });
@@ -44,7 +44,7 @@ describe("VietGeoV1", () => {
     const v1 = new VietGeoV1();
     await v1.getDistrict("01", "vn");
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.vietgeo.vn/api/v1/p/01?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1/p/01?local=vn",
       expect.anything(),
     );
   });
@@ -55,12 +55,12 @@ describe("VietGeoV1", () => {
     await v1.getWardPath("00016", "vn");
     expect(mockFetch).toHaveBeenNthCalledWith(
       1,
-      "https://api.vietgeo.vn/api/v1/w/00016/path?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1/w/00016/path?local=vn",
       expect.anything(),
     );
     expect(mockFetch).toHaveBeenNthCalledWith(
       2,
-      "https://api.vietgeo.vn/api/v1/w/00016/path?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1/w/00016/path?local=vn",
       expect.anything(),
     );
   });
@@ -69,7 +69,7 @@ describe("VietGeoV1", () => {
     const v1 = new VietGeoV1();
     await v1.getDistrictPath("001", "vn");
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.vietgeo.vn/api/v1/d/001/path?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1/d/001/path?local=vn",
       expect.anything(),
     );
   });
@@ -81,7 +81,7 @@ describe("VietGeoV1", () => {
       "vn",
     );
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.vietgeo.vn/api/cv/old-to-new?local=vn",
+      "https://vietgeo.nhathaodev.com/api/cv/old-to-new?local=vn",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
@@ -101,12 +101,12 @@ describe("VietGeoV2", () => {
     await v2.getProvince("en");
     expect(mockFetch).toHaveBeenNthCalledWith(
       1,
-      "https://api.vietgeo.vn/api/v2/?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v2/?local=vn",
       expect.anything(),
     );
     expect(mockFetch).toHaveBeenNthCalledWith(
       2,
-      "https://api.vietgeo.vn/api/v2/?local=en",
+      "https://vietgeo.nhathaodev.com/api/v2/?local=en",
       expect.anything(),
     );
   });
@@ -115,7 +115,7 @@ describe("VietGeoV2", () => {
     const v2 = new VietGeoV2();
     await v2.getWard("01", "vn");
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.vietgeo.vn/api/v2/p/01?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v2/p/01?local=vn",
       expect.anything(),
     );
   });
@@ -124,7 +124,7 @@ describe("VietGeoV2", () => {
     const v2 = new VietGeoV2();
     await v2.getWardPath("26734", "en");
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.vietgeo.vn/api/v2/w/26734/path?local=en",
+      "https://vietgeo.nhathaodev.com/api/v2/w/26734/path?local=en",
       expect.anything(),
     );
   });
@@ -133,7 +133,7 @@ describe("VietGeoV2", () => {
     const v2 = new VietGeoV2();
     await v2.convertV2ToV1({ province_code: "01", ward_code: "26734" }, "vn");
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.vietgeo.vn/api/cv/new-to-old?local=vn",
+      "https://vietgeo.nhathaodev.com/api/cv/new-to-old?local=vn",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
