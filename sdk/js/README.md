@@ -4,40 +4,40 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue)](https://www.typescriptlang.org/)
 
-Thư viện client gọi [VietGeo Public API](https://github.com/NhatHaoDev3324/vietgeo_api) — REST API chỉ đọc danh mục đơn vị hành chính Việt Nam (v1 trước 01/07/2025, v2 từ 01/07/2025) và chuyển đổi địa chỉ giữa hai mô hình.
+Client library for the [VietGeo Public API](https://github.com/NhatHaoDev3324/vietgeo_api) — a read-only REST API for Vietnamese administrative unit directories (v1 before 01/07/2025, v2 from 01/07/2025) and address conversion between the two models.
 
-## Cài đặt
+## Installation
 
 ```sh
 npm install vietgeo
-# hoặc
+# or
 yarn add vietgeo
-# hoặc
+# or
 pnpm add vietgeo
-# hoặc
+# or
 bun add vietgeo
 ```
 
-npm, Yarn, pnpm và Bun sử dụng chung một package trên npm registry.
+npm, Yarn, pnpm, and Bun share the same package on the npm registry.
 
-## Sử dụng nhanh
+## Quick start
 
 ```ts
 import { VietGeoV1, VietGeoV2 } from 'vietgeo';
 
-// v1: 3 cấp (tỉnh → huyện → xã), trước 01/07/2025
+// v1: 3 levels (province → district → ward), before 01/07/2025
 const v1 = new VietGeoV1();
 const tree = await v1.tree();           // GET /api/v1/
-const districts = await v1.children('01'); // GET /api/v1/p/01 → huyện
+const districts = await v1.children('01'); // GET /api/v1/p/01 → districts
 const path = await v1.wardPath('00016');   // GET /api/v1/w/00016/path
 
-// v2: 2 cấp (tỉnh → xã), từ 01/07/2025
+// v2: 2 levels (province → ward), from 01/07/2025
 const v2 = new VietGeoV2();
-const tree = await v2.tree('en');           // GET /api/v2/ (tiếng Anh)
-const wards = await v2.children('01');      // GET /api/v2/p/01 → xã
+const tree = await v2.tree('en');           // GET /api/v2/ (English)
+const wards = await v2.children('01');      // GET /api/v2/p/01 → wards
 const path2 = await v2.wardPath('00016');   // GET /api/v2/w/00016/path
 
-// Chuyển địa chỉ (cần VietGeoClient)
+// Address conversion (requires VietGeoClient)
 import { VietGeoClient } from 'vietgeo';
 const client = new VietGeoClient();
 const targets = await client.convertOldToNew({
@@ -50,7 +50,7 @@ const targets2 = await client.convertNewToOld({
 });
 ```
 
-## Tùy chọn client
+## Client options
 
 ```ts
 const client = new VietGeoClient({
@@ -59,36 +59,36 @@ const client = new VietGeoClient({
 });
 ```
 
-## Cấu trúc client
+## Client structure
 
-| Class | Mô tả |
-|-------|-------|
-| `VietGeoV1` | API phiên bản v1 (tỉnh → huyện → xã) |
-| `VietGeoV2` | API phiên bản v2 (tỉnh → xã) |
-| `VietGeoClient` | Endpoint chung (`/`, `/health`, `/ready`) + chuyển đổi địa chỉ |
+| Class | Description |
+|-------|-------------|
+| `VietGeoV1` | API version v1 (province → district → ward) |
+| `VietGeoV2` | API version v2 (province → ward) |
+| `VietGeoClient` | Shared endpoints (`/`, `/health`, `/ready`) + address conversion |
 
 ### VietGeoV1 / VietGeoV2
 
 | Method | V1 endpoint | V2 endpoint |
 |--------|-------------|-------------|
 | `tree(local?)` | `GET /api/v1/` | `GET /api/v2/` |
-| `children(code, local?)` | `GET /api/v1/p/{code}` → huyện | `GET /api/v2/p/{code}` → xã |
+| `children(code, local?)` | `GET /api/v1/p/{code}` → districts | `GET /api/v2/p/{code}` → wards |
 | `districtPath(code, local?)` | `GET /api/v1/d/{code}/path` | — |
 | `wardPath(code, local?)` | `GET /api/v1/w/{code}/path` | `GET /api/v2/w/{code}/path` |
 
 ### VietGeoClient
 
-| Method | Endpoint | Mô tả |
-|--------|----------|-------|
-| `home()` | `GET /` | Trang chủ |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `home()` | `GET /` | Home page |
 | `health()` | `GET /health` | Liveness check |
 | `ready()` | `GET /ready` | Readiness check |
-| `convertOldToNew(body, local?)` | `POST /api/cv/old-to-new` | Chuyển v1 → v2 |
-| `convertNewToOld(body, local?)` | `POST /api/cv/new-to-old` | Chuyển v2 → v1 |
+| `convertOldToNew(body, local?)` | `POST /api/cv/old-to-new` | Convert v1 → v2 |
+| `convertNewToOld(body, local?)` | `POST /api/cv/new-to-old` | Convert v2 → v1 |
 
-## Xử lý lỗi
+## Error handling
 
-Tất cả lỗi từ API được ném dưới dạng `VietGeoError` hoặc các subclass:
+All API errors are thrown as `VietGeoError` or its subclasses:
 
 ```ts
 import {
@@ -106,18 +106,18 @@ try {
   const v1 = await client.v1.tree();
 } catch (error) {
   if (error instanceof VietGeoNetworkError) {
-    // Lỗi mạng / timeout
+    // Network error / timeout
   } else if (isVietGeoError(error)) {
     console.log(error.status);   // HTTP status
     console.log(error.code);     // Backend business code (VALIDATION_ERROR, NOT_FOUND, ...)
-    console.log(error.errors);   // Chi tiết validation, nếu có
+    console.log(error.errors);   // Validation details, if any
   }
 }
 ```
 
 ## Types
 
-Tất cả types được export từ package:
+All types are exported from the package:
 
 ```ts
 import type {
@@ -130,13 +130,13 @@ import type {
 } from 'vietgeo';
 ```
 
-## Môi trường được hỗ trợ
+## Supported environments
 
-- Node.js ≥ 18 (Fetch API nguyên văn)
+- Node.js ≥ 18 (native Fetch API)
 - Bun ≥ 1.0
-- Trình duyệt hiện đại (Fetch API)
+- Modern browsers (Fetch API)
 
-## Phát triển
+## Development
 
 ```sh
 npm install
@@ -146,12 +146,12 @@ npm run format       # Prettier
 npm run test         # Vitest
 ```
 
-## Giấy phép
+## License
 
-MIT. Xem [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
-## Liên hệ
+## Contact
 
 - Repository: https://github.com/NhatHaoDev3324/vietgeo_api
-- SDK thu tại: `sdk/js/`
+- SDK located at: `sdk/js/`
 - OpenAPI: `openapi/vietgeo.openapi.yaml`

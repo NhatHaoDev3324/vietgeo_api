@@ -1,37 +1,45 @@
 # VietGeo API
 
-REST API chỉ đọc danh mục đơn vị hành chính Việt Nam: **v1** cho mô hình tỉnh → huyện → xã trước 01/07/2025; **v2** cho mô hình tỉnh → xã từ 01/07/2025. Stack: Rust, Tokio, Axum, SQLx, PostgreSQL và `tracing`. Nguồn và điều khoản: [Giấy phép dữ liệu](#giấy-phép-dữ-liệu).
+Read-only REST API for Vietnamese administrative unit directories:
 
-## Chạy trên máy phát triển
+- **v1** — province → district → ward model (before 01/07/2025)
+- **v2** — province → ward model (from 01/07/2025)
 
-1. Cài Rust stable (edition 2024; dự án kiểm tra trên Rust 1.100) và PostgreSQL 16+. Windows dùng Rust MSVC với Visual Studio Build Tools. `cargo fetch --locked` tải dependency đã khóa. Bun là tùy chọn để chạy các lệnh tắt.
-2. Chạy PostgreSQL, tạo database `vietgeo` và role truy cập. Local mới có thể dùng các lệnh `psql` sau với tài khoản quản trị:
+Stack: Rust (2024 edition), Tokio, Axum, SQLx, PostgreSQL, `tracing`.  
+License: see [Data License](#data-license).
+
+Source and terms: GitHub repository [NhatHaoDev3324/vietgeo_api](https://github.com/NhatHaoDev3324/vietgeo_api).
+
+## Development setup
+
+1. Install stable Rust (edition 2024; CI runs on Rust 1.100) and PostgreSQL 16+. On Windows use Rust MSVC with Visual Studio Build Tools. `cargo fetch --locked` downloads locked dependencies. Bun is optional for shortcut commands.
+2. Run PostgreSQL, create database `vietgeo` and an access role. For a fresh local setup you can run these `psql` statements as a superuser:
    ```sql
    CREATE ROLE vietgeo LOGIN;
    \password vietgeo
    CREATE DATABASE vietgeo OWNER vietgeo;
    ```
-   Không chạy lại câu tạo role/database nếu đã có. Production tách role sở hữu schema, importer có quyền ghi và API chỉ đọc. Dùng kết nối riêng, TLS `sslmode=verify-full` theo CA của DB.
-3. Sao chép [`.env.example`](.env.example) sang `.env` nếu cần và điền `DATABASE_URL` với URL-encoding cho các ký tự đặc biệt trong mật khẩu. API chỉ đọc `.env` ở thư mục chạy hiện tại. Biến tiến trình ghi đè `.env`; production có thể cấp biến qua môi trường mà không cần file. Không lưu secret trong Git.
-4. Chạy migrations với kết nối PostgreSQL trực tiếp, không qua transaction pooling. Lệnh tự nạp v1 và v2 nếu các danh mục còn trống. Nếu nâng cấp production, xem [quy trình nâng cấp PostgreSQL](#nâng-cấp-postgresql) trước khi chạy.
+   Do not re-run role/database creation if they already exist. In production use separate roles: schema owner, importer with write, API read-only. Use separate connections with TLS `sslmode=verify-full` against the DB CA.
+3. Copy [`.env.example`](.env.example) to `.env` if needed and fill in `DATABASE_URL` (URL-encode special characters in the password). The API reads `.env` from the current working directory. Process environment variables override `.env`; in production variables can be injected without a file. Never commit secrets to Git.
+4. Run migrations with a direct PostgreSQL connection, not through a transaction pooler. The command loads v1 and v2 if their directories are empty. For production upgrades, see [PostgreSQL upgrade](#postgresql-upgrade) before running:
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
-5. Chạy API:
+5. Run the API:
    ```sh
    cargo run --locked --bin vietgeo_api
    ```
-   Mặc định API nghe tại `http://127.0.0.1:3000` (đổi cổng bằng `APP_PORT` trong `.env`): [Swagger UI](http://127.0.0.1:3000/docs), [liveness](http://127.0.0.1:3000/health), [readiness](http://127.0.0.1:3000/ready). Windows nếu linker không ghi được vào `target`, trong PowerShell đặt `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'VietGeo\cargo-target'` trước lệnh Cargo.
+   The API listens on `http://127.0.0.1:3000` by default (change the port with `APP_PORT` in `.env`): [Swagger UI](http://127.0.0.1:3000/docs), [liveness](http://127.0.0.1:3000/health), [readiness](http://127.0.0.1:3000/ready). On Windows, if the linker cannot write to `target`, set `$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'VietGeo\cargo-target'` before Cargo commands.
 
-## Chạy bằng Docker Compose
+## Docker Compose
 
-Cần Docker Engine/Docker Desktop đang chạy, Compose v2 có `--wait` và BuildKit. Image build Rust release multi-stage; runtime Debian chạy UID/GID `10001`, không phải root. Compose chỉ publish API tại `127.0.0.1:3000`; PostgreSQL không publish port. Không mở trực tiếp API HTTP ra Internet.
+Requires Docker Engine/Docker Desktop running, Compose v2 with `--wait`, and BuildKit. The image is a Rust release multi-stage build; the Debian runtime container runs UID/GID `10001`, not root. Compose publishes only the API at `127.0.0.1:3000`; PostgreSQL is not published. Do not expose the API HTTP directly to the Internet.
 
-### Chuẩn bị cấu hình và secrets
+### Prepare configuration and secrets
 
-Copy `.env.docker.example` thành `.env.docker`. Luôn truyền `--env-file .env.docker` để Compose không tự đọc `.env` dùng cho chạy native. File này chỉ chứa cấu hình/path, không cần `DATABASE_URL` hay mật khẩu. Hai mật khẩu được đọc từ Docker secrets dạng file; đây là file plaintext trên host, không phải secret store mã hóa.
+Copy `.env.docker.example` to `.env.docker`. Always pass `--env-file .env.docker` so Compose does not read the native `.env`. This file contains configuration/paths only; it does not need `DATABASE_URL` or passwords. Two passwords are read from Docker secrets as files; they are plaintext files on the host, not an encrypted secret store.
 
-Linux/macOS, tạo mật khẩu ngẫu nhiên mới cho **DB mới**:
+Linux/macOS, generate new random passwords for a **new database**:
 
 ```sh
 cp .env.docker.example .env.docker
@@ -41,9 +49,9 @@ openssl rand -hex 32 > secrets/postgres_password
 openssl rand -hex 32 > secrets/api_password
 ```
 
-Trên Docker Engine Linux rootful, file-based Compose secrets giữ quyền của file host: bảo đảm UID `10001` đọc được hai file, chẳng hạn `sudo chown 10001:10001 secrets/postgres_password secrets/api_password` và `sudo chmod 0400 secrets/postgres_password secrets/api_password`. Không làm file world-readable. Docker rootless/user-namespace cần ánh xạ UID tương ứng, không áp mù UID của host.
+On Docker Engine Linux rootful, file-based Compose secrets keep the host file permissions: ensure UID `10001` can read both files, e.g. `sudo chown 10001:10001 secrets/postgres_password secrets/api_password` and `sudo chmod 0400 secrets/postgres_password secrets/api_password`. Do not make them world-readable. Docker rootless/user-namespace requires corresponding UID mapping; do not blindly apply host UIDs.
 
-Windows PowerShell, không in mật khẩu ra terminal:
+Windows PowerShell, without printing passwords to the terminal:
 
 ```powershell
 Copy-Item .env.docker.example .env.docker
@@ -59,11 +67,11 @@ $rng.Dispose()
 Remove-Variable password, bytes
 ```
 
-Hạn chế ACL của thư mục `secrets` cho tài khoản vận hành trên Windows. Không chạy lại đoạn tạo mật khẩu trên DB đang dùng. Init script chỉ chạy khi volume PostgreSQL trống; đổi file không tự đổi mật khẩu role trong DB. Entrypoint URL-encode credentials khi tạo kết nối; không bake secret vào image hoặc truyền mật khẩu bằng build arg.
+Restrict ACLs on the `secrets` folder for the runtime account on Windows. Do not re-run password generation on a database in use. The init script runs only when the PostgreSQL volume is empty; changing the file does not change the role password in the DB. The entrypoint URL-encodes credentials when creating connections; secrets are not baked into the image or passed via build args.
 
-### Khởi tạo và chạy
+### Startup and run
 
-Các lệnh dưới đây dành cho **database Compose mới**, không phải lệnh nâng cấp production:
+The commands below are for a **new Compose database**, not production upgrades:
 
 ```sh
 docker compose --env-file .env.docker config --quiet
@@ -73,13 +81,13 @@ docker compose --env-file .env.docker run --rm migrate
 docker compose --env-file .env.docker up -d --wait api
 ```
 
-`migrate` và `catalog` là service one-shot trong profile `tools`; `run` service tường minh không cần bật profile. API không tự migration/import khi restart. Init PostgreSQL tạo role `vietgeo_api` chỉ có quyền đọc, kể cả bảng được owner tạo qua các migration sau. CLI dùng credential owner riêng.
+`migrate` and `catalog` are one-shot services in profile `tools`; run services explicitly without enabling the profile. The API does not migrate or import on restart. The PostgreSQL init script creates role `vietgeo_api` with read-only access; tables are owned by migrations run afterwards. The CLI uses a separate owner credential.
 
-Image có healthcheck `/ready`; chưa migration/nạp đủ hai danh mục thì API không healthy. Khi đã khởi tạo, dùng `docker compose --env-file .env.docker up -d --wait` để chạy lại mà không nạp lại dữ liệu.
+The image has a `/ready` healthcheck; the API is not healthy until migration and loading of both directories complete. After initialization, use `docker compose --env-file .env.docker up -d --wait` to start again without reloading data.
 
-Compose tạo mạng bridge `vietgeo_network` cho toàn bộ stack; API, migration và importer tiếp tục kết nối PostgreSQL qua `db:5432`. Nếu chạy thêm một stack riêng trên cùng host, đặt `VIETGEO_NETWORK` thành tên khác để tránh trùng mạng.
+Compose creates network `vietgeo_network` for the whole stack; API, migration, and importer connect to PostgreSQL via `db:5432`. If you run another separate stack on the same host, set `VIETGEO_NETWORK` to a different name to avoid network conflicts.
 
-### Log, cache và xuất dữ liệu trong container
+### Logs, cache, and data export in container
 
 ```sh
 docker compose --env-file .env.docker ps
@@ -87,9 +95,9 @@ docker compose --env-file .env.docker logs --tail 100 api
 docker compose --env-file .env.docker exec api cat /app/logs/vietgeo-log-health.json
 ```
 
-Các named volume giữ PostgreSQL, log/thống kê và bộ export. Cache vẫn ở RAM, reset khi restart; counter hit/miss có trong mục `cache` của file monitor. `docker compose down` giữ các volume; **không dùng `down -v` trên DB cần giữ**.
+Named volumes keep PostgreSQL, logs/statistics, and export data. Cache stays in RAM and resets on restart; hit/miss counters are in the `cache` section of the monitor file. `docker compose down` keeps volumes; **do not use `down -v` on a database you need to keep**.
 
-Xuất vào đường dẫn mới trong volume, rồi copy ra host:
+Export to a new path in the volume, then copy to host:
 
 ```sh
 docker compose --env-file .env.docker run --name vietgeo-export catalog export /exports/catalog-001
@@ -97,65 +105,65 @@ docker cp vietgeo-export:/exports/catalog-001 ./exported-catalogs
 docker rm vietgeo-export
 ```
 
-Chọn tên container/đích mới cho lần xuất tiếp theo; không ghi đè JSON nguồn. Trước nâng cấp DB đang dùng, thực hiện [backup/restore và cửa sổ bảo trì](#nâng-cấp-postgresql), không sửa migration cũ. Khi phát hành image, dùng tag riêng và lưu image digest đã kiểm chứng; base tag nhận patch nên build lại có thể lấy bản vá mới.
+Choose a new container/destination for the next export; do not overwrite the source JSON. Before upgrading a database in use, perform [backup/restore and a maintenance window](#postgresql-upgrade); do not modify old migrations. When releasing an image, use a dedicated tag and save the verified image digest; the base tag receives patches, so a rebuild may pull a newer patched image.
 
-Nếu dùng reverse proxy riêng tại host, peer API thấy có thể là gateway Docker chứ không phải `127.0.0.1`. Chỉ đặt `TRUSTED_PROXY_CIDRS` theo địa chỉ proxy thực tế đã xác minh, không tin toàn bộ mạng. `HTTP_PORT` chỉ đổi cổng host; bên trong container vẫn là `3000`. Compose này dành cho một instance API.
+If you use a separate reverse proxy on the host, the peer API may see the Docker gateway address rather than `127.0.0.1`. Set `TRUSTED_PROXY_CIDRS` only to actual proxy addresses you have verified, not the entire network. `HTTP_PORT` changes only the host port; inside the container it remains `3000`. This Compose setup is for a single API instance.
 
-## Phát hành phiên bản phần mềm
+## Software release process
 
-Chỉ `main` là nhánh phát hành. Tạo nhánh tính năng hoặc sửa lỗi, commit theo [Conventional Commits](https://www.conventionalcommits.org/), rồi mở PR vào `main`. Không dùng nhánh `patch`, `minor` hoặc `major` để chọn version, không tự sửa version trong `Cargo.toml`.
+Only `main` is the release branch. Create feature or bugfix branches, commit using [Conventional Commits](https://www.conventionalcommits.org/), then open a PR to `main`. Do not use `patch`, `minor`, or `major` branches to select versions; do not edit version directly in `Cargo.toml`.
 
-| Prefix | Mức tăng version |
+| Prefix | Version bump |
 |---|---|
-| `feat:` | MINOR, kể cả ở `0.x` |
+| `feat:` | MINOR, even at `0.x` |
 | `fix:`, `perf:` | PATCH |
-| `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, `build:`, `style:`, `revert:` | Không tự kích hoạt bản phát hành |
-| `feat!:`, `fix!:` hoặc footer `BREAKING CHANGE:` | MAJOR theo quy ước của dự án; lưu ý ngoại lệ `0.x` bên dưới |
+| `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, `build:`, `style:`, `revert:` | No automatic release |
+| `feat!:`, `fix!:`, or footer `BREAKING CHANGE:` | MAJOR per project convention; note the `0.x` exception below |
 
-Có thể thêm phạm vi, ví dụ `fix(catalog): handle missing parent codes`. CI kiểm tra tiêu đề PR. Nếu squash PR thông thường, giữ đúng prefix trong tiêu đề commit cuối và giữ footer nếu có. Thay đổi hợp đồng API không tương thích phải có footer `BREAKING CHANGE:`, nêu rõ ảnh hưởng và cách chuyển đổi.
+A scope may be added, e.g. `fix(catalog): handle missing parent codes`. CI checks PR titles. If squashing a PR normally, keep the correct prefix in the final commit title and keep the footer if present. API contract changes that are incompatible must have a `BREAKING CHANGE:` footer describing impact and migration.
 
-1. Merge PR sau khi check `verify` đạt. Trên `main`, [release-plz](.github/workflows/release-plz.yml) chuẩn bị hoặc cập nhật Release PR có nhãn `release`, với `Cargo.toml`, `Cargo.lock` và `CHANGELOG.md` khi cần. Bot nhóm nhánh nguồn theo phiên bản, ví dụ `origin/release/v0.4.0/release-plz-2026-12-19T02-57-45Z`. Không dùng mẫu này cho nhánh tạo thủ công. Nếu phiên bản dự kiến đổi, bot tạo Release PR thay thế trong nhóm mới rồi đóng PR cũ.
-2. Duyệt version và changelog. Nếu GitHub hiển thị **Approve workflows to run** trên PR do bot tạo, bấm phê duyệt để chạy CI; không bỏ qua check `verify`. Sau khi CI đạt, dùng **Create a merge commit** cho Release PR.
-3. Chỉ merge Release PR khi sẵn sàng phát hành. release-plz tạo tag `vX.Y.Z` và GitHub Release từ commit tương ứng, không publish lên crates.io.
+1. Merge the PR after `verify` passes. On `main`, [release-plz](.github/workflows/release-plz.yml) prepares or updates a Release PR labeled `release`, with `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` as needed. The bot groups source branches by version, e.g. `origin/release/v0.4.0/release-plz-2026-12-19T02-57-45Z`. Do not use this pattern for manually created branches. If the expected version changes, the bot creates a replacement Release PR in the new group and closes the old one.
+2. Review version and changelog. If GitHub shows **Approve workflows to run** on a bot-created PR, approve it to run CI; do not skip the `verify` check. After CI passes, use **Create a merge commit** for the Release PR.
+3. Merge the Release PR only when ready to release. release-plz creates tag `vX.Y.Z` and a GitHub Release from the corresponding commit; it does not publish to crates.io.
 
-release-plz 0.5.0 áp dụng quy tắc Cargo cho breaking change ở `0.x`, nên không tự nâng `0.x` lên `1.0.0`. Khi có breaking change đầu tiên, **không merge Release PR nếu version vẫn là `0.x`**. Dùng `release-plz set-version 1.0.0` trên nhánh riêng và đưa phần thay đổi `Cargo.toml` cùng `Cargo.lock` vào PR được duyệt vào `main`; giữ nguyên `CHANGELOG.md` để bot cập nhật trong Release PR `v1.0.0`. Không đổi version trực tiếp trên nhánh Release PR. Từ `1.0.0`, breaking change được tính MAJOR tự động. Đây là version của phần mềm; tăng version không đổi `/api/v1/` hay `/api/v2/`. Chỉ đổi phiên bản endpoint khi có quyết định thay đổi hợp đồng API.
+release-plz 0.5.0 applies Cargo rules for breaking changes at `0.x`, so it does not automatically bump `0.x` to `1.0.0`. For the first breaking change, **do not merge the Release PR if version is still `0.x`**. Use `release-plz set-version 1.0.0` on a separate branch and include the `Cargo.toml`/`Cargo.lock` changes in an approved PR to `main`; keep `CHANGELOG.md` unchanged so the bot updates it in the `v1.0.0` Release PR. Do not change version directly on the Release PR branch. From `1.0.0`, breaking changes are automatically MAJOR. This is software version; changing it does not change `/api/v1/` or `/api/v2/`. Change the endpoint version only when there is a decision to change the API contract.
 
-**Thiết lập trên GitHub:** Trong **Settings → Actions → General → Workflow permissions**, bật **Allow GitHub Actions to create and approve pull requests**. Mặc định **Read repository contents and packages permissions** vẫn đủ: workflow cấp quyền ghi riêng cho hai job release. Tạo nhãn `release` nếu chưa có. Trong **Settings → Branches** hoặc **Rulesets**, bảo vệ `main`: yêu cầu PR và check `verify` của GitHub Actions thành công, yêu cầu nhánh cập nhật trước khi merge và không bypass bằng push trực tiếp. Giữ phương thức **Allow merge commits** để merge Release PR.
+**GitHub setup:** In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. Default **Read repository contents and packages permissions** is sufficient: workflows get separate write permissions for the two release jobs. Create the `release` label if it does not exist. In **Settings → Branches** or **Rulesets**, protect `main`: require PR and successful `verify` check from GitHub Actions, require branch to be up to date before merging, and do not allow direct push bypass. Keep **Allow merge commits** for merging Release PRs.
 
-Local có thể dùng `cargo install --locked --version 0.5.0 release-plz` và `release-plz --version`. Để xem trước mà không tạo PR, tag hay release, chạy `release-plz update` trong **clone tạm có đủ lịch sử và tag**: lệnh sửa file trong clone, không push.
+Locally you can install `cargo install --locked --version 0.5.0 release-plz` and run `release-plz --version`. To preview without creating PR, tag, or release, run `release-plz update` in a **temporary clone with full history and tags**: the command edits files in the clone without pushing.
 
-## Deploy qua GitHub Actions và Docker Hub
+## Deploy via GitHub Actions and Docker Hub
 
-Workflow [CI](.github/workflows/ci.yml) kiểm tra format, Clippy, test và build release trên PR vào `main` và push lên `main`. Acceptance test chạy với PostgreSQL riêng; không cần Redis. Workflow [Deploy VietGeo](.github/workflows/deploy.yml) chỉ chạy sau CI thành công của push lên `main`, hoặc chạy thủ công trên `main` và kiểm tra lại CI trước khi deploy. Workflow push image `sha-<commit>` cho `linux/amd64` lên Docker Hub, rồi deploy bằng digest qua SSH dưới user `nhathao` vào `~/nhathaodev/vietgeo`. Kiểm tra `uname -m` trên VPS: cấu hình này dành cho `x86_64`. Không cài hoặc cấu hình Nginx.
+The [CI workflow](.github/workflows/ci.yml) checks format, Clippy, tests, and release build on PRs to `main` and pushes to `main`. Acceptance tests run with a separate PostgreSQL; Redis is not needed. The [Deploy VietGeo workflow](.github/workflows/deploy.yml) runs only after CI succeeds on a push to `main`, or manually on `main` after re-checking CI. The workflow pushes image `sha-<commit>` for `linux/amd64` to Docker Hub, then deploys by digest via SSH as user `nhathao` into `~/nhathaodev/vietgeo`. Check `uname -m` on the VPS: this configuration is for `x86_64`. Nginx is not installed or configured.
 
-### Thiết lập GitHub và SSH
+### GitHub and SSH setup
 
-1. Tạo repository trên Docker Hub. Trong GitHub **Settings → Secrets and variables → Actions**, thêm variable `DOCKERHUB_REPOSITORY=<namespace>/<repository>` và hai secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`; token có quyền push repository này.
-2. Tạo GitHub environment **`production`**. Thêm variables `DEPLOY_HOST` (IP/DNS runner kết nối được), `DEPLOY_PORT` (mặc định `22`), và secrets `DEPLOY_SSH_KEY` (private key deploy riêng), `DEPLOY_KNOWN_HOSTS` (dòng host key SSH đã xác minh với máy chủ; dùng `[host]:port` nếu port không phải 22). Có thể yêu cầu duyệt deployment trong environment. Workflow không tự tin host key chưa xác minh.
-3. Thêm public key deploy vào `~/.ssh/authorized_keys` của `nhathao`. Tài khoản này phải chạy được `docker compose version` và Docker không cần `sudo` tương tác; quyền điều khiển Docker tương đương quyền quản trị máy, nên bảo vệ key. Với Docker Hub private, `docker login` trên server dưới đúng user deploy bằng token **chỉ đọc**. Nếu `vix-nuc` chỉ truy cập được từ LAN, cần GitHub runner có đường mạng đến đó; không mở SSH công khai chỉ để workflow chạy.
+1. Create a repository on Docker Hub. In GitHub **Settings → Secrets and variables → Actions**, add variable `DOCKERHUB_REPOSITORY=<namespace>/<repository>` and secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`; the token needs push permission for this repository.
+2. Create GitHub environment **`production`**. Add variables `DEPLOY_HOST` (IP/DNS reachable by the runner), `DEPLOY_PORT` (default `22`), and secrets `DEPLOY_SSH_KEY` (dedicated deploy private key), `DEPLOY_KNOWN_HOSTS` (verified SSH host key line for the server; use `[host]:port` if port is not 22). Deployment approval may be required in the environment. The workflow does not trust unverified host keys.
+3. Add the deploy public key to `~/.ssh/authorized_keys` for `nhathao`. The account must run `docker compose version` and Docker without interactive `sudo`; Docker control is equivalent to administrative privileges on the machine, so protect the key. For Docker Hub private repositories, `docker login` on the server under the deploy user using a **read-only** token. If `vix-nuc` is reachable only from LAN, the GitHub runner needs network access to it; do not open SSH publicly just to run workflows.
 
-### Chuẩn bị hai file trên VPS
+### Prepare two files on the VPS
 
-Trong `~/nhathaodev/vietgeo`, **giữ `docker-compose.yml` và `.env` hiện có**. Dùng [mẫu Compose deploy](deploy/docker-compose.yml) để bổ sung hai service `api` và `migrate` cùng tham chiếu `${VIETGEO_IMAGE}`; không thay nguyên file nếu đang có service PostgreSQL hoặc cấu hình cần giữ. Mẫu không tạo DB mới. PostgreSQL phải chạy và truy cập được từ hai container; nếu DB cùng Compose, URL dùng hostname service (ví dụ `db`), không dùng `localhost`. Khởi động DB trước khi chạy pipeline: script deploy không khởi động hoặc recreate DB.
+In `~/nhathaodev/vietgeo`, **keep existing `docker-compose.yml` and `.env`**. Use the [deploy Compose sample](deploy/docker-compose.yml) to add `api` and `migrate` services referencing `${VIETGEO_IMAGE}`; do not overwrite the original file if it already has PostgreSQL services or configuration you need to keep. The sample does not create a new database. PostgreSQL must be running and reachable from both containers; if DB is in the same Compose, the URL uses the service hostname (e.g. `db`), not `localhost`. Start the DB before running the pipeline; the deploy script does not start or recreate the DB.
 
-Đối chiếu [mẫu env VPS](deploy/.env.example) với `.env` trong `~/nhathaodev/vietgeo` và chỉ thêm các biến còn thiếu; **không ghi đè `.env` hiện có**. Nếu thiết lập thư mục mới chưa có `.env`, sao chép mẫu thành `.env`, điền giá trị thật và giới hạn quyền đọc (`chmod 600 .env`). Không đưa `.env` lên Git. Mẫu này dùng cho VPS, không thay `.env.docker.example` của Compose local.
+Compare the [VPS env sample](deploy/.env.example) with `.env` in `~/nhathaodev/vietgeo` and add only missing variables; **do not overwrite the existing `.env`**. If setting up a new directory without `.env`, copy the sample to `.env`, fill in real values, and restrict read permission (`chmod 600 .env`). Do not commit `.env` to Git. This sample is for the VPS, not a replacement for `.env.docker.example` of local Compose.
 
-Compose VPS cũng mặc định dùng `vietgeo_network`. Nếu đổi tên mạng trên một stack đang chạy, tạo lại các container bằng cấu hình mới, giữ nguyên volume PostgreSQL. Chỉ xóa mạng cũ sau khi API healthy và không còn container kết nối.
+The VPS Compose also uses network `vietgeo_network` by default. If you change the network name on a running stack, recreate containers with the new configuration, keeping the PostgreSQL volume. Delete the old network only after the API is healthy and no containers remain connected.
 
-| Biến | Dùng cho |
+| Variable | Purpose |
 |---|---|
-| `VIETGEO_IMAGE` | Image có tag `sha-<commit>` hoặc digest khi chạy Compose thủ công; CI tạm ghi đè bằng digest vừa build, không sửa `.env`. Cập nhật giá trị này nếu muốn lần chạy thủ công dùng cùng bản đã deploy. |
-| `DATABASE_URL` | Role API có quyền đọc danh mục. |
-| `MIGRATION_DATABASE_URL` | Kết nối trực tiếp cùng database, bằng role có quyền chạy migration. Nếu cần import lần đầu, role này cũng cần quyền ghi. |
-| `HTTP_BIND`, `HTTP_PORT` | Mặc định `127.0.0.1:3000`. Nếu truy cập từ máy khác mà không có proxy, dùng IP LAN và giới hạn firewall; HTTP trực tiếp không mã hóa. |
+| `VIETGEO_IMAGE` | Image with tag `sha-<commit>` or digest when running Compose manually; CI temporarily overrides with the just-built digest without editing `.env`. Update this value if you want manual runs to use the same deployed build. |
+| `DATABASE_URL` | API role with read access to directories. |
+| `MIGRATION_DATABASE_URL` | Direct connection to the same database with a role that can run migrations. For initial import, this role also needs write permission. |
+| `HTTP_BIND`, `HTTP_PORT` | Default `127.0.0.1:3000`. To access from another machine without a proxy, use the LAN IP and limit the firewall; direct HTTP is unencrypted. |
 
-Hai mẫu Compose truyền cấu hình pool PostgreSQL, cache RAM, log, rate limit, HTTP, CORS và trusted proxy từ file env vào service `api`. Riêng `APP_HOST=0.0.0.0`, `APP_PORT=3000` và `LOG_DIRECTORY=/app/logs` được cố định trong container để khớp mạng Docker, healthcheck và volume log; dùng `HTTP_PORT` để đổi cổng host. Mẫu có DB riêng dùng file mật khẩu thay cho hai URL. Không sao chép `REDIS_*` hay `ACTIVE_SNAPSHOT_TTL_MS` từ cấu hình cũ: phiên bản hiện tại không đọc chúng; dùng `CATALOG_CACHE_TTL_SECONDS` cho cache RAM.
+Both Compose samples pass PostgreSQL pool, RAM cache, log, rate limit, HTTP, CORS, and trusted proxy configuration from the env file to the `api` service. `APP_HOST=0.0.0.0`, `APP_PORT=3000`, and `LOG_DIRECTORY=/app/logs` are fixed inside the container to match Docker networking, healthcheck, and log volume; use `HTTP_PORT` to change the host port. The sample has a dedicated DB using password files instead of the two URLs. Do not copy `REDIS_*` or `ACTIVE_SNAPSHOT_TTL_MS` from old configuration; the current version does not read them; use `CATALOG_CACHE_TTL_SECONDS` for the RAM cache.
 
-### Thứ tự khởi động
+### Startup order
 
-- **CI/CD:** [release.sh](deploy/release.sh) pull đúng image cho `migrate` và `api`, chạy `migrate_database migrations` tới khi thành công, rồi mới cập nhật `api` và chờ `/ready`. Migration lỗi thì pipeline dừng trước bước cập nhật API. Khi chạy mẫu bằng `docker compose up` thủ công, `depends_on: service_completed_successfully` cũng giữ thứ tự này.
-- **DB trống:** sau khi xác nhận DB đích, chạy quy trình dưới đây; không cần import riêng.
-- **DB đang được sử dụng:** sao lưu và diễn tập khôi phục trước khi deploy migration có thay đổi schema. Nếu schema mới không tương thích với API cũ, dừng API trong cửa sổ bảo trì trước khi chạy workflow.
+- **CI/CD:** [deploy/release.sh](deploy/release.sh) pulls the correct image for `migrate` and `api`, runs `migrate_database migrations` until successful, then updates `api` and waits for `/ready`. Migration failure stops the pipeline before updating the API. When running the sample manually with `docker compose up`, `depends_on: service_completed_successfully` keeps this order.
+- **Empty DB:** after confirming the target DB, run the procedure below; no separate import needed.
+- **Database in use:** back up and rehearse restore before deploying schema-changing migrations. If the new schema is incompatible with the old API, stop the old API in a maintenance window before running the workflow.
 
 ```sh
 docker compose pull api migrate
@@ -163,31 +171,33 @@ docker compose run --rm --no-deps migrate migrate_database migrations
 docker compose up -d --wait api
 ```
 
-Sau deploy, kiểm tra `docker compose ps api` và `curl --fail http://127.0.0.1:3000/ready` trên VPS (đổi cổng nếu đã chỉnh `HTTP_PORT`).
+After deploy, check `docker compose ps api` and `curl --fail http://127.0.0.1:3000/ready` on the VPS (change port if `HTTP_PORT` was customized).
 
-## Lệnh tắt với Bun
+## Bun shortcut commands
 
-Chạy từ thư mục gốc dự án. Không cần `bun install`. `bun run ready` đọc `APP_HOST`/`APP_PORT` từ `.env` (biến môi trường của tiến trình được ưu tiên hơn); mặc định dùng `127.0.0.1:3000`.
+Run from the project root. `bun install` is not needed. `bun run ready` reads `APP_HOST`/`APP_PORT` from `.env` (process environment variables take precedence); default is `127.0.0.1:3000`.
 
-| Khi nào dùng | Lệnh Bun | Lệnh trực tiếp |
+| Use case | Bun command | Direct command |
 |---|---|---|
-| Bật API local | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
-| Chạy API bản tối ưu | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
-| Kiểm tra API đã sẵn sàng | `bun run ready` | `curl --fail-with-body http://127.0.0.1:3000/ready` (PowerShell: `curl.exe`) |
-| Cập nhật schema và nạp danh mục ban đầu | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
-| Xuất JSON hai danh mục | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
-| Kiểm tra nhanh code | `bun run check` | `cargo check --locked --all-targets --target-dir target/check` |
-| Kiểm tra định dạng | `bun run fmt:check` | `cargo fmt --all -- --check` |
-| Chạy Clippy như CI | `bun run lint` | `cargo clippy --locked --all-targets --all-features -- -D warnings` |
-| Chạy test không cần PostgreSQL riêng | `bun run test` | `cargo test --locked --all-features` |
-| Build release mà không chạy API | `bun run build` | `cargo build --locked --release` |
-| Đo API đang chạy | `bun run bench [<url> [<case>...]]` | `bun scripts/bench.js [<url> [<case>...]]` |
+| Start API locally | `bun run dev` | `cargo run --locked --bin vietgeo_api` |
+| Run optimized API | `bun run start` | `cargo run --locked --release --bin vietgeo_api` |
+| Check API readiness | `bun run ready` | `curl --fail-with-body http://127.0.0.1:3000/ready` (PowerShell: `curl.exe`) |
+| Update schema and load initial directories | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
+| Export JSON of both directories | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
+| Quick code check | `bun run check` | `cargo check --locked --all-targets --target-dir target/check` |
+| Format check | `bun run fmt:check` | `cargo fmt --all -- --check` |
+| Run Clippy like CI | `bun run lint` | `cargo clippy --locked --all-targets --all-features -- -D warnings` |
+| Run tests without separate PostgreSQL | `bun run test` | `cargo test --locked --all-features` |
+| Build release without running API | `bun run build` | `cargo build --locked --release` |
+| Benchmark running API | `bun run bench [<url> [<case>...]]` | `bun scripts/bench.js [<url> [<case>...]]` |
+| Sync Postman collection | `bun run postman:sync` | `bun --env-file=.env scripts/sync-postman.js` |
+| Watch Postman sync | `bun run postman:watch` | `bun --env-file=.env scripts/sync-postman.js --watch` |
 
-`bun run check` dùng thư mục build riêng để tránh lỗi khóa tệp trên Windows khi dùng chung với `dev` hoặc `test`. Không cần đặt `CARGO_TARGET_DIR`.
+`bun run check` uses a separate build directory to avoid file-lock conflicts on Windows when shared with `dev` or `test`. No need to set `CARGO_TARGET_DIR`.
 
-### Đồng bộ Postman local
+### Local Postman sync
 
-Cấp `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID` và `POSTMAN_FOLDER_ID` qua biến môi trường của terminal hoặc `.env` cục bộ. Biến của terminal được ưu tiên; không lưu API key vào Git. Các ID xác định collection và folder **Đơn vị hành chính** cần cập nhật.
+Provide `POSTMAN_API_KEY`, `POSTMAN_COLLECTION_ID`, and `POSTMAN_FOLDER_ID` via terminal environment variables or a local `.env`. Terminal variables take precedence; do not commit API keys to Git. The IDs identify the **Administrative units** collection and folder and need updating.
 
 ```powershell
 bun run postman:sync --dry-run
@@ -195,137 +205,137 @@ bun run postman:sync
 bun run postman:watch
 ```
 
-`postman:sync --dry-run` liệt kê các endpoint trong OpenAPI mà không đọc thông tin kết nối Postman hay gửi request; không so sánh với collection từ xa. `postman:sync` chạy một lần; `postman:watch` đồng bộ ngay khi khởi động rồi theo dõi thay đổi của `docs/api/openapi.yaml` cho đến khi nhấn `Ctrl+C`. Chỉ dùng một tiến trình đồng bộ cho cùng folder. Thêm endpoint vào OpenAPI với tag `Administrative units` và `summary` tiếng Việt. Script chỉ thêm request còn thiếu theo phương thức và mẫu đường dẫn; không ghi đè hoặc xóa request đã lưu.
+`postman:sync --dry-run` lists endpoints in OpenAPI without reading remote Postman info or sending requests; it does not compare with the remote collection. `postman:sync` runs once; `postman:watch` syncs on startup and watches `docs/api/openapi.yaml` for changes until you press `Ctrl+C`. Use only one sync process for the same folder. Add endpoints to OpenAPI with tag `Administrative units` and Vietnamese `summary`. The script only adds missing requests by method and path sample; it does not overwrite or delete saved requests.
 
-## Nạp và xuất dữ liệu
+## Data loading and export
 
-Chạy các lệnh từ thư mục gốc, sau migrations, với `DATABASE_URL` của PostgreSQL đích. CLI chỉ dùng tệp cục bộ và PostgreSQL; không tải dữ liệu từ website nguồn. Lệnh nạp cần kết nối PostgreSQL trực tiếp có quyền ghi; lệnh xuất cần quyền đọc DB và quyền ghi tệp. API không chạy migration hoặc import khi khởi động.
+Run commands from the project root after migrations, using `DATABASE_URL` of the target PostgreSQL. CLI uses only local files and PostgreSQL; it does not download data from source websites. Import needs a direct PostgreSQL connection with write permission; export needs DB read permission and file write permission. The API does not run migration or import on startup.
 
-Không cần lệnh seed riêng. `bun run migrate` chạy toàn bộ `migrations/` theo số phiên bản: tạo schema, nạp dữ liệu chuyển đổi (`0014`), rồi nạp danh mục v1 (`0015`) và v2 (`0016`). Hai migration danh mục chỉ nạp khi bảng đơn vị tương ứng còn trống.
+No separate seed command is needed. `bun run migrate` runs all of `migrations/` by version number: creates schema, loads conversion data (`0014`), then loads v1 (`0015`) and v2 (`0016`) directories. The two directory migrations load only when the corresponding unit table is empty.
 
-Bộ tệp này dành cho DB mới hoặc DB có lịch sử tương thích qua `0014`. Không dùng để nâng cấp tại chỗ DB đã chạy seed `0020`–`0021` từ thư mục cũ, hoặc DB đã dùng `0015` cho schema địa chỉ. SQLx sẽ từ chối lịch sử khác; không sửa `_sqlx_migrations` để vượt kiểm tra.
+This file set is for a new database or a database with compatible history through `0014`. Do not use it for in-place upgrade of databases that already ran seeds `0020`–`0021` from an older directory, or databases that already used `0015` for address schema. SQLx will reject mismatched history; do not modify `_sqlx_migrations` to bypass the check.
 
-Định dạng JSON dành cho nhập/xuất dùng cùng bảy trường với hai bảng đơn vị PostgreSQL. Chỉ v2 có trường bổ sung:
+The JSON import/export format uses the same seven fields for both PostgreSQL unit tables. v2 has additional fields:
 
-| Tệp nhập/xuất | Trường bổ sung |
+| Import/export file | Additional field |
 |---|---|
-| `v1/{provinces,districts,wards}.json` | Không có |
-| `v2/provinces.json` | `reported_child_count` — tổng số xã, phường và đặc khu trực thuộc theo nguồn |
+| `v1/{provinces,districts,wards}.json` | None |
+| `v2/provinces.json` | `reported_child_count` — total communes, wards, and special zones directly under the province per source |
 | `v2/wards.json` | `postal_code`, `area_km2`, `reported_population`, `source_citation` |
 
-| Trường chung | Ý nghĩa |
+| Common field | Meaning |
 |---|---|
-| `level` | Cấp trong danh mục: v1 tỉnh/huyện/xã `1/2/3`; v2 tỉnh/xã `1/2` |
-| `code` | Mã chính thức dạng chuỗi, giữ số `0` đầu: tỉnh 2, huyện 3, xã 5 chữ số |
-| `name` | Tên hiển thị ngắn, ví dụ `Ba Đình` |
-| `full_name` | Tên gồm danh xưng, ví dụ `Phường Ba Đình` |
-| `type` | Khóa loại trong [v1](docs/api/v1.md#đơn-vị-và-tra-cứu) hoặc [v2](docs/api/v2.md#tra-cứu), ví dụ `ward` |
-| `parent_code` | Mã đơn vị cấp trên trực tiếp; bắt buộc ghi `null` ở cấp tỉnh |
-| `slug` | Sinh từ `name`: viết thường, bỏ dấu và ký tự đặc biệt, dùng `-` giữa từ; không phải khóa duy nhất |
+| `level` | Directory level: v1 province/district/ward `1/2/3`; v2 province/ward `1/2` |
+| `code` | Official code as string, keeping leading zeros: province 2, district 3, ward 5 digits |
+| `name` | Short display name, e.g. `Ba Đình` |
+| `full_name` | Name including designation, e.g. `Phường Ba Đình` |
+| `type` | Type key in [v1](docs/api/v1.md#unit-and-lookup) or [v2](docs/api/v2.md#lookup), e.g. `ward` |
+| `parent_code` | Direct parent unit code; required to be `null` at province level |
+| `slug` | Generated from `name`: lowercase, remove diacritics and special characters, `-` between words; not a unique key |
 
-`area_km2` là số JSON; `reported_population` là số nguyên hoặc `null` nếu nguồn không cung cấp. `source_citation` giữ trích dẫn gốc; với phường được thành lập từ xã năm 2026, nghị quyết hiện hành đứng trước trích dẫn gốc, ngăn cách bằng dấu chấm phẩy. Các khóa nội bộ như `id` không được đưa vào dataset. API công khai giữ nguyên.
+`area_km2` is a JSON number; `reported_population` is an integer or `null` if the source does not provide it. `source_citation` keeps the original citation; for wards converted from communes in 2026, the current resolution takes precedence over the original citation, separated by a semicolon. Internal keys such as `id` must not be included in datasets. The public API preserves data as-is.
 
-Xem [báo cáo kiểm toán dữ liệu](docs/data-audit.md) để biết nguồn v2, mốc bao phủ văn bản của dữ liệu gốc và kết quả đối chiếu với Cục Thống kê.
+See the [data audit report](docs/data-audit.md) for v2 sources, coverage milestones of original documents, and cross-check results with the General Statistics Office.
 
-### Nạp danh mục từ JSON bên ngoài
+### Import directories from external JSON
 
-Chỉ dùng khi chủ động thay danh mục hiện có trên DB đã chạy migrations. Nếu dùng dữ liệu có sẵn trong dự án, chỉ cần `bun run migrate`.
+Use only when actively replacing an existing directory on a database that has already run migrations. If using data already in the project, `bun run migrate` is sufficient.
 
 ```sh
 cargo run --locked --bin catalog_data -- import-all ./catalog-export
 ```
 
-PostgreSQL thay toàn bộ v1 rồi v2, mỗi danh mục trong một giao dịch riêng. Nếu v2 thất bại, v1 đã commit vẫn được giữ và v2 không đổi. Các mảng đầu vào phải có dữ liệu; với v2, `reported_child_count` phải khớp số đơn vị trực thuộc từng tỉnh. PostgreSQL tự tính `slug` và lệnh nhập từ chối dữ liệu nếu thiếu hoặc sai slug. Khi sửa `name` trong JSON, tính lại slug bằng `SELECT public.administrative_unit_slug('Tên mới');`. API đọc dữ liệu mới sau khi giao dịch commit, không cần khởi động lại.
+PostgreSQL replaces all of v1 then v2, each directory in a separate transaction. If v2 fails, committed v1 is kept and v2 is unchanged. Input arrays must contain data; for v2, `reported_child_count` must match the number of units directly under each province. PostgreSQL computes `slug` and the import rejects data if slug is missing or incorrect. When fixing `name` in JSON, recompute slug with `SELECT public.administrative_unit_slug('New name');`. The API reads new data after the transaction commits; no restart needed.
 
-### Xuất danh mục từ PostgreSQL
+### Export directories from PostgreSQL
 
-Cần nạp đủ hai danh mục trước khi xuất. Chọn một đường dẫn đích **chưa tồn tại**:
+Both directories must be loaded before export. Choose a destination path that **does not exist**:
 
 ```sh
 cargo run --locked --bin catalog_data -- export ./exported-catalogs
 ```
 
-Lệnh đọc cùng một snapshot PostgreSQL, kiểm tra danh mục và số xã báo cáo, rồi chuẩn bị đủ năm tệp JSON (sắp theo mã) ở thư mục tạm cạnh đích trước khi công bố bằng một thao tác đổi tên. Không ghi đè bộ đã công bố, không xuất manifest và không thay đổi DB. Chỉ đưa bộ mới vào quy trình tiêu thụ sau khi lệnh trả thành công. Chọn tên đích mới trong thư mục do bên xuất quản lý; không tạo đường dẫn đó song song từ công cụ khác. Thiếu cấu hình DB làm CLI trả lỗi exit `1` thay vì panic.
+The command reads a single PostgreSQL snapshot, validates directories and ward counts, then prepares all five JSON files (sorted by code) in a temp directory next to the destination before publishing via a single rename. It does not overwrite published sets, does not write a manifest, and does not modify the DB. Only consume the new set after the command succeeds. Choose a new destination in the export-managed directory; do not create that path in parallel from another tool. Missing DB configuration makes the CLI return exit code `1` instead of panicking.
 
-### Nâng cấp PostgreSQL
+## PostgreSQL upgrade
 
-Migration 0006 giữ nguyên danh mục v1 và giữ dữ liệu hiện hành v2 cùng hồ sơ đi kèm, đồng thời chuẩn hóa tên v2. Sau khi commit, các snapshot v2 không hoạt động, các bản ghi đăng ký/audit của cơ chế snapshot cũ và cột URL nguồn tùy chọn cũ `administrative_units.source_url` không còn trong DB live. Trích dẫn văn bản của dữ liệu hiện hành vẫn được giữ. Muốn tra cứu hoặc khôi phục dữ liệu đã bỏ, phải giữ bản sao lưu DB trước migration; JSON xuất từ CLI không thay thế bản sao lưu.
+Migration `0006` keeps v1 directory data and keeps current v2 data with accompanying profiles, while normalizing v2 names. After commit, v2 snapshots no longer work, old snapshot registry/audit records, and the old optional source URL column `administrative_units.source_url` no longer exist in the live DB. Text citations of current data are retained. To look up or restore discarded data, you must keep a DB backup before migration; CLI JSON export is not a substitute for backup.
 
-Migration `0011` đồng bộ tên cột với dataset: `type_key` → `type`, `parent_id` → `parent_code`, `reported_ward_count` → `reported_child_count`, và `citation` → `source_citation` trong bảng trích dẫn. Migration giữ nguyên mã, quan hệ cha, định danh nội bộ, hồ sơ bổ sung và `slug` đã sinh từ `0010`; không cần nạp lại dữ liệu chỉ để nâng cấp schema. Dùng binary mới và cập nhật truy vấn SQL bên ngoài ứng dụng. Tệp JSON định dạng cũ không còn được chấp nhận; nếu DB đã chứa danh mục cần giữ, xuất lại sau khi nâng cấp. Xem [schema hiện hành](docs/architecture/api.md#hai-danh-mục-postgresql).
+Migration `0011` syncs column names with the dataset: `type_key` → `type`, `parent_id` → `parent_code`, `reported_ward_count` → `reported_child_count`, and `citation` → `source_citation` in the citation table. Migration keeps codes, parent relationships, internal identifiers, supplemental records, and `slug` generated from `0010`; no data reload needed for schema upgrade only. Use the new binary and update external SQL queries. Old-format JSON files are no longer accepted; if the DB contains directories you want to keep, re-export after upgrade. See [current schema](docs/architecture/api.md#two-postgresql-directories).
 
-1. Lên lịch cửa sổ bảo trì. Ngừng tiến trình import và mọi ghi khác vào DB; rút lưu lượng và dừng API cũ trước khi áp dụng schema mới. Dùng công cụ PostgreSQL cùng major với máy chủ hoặc bản mới hơn có hỗ trợ máy chủ đó. Chuẩn bị kết nối trực tiếp có quyền đọc toàn bộ DB để sao lưu, và kết nối có quyền DDL để chạy migration.
-2. Sao lưu toàn bộ database production bằng `pg_dump` định dạng custom rồi kiểm tra mục lục với `pg_restore --list`. Ví dụ dưới đây dùng dịch vụ libpq `vietgeo-prod` đã cấu hình trỏ đúng DB đích; cấp mật khẩu qua cơ chế xác thực đã cấu hình, không ghi vào lệnh. Dùng tên tệp mới và giữ bản sao ở nơi hạn chế truy cập.
+1. Schedule a maintenance window. Stop import processes and all other DB writes; drain traffic and stop the old API before applying the new schema. Use a PostgreSQL tool of the same major version as the server, or newer with support for that server. Prepare a direct connection with full DB read access for backup, and a connection with DDL permission to run migrations.
+2. Back up the entire production database with `pg_dump` custom format and verify the table of contents with `pg_restore --list`. The example below uses libpq service `vietgeo-prod` already configured to point to the target DB; provide the password via the configured authentication mechanism, not in the command. Use a new file name and keep the backup in a restricted-access location.
    ```sh
    pg_dump --dbname="service=vietgeo-prod" --format=custom --file="vietgeo-pre-upgrade.dump"
    pg_restore --list "vietgeo-pre-upgrade.dump"
    ```
-   Chỉ tiếp tục khi cả hai lệnh thành công và mục lục chứa schema và dữ liệu cần giữ, gồm registry/audit cũ nếu nâng cấp từ trước `0006`. `--list` không kiểm chứng khả năng khôi phục dữ liệu; diễn tập khôi phục vào một DB riêng trước khi nâng cấp production.
-3. Với `DATABASE_URL` trỏ đúng DB đã sao lưu, chạy runner sau. Các migration đã phát hành phải giữ nguyên từng byte để khớp checksum SQLx. Nếu checksum lệch, khôi phục đúng artifact cũ, không sửa bản ghi theo dõi hoặc sửa migration đã áp dụng.
+   Continue only when both commands succeed and the table of contents contains schema and data to keep, including old registry/audit if upgrading from before `0006`. `--list` does not verify restoreability; rehearse restore on a separate DB before upgrading production.
+3. With `DATABASE_URL` pointing to the backed-up DB, run the runner below. Released migrations must remain byte-for-byte identical to match SQLx checksums. If checksums diverge, restore the old artifact exactly; do not edit migration records or applied migrations.
    ```sh
    cargo run --locked --bin migrate_database -- migrations
    ```
-   Nếu migration 0006 trả `SQLSTATE 23514`, kiểm tra dữ liệu cũ trước khi thử lại: có thể không xác định được danh mục v2 hiện hành, danh mục được chọn không có đơn vị cấp xã, tên cấp xã không có tiền tố hợp lệ, hoặc hồ sơ đi kèm thiếu hay không khớp. Nếu nâng cấp từ trước 0005 và migration 0005 từ chối vì còn lịch sử thay đổi hành chính, lưu trữ riêng và xử lý rõ ràng các bản ghi đó trước khi chạy lại.
-4. Xác nhận `0014` (dữ liệu chuyển đổi) và `0015`–`0016` (seed danh mục) trong `_sqlx_migrations` trước khi khởi động API mới. Kiểm tra `/ready` cùng các yêu cầu đại diện của v1, v2 và API chuyển đổi trước khi mở lại lưu lượng. Nếu kết nối mất quanh commit, kiểm tra `_sqlx_migrations` trước khi chạy lại. Runner chỉ tiến, không gỡ các migration đã áp dụng. Nếu DB có migration ngoài bộ hiện tại, không xóa lịch sử theo dõi; khôi phục bản sao lưu phù hợp hoặc dựng lại vào DB riêng và xác minh trước khi chuyển lưu lượng.
+   If migration `0006` returns `SQLSTATE 23514`, check old data before retrying: current v2 directory may be undetermined, the selected directory may have no ward-level units, ward-level names may lack valid prefixes, or accompanying profiles may be missing or mismatched. If upgrading from before `0005` and migration `0005` rejects due to remaining administrative change history, archive and handle those records explicitly before retrying.
+4. Confirm `0014` (conversion data) and `0015`–`0016` (directory seed) in `_sqlx_migrations` before starting the new API. Check `/ready` and representative v1, v2, and conversion requests before reopening traffic. If connection is lost around commit, check `_sqlx_migrations` before rerunning. The runner only moves forward; it does not revert applied migrations. If the DB has migrations outside the current set, do not delete tracking history; restore a suitable backup or rebuild into a separate DB and verify before switching traffic.
 
-## Endpoint
+## Endpoints
 
-Các endpoint tra cứu dưới đây dùng `GET`. Xem hợp đồng [v1](docs/api/v1.md), [v2](docs/api/v2.md) hoặc [OpenAPI](docs/api/openapi.yaml) để biết cách tra cứu, schema và lỗi.
+The lookup endpoints below use `GET`. See contracts [v1](docs/api/v1.md), [v2](docs/api/v2.md), or [OpenAPI](docs/api/openapi.yaml) for lookup methods, schemas, and errors.
 
-| Tài nguyên | V1 trước 01/07/2025 | V2 từ 01/07/2025 |
+| Resource | V1 before 01/07/2025 | V2 from 01/07/2025 |
 |---|---|---|
-| Toàn bộ cây | `/api/v1/` | `/api/v2/` |
-| Huyện thuộc tỉnh/thành phố | `/api/v1/p/{code}` | — |
-| Xã/phường thuộc huyện | `/api/v1/d/{code}` | — |
-| Xã/phường/đặc khu thuộc tỉnh/thành phố | — | `/api/v2/p/{code}` |
+| Full tree | `/api/v1/` | `/api/v2/` |
+| Districts under province/city | `/api/v1/p/{code}` | — |
+| Wards under district | `/api/v1/d/{code}` | — |
+| Wards/wards/special zones under province/city | — | `/api/v2/p/{code}` |
 
-Tất cả endpoint v1/v2 trả mảng JSON trực tiếp khi thành công, không phân trang. Các endpoint trả con nhận `{code}` là mã hoặc slug của **đơn vị cha**: theo mã trả các đơn vị con của cha đó sắp theo mã tăng dần; theo slug có thể khớp nhiều cha và trả hợp nhất các đơn vị con, sắp theo mã tăng dần; cha không khớp trả `404`, cha tồn tại nhưng không có con trả `[]`. Không còn endpoint trả chi tiết một đơn vị. Các endpoint danh sách cũ `/api/v1/{p,d,w}/`, `/api/v2/{p,w}/` và chi tiết cấp xã `/api/v1/w/{code}`, `/api/v2/w/{code}` đã bị bỏ và trả `404`. Đơn vị có `code`, `name`, `full_name`, `type`, `slug`; nhánh cây có thêm mảng con tương ứng. Chuỗi cha vẫn tra qua `/api/v1/d/{code}/path`, `/api/v1/w/{code}/path`, `/api/v2/w/{code}/path`.
+All v1/v2 endpoints return a plain JSON array on success, no pagination. List endpoints receive `{code}` as code or slug of the **parent unit**: by code returns children of that parent sorted by code ascending; by slug may match multiple parents and returns merged children sorted by code ascending; non-existent parent returns `404`, existing parent with no children returns `[]`. There is no endpoint returning details of a single unit anymore. Old list endpoints `/api/v1/{p,d,w}/`, `/api/v2/{p,w}/` and ward details `/api/v1/w/{code}`, `/api/v2/w/{code}` are removed and return `404`. Units have `code`, `name`, `full_name`, `type`, `slug`; tree branches additionally have a children array. Parent chains are still queried via `/api/v1/d/{code}/path`, `/api/v1/w/{code}/path`, `/api/v2/w/{code}/path`.
 
-Mọi endpoint danh mục chỉ nhận query `?local=vn|en` (query khác hoặc trùng trả `400`). Bỏ `local` tương đương `local=vn`: giữ nguyên mã, tên và slug. **Giá trị `type` mặc định nay là nhãn tiếng Việt** (ví dụ `Phường` thay vì `ward`), không đổi tên trường JSON. `local=en` trả tên và nhãn loại tiếng Anh, tạo slug từ tên tiếng Anh. Tệp dataset vẫn dùng khóa kỹ thuật như `ward`.
+All directory endpoints accept only query `?local=vn|en` (other or duplicate query returns `400`). Omitting `local` equals `local=vn`: keeps code, name, and slug. The default `type` value is now the **Vietnamese label** (e.g. `Phường` instead of `ward`), without changing JSON field names. `local=en` returns English names and type labels, generating slugs from English names. Dataset files still use technical keys such as `ward`.
 
-Các đường dẫn dùng chung: `/` (phản hồi tương thích, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness cho cả hai danh mục), `/docs` và `/openapi.yaml`.
+Common paths: `/` (compatible response, `data: "VietGeo Api"`), `/health` (liveness), `/ready` (readiness for both directories), `/docs` and `/openapi.yaml`.
 
-[Chuyển đổi địa chỉ có căn cứ](docs/api/conversion.md): `POST /api/cv/old-to-new` và `POST /api/cv/new-to-old` chỉ trả mảng địa chỉ đích cho API gateway (trạng thái ở header `X-Conversion-Status`). Cả hai nhận `local=vn|en` và mã hành chính dạng chuỗi trong body JSON; không tự chọn đích cho xã bị chia.
+[Address conversion with basis](docs/api/conversion.md): `POST /api/cv/old-to-new` and `POST /api/cv/new-to-old` return only an array of target addresses for API gateway (status in header `X-Conversion-Status`). Both accept `local=vn|en` and administrative codes as strings in JSON body; they do not automatically select a target for split wards.
 
-## Cấu hình và vận hành
+## Configuration and operations
 
-- **Log:** terminal `stderr` và `logs/vietgeo-api`; `LOG_LEVEL=trace|debug|info|warn|error`. Access logs có target `vietgeo_api::access`; PowerShell: `Get-Content logs/vietgeo-api -Wait | Select-String 'vietgeo_api::access'`. Tra lỗi theo `X-Request-ID`. Rotation theo `LOG_MAX_SIZE_MB` (mặc định 10 MiB, giữ nguyên dòng cắt ngưỡng), lưu `LOG_MAX_FILES` file tính cả file active; archive có đuôi thời gian. Mỗi process dùng thư mục log riêng. `Ctrl+C`/Unix `SIGTERM` dừng nhận request, drain và flush log.
-- **PostgreSQL:** là nguồn dữ liệu của mọi endpoint danh mục. Giới hạn pool, timeout kết nối lúc khởi động và timeout lấy kết nối từ pool được cấu hình riêng. Nếu không kết nối được lúc khởi động, API thoát; kiểm tra service, host/port, role và `DATABASE_URL`. Với lỗi `FATAL: password authentication failed for user "..."`, kiểm tra mật khẩu và URL-encoding trong `DATABASE_URL`; thử kết nối bằng `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. Nếu DB mất trong khi chạy, `/health` vẫn trả `200` và `/ready` trả `503 NOT_READY`. `/ready` cũng trả `503 NOT_READY` nếu chưa có dữ liệu v1 hoặc v2.
-- **Snapshot danh mục trong RAM:** khi bật cache, tree/children/path của v1/v2 ở cả `vn` và `en` đọc từ snapshot bất biến, không chạy SQL cho từng request. `CATALOG_REFRESH_INTERVAL_MS=1000` gom kiểm tra `MAX(id)` theo từng phiên bản; dữ liệu sau import có thể trễ tối đa khoảng interval cộng thời gian nạp. Đặt interval `0` để kiểm tra generation mỗi request. `CATALOG_CACHE_TTL_SECONDS=300`; đặt `0` để tắt snapshot và đọc trực tiếp PostgreSQL. Không phục vụ snapshot cũ khi lần kiểm tra/nạp DB thất bại; xem [kiến trúc cache](docs/architecture/api.md#đường-đọc-và-hiệu-năng) khi cập nhật SQL trực tiếp hoặc phục hồi DB.
-- **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; một bucket mỗi IP trên mỗi instance. `/health` và `/ready` không tính quota; reverse proxy nên giới hạn quyền gọi `/ready` nếu không cần công khai. Nhiều instance: áp dụng ngân sách toàn cụm tại gateway. `TRUSTED_PROXY_CIDRS` mặc định rỗng; chỉ cấu hình các proxy do mình kiểm soát. Proxy ở biên phải loại bỏ XFF do client gửi và thiết lập IP đã xác thực; proxy nội bộ có thể nối thêm hop của mình. API không tin `CF-Connecting-IP` trực tiếp.
-- **HTTP:** `HTTP_MAX_IN_FLIGHT` giới hạn số request đang xử lý mỗi instance (mặc định 128). Hết slot trả ngay `503 SERVER_BUSY` và `Retry-After: 1`, không xếp hàng. `/health` bỏ qua giới hạn này; `/ready` có bốn slot riêng. `HTTP_REQUEST_TIMEOUT_MS` và `HTTP_MAX_BODY_BYTES` giới hạn xử lý và body. `CORS_ALLOWED_ORIGINS` chỉ nhận danh sách origin HTTP(S) chính xác, không wildcard/credential. Access log không ghi raw query, body hoặc header bí mật.
+- **Logs:** terminal `stderr` and `logs/vietgeo-api`; `LOG_LEVEL=trace|debug|info|warn|error`. Access logs use target `vietgeo_api::access`; PowerShell: `Get-Content logs/vietgeo-api -Wait | Select-String 'vietgeo_api::access'`. Trace errors by `X-Request-ID`. Rotation per `LOG_MAX_SIZE_MB` (default 10 MiB, keeps cutoff line intact), keeps `LOG_MAX_FILES` files including the active file; archives have timestamp suffixes. Each process uses a separate log directory. `Ctrl+C`/Unix `SIGTERM` stops accepting requests, drains, and flushes logs.
+- **PostgreSQL:** is the data source for all directory endpoints. Pool limits, startup connection timeout, and pool acquire timeout are configured separately. If it cannot connect at startup, the API exits; check service, host/port, role, and `DATABASE_URL`. For `FATAL: password authentication failed for user "..."`, check the password and URL encoding in `DATABASE_URL`; try connecting with `psql -h <host> -U <role> -d <database> -c 'SELECT 1'`. If the DB is lost while running, `/health` still returns `200` and `/ready` returns `503 NOT_READY`. `/ready` also returns `503 NOT_READY` if v1 or v2 data is not loaded.
+- **Directory snapshot in RAM:** when cache is enabled, v1/v2 tree/children/path in both `vn` and `en` read from immutable snapshots, not SQL per request. `CATALOG_REFRESH_INTERVAL_MS=1000` batches `MAX(id)` checks per version; data after import may be delayed by up to interval plus load time. Set interval `0` to check generation on every request. `CATALOG_CACHE_TTL_SECONDS=300`; set `0` to disable snapshot and read PostgreSQL directly. Stale snapshots are not served when DB check/load fails; see [cache architecture](docs/architecture/api.md#read-path-and-performance) when updating SQL directly or restoring DB.
+- **Rate limit:** `RATE_LIMIT_REQUESTS_PER_SECOND=10`, `RATE_LIMIT_BURST_SIZE=20`; one bucket per IP per instance. `/health` and `/ready` do not count quota; a reverse proxy should limit access to `/ready` if not public. Multiple instances: apply cluster-wide budget at the gateway. `TRUSTED_PROXY_CIDRS` defaults to empty; configure only proxies you control. Edge proxy must strip client-sent XFF and set authenticated IP; internal proxies may append their own hop. API does not trust `CF-Connecting-IP` directly.
+- **HTTP:** `HTTP_MAX_IN_FLIGHT` limits concurrent requests per instance (default 128). When slots are exhausted, returns `503 SERVER_BUSY` immediately with `Retry-After: 1`, no queuing. `/health` bypasses this limit; `/ready` has four dedicated slots. `HTTP_REQUEST_TIMEOUT_MS` and `HTTP_MAX_BODY_BYTES` limit processing and body. `CORS_ALLOWED_ORIGINS` accepts only exact HTTP(S) origin lists, no wildcard/credentials. Access log does not record raw query, body, or secret headers.
 
-### Xem thống kê cache RAM
+### View RAM cache statistics
 
-Không dùng Redis Insight. Đọc mục `cache` của file giám sát (đường dẫn dưới đây dùng `LOG_DIRECTORY=logs` mặc định):
+Do not use Redis Insight. Read the `cache` section of the monitor file (paths below use default `LOG_DIRECTORY=logs`):
 
 ```powershell
 (Get-Content .\logs\vietgeo-log-health.json -Raw | ConvertFrom-Json).cache | ConvertTo-Json -Depth 3
 ```
 
-Có tổng `hits`, `misses`, `hit_rate_percent` và thống kê theo `v1_tree`, `v2_tree`. File cập nhật khoảng một giây khi counter đổi; số liệu reset theo process khi restart. Tỷ lệ là `null` nếu chưa có lượt tra cache. Request đi thẳng DB hoặc cache bị tắt không tính vào tỷ lệ; xem [quy tắc đếm](docs/architecture/api.md#đường-đọc-và-hiệu-năng).
+Total `hits`, `misses`, `hit_rate_percent`, and per-endpoint stats such as `v1_tree`, `v2_tree`. File updates about one second when counters change; rates reset per process on restart. Rate is `null` if no cache hits yet. Direct DB requests or disabled cache do not count toward the rate; see [counting rules](docs/architecture/api.md#read-path-and-performance).
 
-### Benchmark HTTP
+### HTTP benchmark
 
-Build và chạy binary **release** trên cùng máy/DB cần đo, warm up rồi chạy từng case ở concurrency `1,10,50`. Ví dụ ba lần lặp, mỗi lần 30 giây:
+Build and run the **release** binary on the same machine/DB to measure, warm up, then run each case at concurrency `1,10,50`. Example: three repeats, 30 seconds each:
 
 ```powershell
 $env:BENCH_REPEATS = "3"
 bun run bench http://127.0.0.1:3000 v1-tree-vn v2-tree-vn v1-p-children v1-d-children v2-p-children v2-p-slug-children v2-w-path head-v1-tree
 ```
 
-`bun run bench --list` liệt kê các case. Bỏ URL để dùng `http://127.0.0.1:3000`; bỏ tên case để đo tất cả. Kết quả gồm p50/p95/p99, RPS, số byte body nhận được, lỗi 5xx hoặc lỗi kết nối/đọc body, và lượt 429. Mỗi lượt đo ngừng gửi request mới khi đạt `BENCH_DURATION_MS` (mặc định 30 giây) hoặc `BENCH_MIN_REQUESTS` (mặc định 10.000 lượt gửi); request đang chạy có timeout 15 giây. Khi đo nhanh, giảm hai ngưỡng này và đặt `BENCH_CONCURRENCY=1`, `BENCH_WARMUP_MS=0`. Giữ nguyên rate limit/access log khi đo để đối chiếu production; không so số đo debug với release hoặc với cấu hình DB khác.
+`bun run bench --list` lists cases. Omit URL to use `http://127.0.0.1:3000`; omit case names to measure all. Results include p50/p95/p99, RPS, received body bytes, 5xx or connection/read-body errors, and 429 counts. Each measurement stops sending new requests when `BENCH_DURATION_MS` (default 30 seconds) or `BENCH_MIN_REQUESTS` (default 10,000 sends) is reached; in-flight requests have a 15-second timeout. For quick measurement, lower both thresholds and set `BENCH_CONCURRENCY=1`, `BENCH_WARMUP_MS=0`. Keep rate limit/access log enabled during measurement for production comparison; do not compare debug numbers with release or with different DB configurations.
 
-### Trước khi mở public
+### Before going public
 
-Compose VPS không cấu hình ingress. Giữ HTTP ở loopback hoặc trên mạng riêng có firewall. Nếu mở Internet, dùng TLS và giới hạn kết nối/timeout ở ingress do bạn quản lý; proxy phải đặt lại `X-Forwarded-For` nếu dùng IP client để tính quota.
+VPS Compose does not configure ingress. Keep HTTP on loopback or a private network with firewall. If opening to the Internet, use TLS and limit connections/timeouts at ingress you manage; the proxy must rewrite `X-Forwarded-For` if using client IP for quota.
 
-Giữ PostgreSQL ở mạng riêng. Với nhiều replica, giữ tổng `số replica × DATABASE_MAX_CONNECTIONS` dưới ngân sách kết nối DB sau khi trừ phần dành cho nhập dữ liệu và quản trị. Giữ rate limit ứng dụng; chỉ thêm quota toàn cụm khi đã chọn nơi áp quota và xác minh IP thật.
+Keep PostgreSQL on a private network. With multiple replicas, keep total `replicas × DATABASE_MAX_CONNECTIONS` under the DB connection budget after reserving connections for data import and administration. Keep application rate limits; add cluster-wide quota only after choosing where to apply it and verifying real IP.
 
-Đo p95/p99, tỷ lệ `429`/`503`/`504`, acquire pool và tải PostgreSQL với hỗn hợp tra mã, tìm tên và tải cây. Không tăng đồng thời chỉ để giảm `503` nếu p99/acquire đang tăng. Cảnh báo khi `logs/vietgeo-log-health.json` không cập nhật quá 20 s, `queue_full`, `io_errors` hoặc `lost` tăng. `queue_full` nghĩa là producer đã phải chờ, **không** có nghĩa mất log. Chỉ số riêng cho mỗi sink và reset theo PID. Giữ ngân sách shutdown hữu hạn ở supervisor; khi sink treo hoặc process bị kill không thể bảo đảm flush. Chỉ tắt access log ở origin khi đã quyết định ingress có đủ dữ kiện thay thế.
+Measure p95/p99, `429`/`503`/`504` rates, pool acquire, and PostgreSQL load with mixed code lookup, name search, and tree loading. Do not increase concurrency solely to reduce `503` if p99/acquire is rising. Warn when `logs/vietgeo-log-health.json` stops updating for over 20 seconds, `queue_full`, `io_errors`, or `lost` increases. `queue_full` means the producer had to wait, **not** log loss. Metrics are per sink and reset per PID. Keep finite shutdown budget at the supervisor; if a sink hangs or the process is killed, flush cannot be guaranteed. Disable access log at origin only after deciding ingress has sufficient alternative data.
 
-Xem [báo cáo rehearsal production readiness](docs/production-readiness.md) để tham khảo số đo và các giới hạn chưa kiểm chứng trên VPS thực tế.
+See the [production readiness rehearsal report](docs/production-readiness.md) for measurements and unverified limits on real VPS.
 
-## Kiểm tra
+## Tests
 
 ```sh
 bun run fmt:check
@@ -334,28 +344,27 @@ bun run lint
 bun run test
 ```
 
-Acceptance test PostgreSQL dùng **database mới, riêng biệt**, tên `vietgeo_verify`, trên một IP loopback tường minh. Tạo thư mục tạm bên ngoài repo, cấu hình `VIETGEO_TEST_DATABASE_URL` và `VIETGEO_TEST_SCRATCH`. Không dùng database project. Chạy:
+Acceptance tests use a **new, separate** PostgreSQL database named `vietgeo_verify`, on an explicit loopback IP. Create a scratch directory **outside the repo**, configure `VIETGEO_TEST_DATABASE_URL` and `VIETGEO_TEST_SCRATCH`. Do not use the project database. Run:
 
 ```sh
 cargo test --locked --test postgres_dataset -- --ignored --test-threads=1 --nocapture
 ```
 
-## Cấu trúc
+## Project structure
 
-- `src/modules/`: `router.rs` ghép API danh mục (`catalog/`), chuyển đổi (`conversion/`), trạng thái (`health/`) và tài liệu (`documentation/`).
-- `src/server.rs`, `config/`, `database/`, `logging/`: vòng đời tiến trình, cấu hình, kết nối và quan sát.
-- `src/middleware/`, `response/`: chính sách HTTP và phản hồi lỗi dùng chung.
-- `src/bin/`, `scripts/`: lệnh vận hành, nhập/xuất, đồng bộ Postman và benchmark.
-- `migrations/`: toàn bộ lịch sử SQLx, gồm cả cấu trúc và dữ liệu ban đầu. Không đổi tiền tố phiên bản hoặc nội dung SQL đã áp dụng.
-- `tests/postgres_dataset/`: các kịch bản acceptance, chạy qua `tests/postgres_dataset.rs`.
+- `src/modules/`: `router.rs` assembles directory API (`catalog/`), conversion (`conversion/`), status (`health/`), and documentation (`documentation/`).
+- `src/server.rs`, `config/`, `database/`, `logging/`: process lifecycle, configuration, connection, and observability.
+- `src/middleware/`, `response/`: shared HTTP policy and error responses.
+- `src/bin/`, `scripts/`: operational commands, import/export, Postman sync, and benchmarking.
+- `migrations/`: complete SQLx history, including structure and initial data. Do not change version prefixes or contents of applied SQL.
+- `tests/postgres_dataset/`: acceptance scenarios, run via `tests/postgres_dataset.rs`.
 
-Xem [bản đồ vị trí cần sửa theo từng chức năng](docs/architecture/api.md#sửa-api-ở-đâu).
+See [where to edit code per feature](docs/architecture/api.md#where-to-edit-api).
 
-## Giấy phép dữ liệu
+## Data license
 
 ### V2 — Địa Chỉ Việt (CC BY 4.0)
 
-Nguồn dữ liệu gốc: [Dữ liệu mở đơn vị hành chính Việt Nam – Địa Chỉ Việt](https://diachiviet.com/du-lieu-mo/), [bản phân phối](https://github.com/HuyChuong/vietnam-administrative-units), cấp phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). VietGeo chuẩn hóa dữ liệu, đối chiếu tên và trích dẫn với [danh mục của Cục Thống kê](https://danhmuchanhchinh.nso.gov.vn/Default.aspx), rồi nhập dữ liệu vào PostgreSQL. Việc ghi nhận nguồn không ngụ ý nhà cung cấp chứng thực VietGeo.
+Original source: [Vietnam Open Administrative Unit Data – Địa Chỉ Việt](https://diachiviet.com/du-lieu-mo/), [distribution](https://github.com/HuyChuong/vietnam-administrative-units), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). VietGeo normalizes data, cross-checks names and citations with the [General Statistics Office directory](https://danhmuchanhchinh.nso.gov.vn/Default.aspx), then loads data into PostgreSQL. Citing the source does not imply the provider endorses VietGeo.
 
-Văn bản quy phạm pháp luật và văn bản hành chính không thuộc đối tượng bảo hộ quyền tác giả (Điều 15 Luật Sở hữu trí tuệ).
-
+Legal normative texts and administrative documents are not subject to copyright protection (Article 15 of the Law on Intellectual Property).
