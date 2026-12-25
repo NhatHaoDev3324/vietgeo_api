@@ -4,7 +4,7 @@ import type {
   ConversionOptions,
   NewAddressRequest,
   OldAddressRequest,
-} from './types';
+} from "./types";
 
 /** Xây dựng body cho endpoint /api/cv/old-to-new (V1 → V2). */
 export function buildOldToNew(
@@ -30,9 +30,10 @@ export function buildNewToOld(
 }
 
 /** Chuẩn hóa tùy chọn chuyển đổi, ném lỗi nếu from/to không hợp lệ hoặc bằng nhau. */
-export function resolveConversionOptions(
-  options: ConversionOptions,
-): { from: 'v1' | 'v2'; to: 'v1' | 'v2' } {
+export function resolveConversionOptions(options: ConversionOptions): {
+  from: "v1" | "v2";
+  to: "v1" | "v2";
+} {
   if (options.from === options.to) {
     throw new Error(
       `Cannot convert from ${options.from} to ${options.to}: versions must differ`,

@@ -33,7 +33,7 @@ export class GeoCache {
 
   /** Khóa cache được chuẩn hóa. */
   private key(path: string, local?: string): string {
-    return `${local ?? 'vn'}:${path}`;
+    return `${local ?? "vn"}:${path}`;
   }
 
   /** Lấy dữ liệu từ cache nếu còn hiệu lực. */

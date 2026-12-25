@@ -5,7 +5,7 @@
  * They are hand-maintained to match the backend contract. Do not drift.
  */
 
-export type Locale = 'vn' | 'en';
+export type Locale = "vn" | "en";
 
 /** Mã tỉnh 2 chữ số ASCII, giữ số 0 đầu. */
 export type ProvinceCode = string;
@@ -22,7 +22,7 @@ export type WardCode = string;
  * - no_mapping: không có chứng cứ
  * - incomplete: có căn cứ nhưng một phần kết quả không thể xác minh
  */
-export type ConversionStatus = 'mapped' | 'no_mapping' | 'incomplete';
+export type ConversionStatus = "mapped" | "no_mapping" | "incomplete";
 
 /**
  * Trường cơ bản của một đơn vị hành chính.
@@ -103,17 +103,17 @@ export interface NewAddressRequest {
 }
 
 /** Phiên bản dữ liệu được hỗ trợ. */
-export type ApiVersion = 'v1' | 'v2';
+export type ApiVersion = "v1" | "v2";
 
 /** Cây tỉnh được bao bọc với phiên bản, tránh union type khó xử lý. */
 export type ProvinceTree =
-  | { version: 'v1'; data: ProvinceBranchV1[] }
-  | { version: 'v2'; data: ProvinceBranchV2[] };
+  | { version: "v1"; data: ProvinceBranchV1[] }
+  | { version: "v2"; data: ProvinceBranchV2[] };
 
 /** Kết quả lấy cấp con (huyện V1 / xã V2), bao bọc phiên bản. */
 export type ChildrenResult =
-  | { version: 'v1'; data: DistrictBranchV1[] }
-  | { version: 'v2'; data: WardUnit[] };
+  | { version: "v1"; data: DistrictBranchV1[] }
+  | { version: "v2"; data: WardUnit[] };
 
 /** Kết quả tìm kiếm địa giới (trả về từ geo.search). */
 export interface UnitMatch {
@@ -128,17 +128,17 @@ export interface UnitMatch {
   /** Slug của đơn vị. */
   slug: string;
   /** Cấp hành chính: "province", "district", "ward". */
-  level: 'province' | 'district' | 'ward';
+  level: "province" | "district" | "ward";
   /** Phiên bản dữ liệu: "v1" hoặc "v2". */
-  version: 'v1' | 'v2';
+  version: "v1" | "v2";
 }
 
 /** Tùy chọn chuyển đổi địa chỉ V1↔V2. */
 export interface ConversionOptions {
   /** Phiên bản nguồn: "v1" hoặc "v2". */
-  from: 'v1' | 'v2';
+  from: "v1" | "v2";
   /** Phiên bản đích: "v1" hoặc "v2". */
-  to: 'v1' | 'v2';
+  to: "v1" | "v2";
 }
 
 /**
@@ -154,34 +154,34 @@ export interface ErrorEnvelope {
 
 /** Lỗi validation chi tiết. */
 export interface ValidationError extends ErrorEnvelope {
-  code: 'VALIDATION_ERROR';
-  message: 'Invalid input data';
+  code: "VALIDATION_ERROR";
+  message: "Invalid input data";
   errors: Record<string, string[]>;
 }
 
 /** Thành công envelope (dùng cho /, /health, /ready). */
 export interface SuccessEnvelope<T> {
   success: true;
-  code: 'SUCCESS';
-  message: 'Request succeeded';
+  code: "SUCCESS";
+  message: "Request succeeded";
   data: T;
 }
 
 /** Response của /health. */
 export interface HealthResponse {
-  status: 'ok';
+  status: "ok";
   version: string;
 }
 
 /** Response của /ready. */
 export interface ReadyResponse {
-  status: 'ready';
+  status: "ready";
   version: string;
 }
 
 /** Response của /. */
 export interface HomeResponse {
-  data: 'VietGeo Api';
+  data: "VietGeo Api";
 }
 
 /** Cấu hình tạo VietGeo. */
@@ -193,7 +193,7 @@ export interface VietGeoConfig {
   /** Thời gian chờ request tính bằng milliseconds. Mặc định 10_000. */
   timeoutMs?: number;
   /** Ngôn ngữ phản hồi: "vn" hoặc "en". Mặc định "vn". */
-  local?: 'vn' | 'en';
+  local?: "vn" | "en";
   /** Bật/tắt cache trong bộ nhớ. Mặc định true. */
   cache?: boolean;
   /** Thời gian cache tính bằng giây. 0 = không hết hạn. Mặc định 0. */

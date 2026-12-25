@@ -5,7 +5,7 @@
  * status, backend business code, and optional validation errors.
  */
 
-import type { VietGeoErrorOptions } from './types';
+import type { VietGeoErrorOptions } from "./types";
 
 export class VietGeoError extends Error {
   readonly status: number;
@@ -17,7 +17,7 @@ export class VietGeoError extends Error {
 
   constructor(options: VietGeoErrorOptions) {
     super(options.message);
-    this.name = 'VietGeoError';
+    this.name = "VietGeoError";
     this.status = options.status;
     this.code = options.code;
     this.errors = options.errors;
@@ -39,25 +39,34 @@ export class VietGeoError extends Error {
 }
 
 export class VietGeoValidationError extends VietGeoError {
-  constructor(options: Omit<VietGeoErrorOptions, 'code'> & { code: 'VALIDATION_ERROR' }) {
+  constructor(
+    options: Omit<VietGeoErrorOptions, "code"> & { code: "VALIDATION_ERROR" },
+  ) {
     super(options);
-    this.name = 'VietGeoValidationError';
+    this.name = "VietGeoValidationError";
   }
 }
 
 export class VietGeoNotFoundError extends VietGeoError {
-  constructor(options: Omit<VietGeoErrorOptions, 'code'> & { code: 'NOT_FOUND' }) {
+  constructor(
+    options: Omit<VietGeoErrorOptions, "code"> & { code: "NOT_FOUND" },
+  ) {
     super(options);
-    this.name = 'VietGeoNotFoundError';
+    this.name = "VietGeoNotFoundError";
   }
 }
 
 export class VietGeoRateLimitedError extends VietGeoError {
   readonly retryAfter?: number;
 
-  constructor(options: Omit<VietGeoErrorOptions, 'code'> & { code: 'RATE_LIMITED'; retryAfter?: number }) {
+  constructor(
+    options: Omit<VietGeoErrorOptions, "code"> & {
+      code: "RATE_LIMITED";
+      retryAfter?: number;
+    },
+  ) {
     super(options);
-    this.name = 'VietGeoRateLimitedError';
+    this.name = "VietGeoRateLimitedError";
     this.retryAfter = options.retryAfter;
   }
 }
@@ -65,24 +74,35 @@ export class VietGeoRateLimitedError extends VietGeoError {
 export class VietGeoServerBusyError extends VietGeoError {
   readonly retryAfter?: number;
 
-  constructor(options: Omit<VietGeoErrorOptions, 'code'> & { code: 'SERVER_BUSY'; retryAfter?: number }) {
+  constructor(
+    options: Omit<VietGeoErrorOptions, "code"> & {
+      code: "SERVER_BUSY";
+      retryAfter?: number;
+    },
+  ) {
     super(options);
-    this.name = 'VietGeoServerBusyError';
+    this.name = "VietGeoServerBusyError";
     this.retryAfter = options.retryAfter;
   }
 }
 
 export class VietGeoDatasetUnavailableError extends VietGeoError {
-  constructor(options: Omit<VietGeoErrorOptions, 'code'> & { code: 'DATASET_UNAVAILABLE' }) {
+  constructor(
+    options: Omit<VietGeoErrorOptions, "code"> & {
+      code: "DATASET_UNAVAILABLE";
+    },
+  ) {
     super(options);
-    this.name = 'VietGeoDatasetUnavailableError';
+    this.name = "VietGeoDatasetUnavailableError";
   }
 }
 
 export class VietGeoNotSupportedError extends VietGeoError {
-  constructor(options: Omit<VietGeoErrorOptions, 'code'> & { code: 'NOT_SUPPORTED' }) {
+  constructor(
+    options: Omit<VietGeoErrorOptions, "code"> & { code: "NOT_SUPPORTED" },
+  ) {
     super(options);
-    this.name = 'VietGeoNotSupportedError';
+    this.name = "VietGeoNotSupportedError";
   }
 }
 
@@ -93,45 +113,62 @@ export class VietGeoNetworkError extends Error {
 
   constructor(message: string, cause: unknown, url: string) {
     super(message);
-    this.name = 'VietGeoNetworkError';
+    this.name = "VietGeoNetworkError";
     this.cause = cause;
     this.url = url;
   }
 }
 
 export function isVietGeoError(error: unknown): error is VietGeoError {
-  return error instanceof VietGeoError || (error as { isVietGeoError?: boolean })?.isVietGeoError === true;
+  return (
+    error instanceof VietGeoError ||
+    (error as { isVietGeoError?: boolean })?.isVietGeoError === true
+  );
 }
 
-export function isVietGeoNetworkError(error: unknown): error is VietGeoNetworkError {
+export function isVietGeoNetworkError(
+  error: unknown,
+): error is VietGeoNetworkError {
   return error instanceof VietGeoNetworkError;
 }
 
 export function createVietGeoError(options: VietGeoErrorOptions): VietGeoError {
   switch (options.code) {
-    case 'VALIDATION_ERROR':
+    case "VALIDATION_ERROR":
       return new VietGeoValidationError(
-        options as Omit<VietGeoErrorOptions, 'code'> & { code: 'VALIDATION_ERROR' },
+        options as Omit<VietGeoErrorOptions, "code"> & {
+          code: "VALIDATION_ERROR";
+        },
       );
-    case 'NOT_FOUND':
+    case "NOT_FOUND":
       return new VietGeoNotFoundError(
-        options as Omit<VietGeoErrorOptions, 'code'> & { code: 'NOT_FOUND' },
+        options as Omit<VietGeoErrorOptions, "code"> & { code: "NOT_FOUND" },
       );
-    case 'RATE_LIMITED':
+    case "RATE_LIMITED":
       return new VietGeoRateLimitedError(
-        options as Omit<VietGeoErrorOptions, 'code'> & { code: 'RATE_LIMITED'; retryAfter?: number },
+        options as Omit<VietGeoErrorOptions, "code"> & {
+          code: "RATE_LIMITED";
+          retryAfter?: number;
+        },
       );
-    case 'SERVER_BUSY':
+    case "SERVER_BUSY":
       return new VietGeoServerBusyError(
-        options as Omit<VietGeoErrorOptions, 'code'> & { code: 'SERVER_BUSY'; retryAfter?: number },
+        options as Omit<VietGeoErrorOptions, "code"> & {
+          code: "SERVER_BUSY";
+          retryAfter?: number;
+        },
       );
-    case 'DATASET_UNAVAILABLE':
+    case "DATASET_UNAVAILABLE":
       return new VietGeoDatasetUnavailableError(
-        options as Omit<VietGeoErrorOptions, 'code'> & { code: 'DATASET_UNAVAILABLE' },
+        options as Omit<VietGeoErrorOptions, "code"> & {
+          code: "DATASET_UNAVAILABLE";
+        },
       );
-    case 'NOT_SUPPORTED':
+    case "NOT_SUPPORTED":
       return new VietGeoNotSupportedError(
-        options as Omit<VietGeoErrorOptions, 'code'> & { code: 'NOT_SUPPORTED' },
+        options as Omit<VietGeoErrorOptions, "code"> & {
+          code: "NOT_SUPPORTED";
+        },
       );
     default:
       return new VietGeoError(options);

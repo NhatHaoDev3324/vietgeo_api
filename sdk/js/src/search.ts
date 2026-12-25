@@ -1,12 +1,12 @@
 /** Tìm kiếm địa giới phía client trên dữ liệu đã cache. */
 
-import type { UnitMatch } from './types';
+import type { UnitMatch } from "./types";
 import type {
   DistrictBranchV1,
   ProvinceBranchV1,
   ProvinceBranchV2,
   WardUnit,
-} from './types';
+} from "./types";
 
 type UnitNode = {
   code: string;
@@ -14,16 +14,16 @@ type UnitNode = {
   full_name: string;
   type: string;
   slug: string;
-  level: 'province' | 'district' | 'ward';
-  version: 'v1' | 'v2';
+  level: "province" | "district" | "ward";
+  version: "v1" | "v2";
   children?: UnitNode[];
 };
 
 /** Chuẩn hóa đơn vị từ các kiểu phản hồi backend thành UnitNode. */
 function normalizeUnit(
   unit: ProvinceBranchV1 | DistrictBranchV1 | WardUnit,
-  level: 'province' | 'district' | 'ward',
-  version: 'v1' | 'v2',
+  level: "province" | "district" | "ward",
+  version: "v1" | "v2",
 ): UnitNode {
   return {
     code: unit.code,
@@ -33,37 +33,38 @@ function normalizeUnit(
     slug: unit.slug,
     level,
     version,
-    children: 'districts' in unit && unit.districts
-      ? (unit.districts as DistrictBranchV1[]).map((d) =>
-          normalizeUnit(d, 'district', version),
-        )
-      : 'wards' in unit && unit.wards
-        ? (unit.wards as WardUnit[]).map((w) =>
-            normalizeUnit(w, 'ward', version),
+    children:
+      "districts" in unit && unit.districts
+        ? (unit.districts as DistrictBranchV1[]).map((d) =>
+            normalizeUnit(d, "district", version),
           )
-        : undefined,
+        : "wards" in unit && unit.wards
+          ? (unit.wards as WardUnit[]).map((w) =>
+              normalizeUnit(w, "ward", version),
+            )
+          : undefined,
   };
 }
 
 /** Trích xuất tất cả đơn vị từ cây dữ liệu thành danh sách phẳng. */
 function flattenUnits(
   data: ProvinceBranchV1[] | ProvinceBranchV2[],
-  version: 'v1' | 'v2',
+  version: "v1" | "v2",
 ): UnitNode[] {
   const result: UnitNode[] = [];
 
   for (const province of data) {
-    const p = normalizeUnit(province, 'province', version);
+    const p = normalizeUnit(province, "province", version);
     result.push(p);
 
-    if (version === 'v1') {
+    if (version === "v1") {
       const v1Province = province as ProvinceBranchV1;
       if (v1Province.districts) {
         for (const district of v1Province.districts) {
-          result.push(normalizeUnit(district, 'district', version));
+          result.push(normalizeUnit(district, "district", version));
           if (district.wards) {
             for (const ward of district.wards) {
-              result.push(normalizeUnit(ward, 'ward', version));
+              result.push(normalizeUnit(ward, "ward", version));
             }
           }
         }
@@ -72,7 +73,7 @@ function flattenUnits(
       const v2Province = province as ProvinceBranchV2;
       if (v2Province.wards) {
         for (const ward of v2Province.wards) {
-          result.push(normalizeUnit(ward, 'ward', version));
+          result.push(normalizeUnit(ward, "ward", version));
         }
       }
     }
@@ -86,13 +87,13 @@ function matches(text: string, keyword: string): boolean {
   const normalize = (s: string) =>
     s
       .toLowerCase()
-      .replace(/à|á|ạ|ả|ã|â|ầ|ấ|ậ|ẩ|ẫ|ă|ằ|ắ|ặ|ẳ|ẵ/g, 'a')
-      .replace(/è|é|ẹ|ẻ|ẽ|ê|ề|ế|ệ|ể|ễ/g, 'e')
-      .replace(/ì|í|ị|ỉ|ĩ/g, 'i')
-      .replace(/ò|ó|ọ|ỏ|õ|ô|ồ|ố|ộ|ổ|ỗ|ơ|ờ|ớ|ợ|ở|ỡ/g, 'o')
-      .replace(/ù|ú|ụ|ủ|ũ|ư|ừ|ứ|ự|ử|ữ/g, 'u')
-      .replace(/ỳ|ý|ỵ|ỷ|ỹ/g, 'y')
-      .replace(/đ/g, 'd');
+      .replace(/à|á|ạ|ả|ã|â|ầ|ấ|ậ|ẩ|ẫ|ă|ằ|ắ|ặ|ẳ|ẵ/g, "a")
+      .replace(/è|é|ẹ|ẻ|ẽ|ê|ề|ế|ệ|ể|ễ/g, "e")
+      .replace(/ì|í|ị|ỉ|ĩ/g, "i")
+      .replace(/ò|ó|ọ|ỏ|õ|ô|ồ|ố|ộ|ổ|ỗ|ơ|ờ|ớ|ợ|ở|ỡ/g, "o")
+      .replace(/ù|ú|ụ|ủ|ũ|ư|ừ|ứ|ự|ử|ữ/g, "u")
+      .replace(/ỳ|ý|ỵ|ỷ|ỹ/g, "y")
+      .replace(/đ/g, "d");
 
   const nText = normalize(text);
   const nKeyword = normalize(keyword);
@@ -107,7 +108,7 @@ function matches(text: string, keyword: string): boolean {
 export function searchUnits(
   data: ProvinceBranchV1[] | ProvinceBranchV2[],
   keyword: string,
-  version: 'v1' | 'v2',
+  version: "v1" | "v2",
 ): UnitMatch[] {
   if (!keyword || keyword.trim().length === 0) return [];
 
@@ -140,7 +141,7 @@ export function searchUnits(
     const aExact = a.code === kw ? 0 : 1;
     const bExact = b.code === kw ? 0 : 1;
     if (aExact !== bExact) return aExact - bExact;
-    return a.name.localeCompare(b.name, 'vi');
+    return a.name.localeCompare(b.name, "vi");
   });
 
   return results;
@@ -153,7 +154,7 @@ export function searchUnits(
 export function getUnitByCode(
   data: ProvinceBranchV1[] | ProvinceBranchV2[],
   code: string,
-  version: 'v1' | 'v2',
+  version: "v1" | "v2",
 ): UnitMatch | null {
   const units = flattenUnits(data, version);
   const found = units.find((u) => u.code === code);
