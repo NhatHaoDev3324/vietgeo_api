@@ -2,10 +2,11 @@
 name = "vietgeo"
 version = "0.7.1"
 edition = "2024"
+authors = ["NhatHaoDev3324"]
 description = "VietGeo Public API client SDK for Rust"
 license = "MIT"
 repository = "https://github.com/NhatHaoDev3324/vietgeo_api"
-documentation = "https://docs.rs/vietgeo"
+documentation = "https://vietgeo.nhathaodev.com/docs"
 readme = "README.md"
 keywords = ["vietgeo", "vietnam", "administrative-units", "api-client", "sdk"]
 categories = ["api-bindings", "web-programming::http-client"]
