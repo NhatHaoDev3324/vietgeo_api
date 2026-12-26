@@ -1,6 +1,6 @@
 [package]
 name = "vietgeo"
-version = "0.7.1"
+version = "0.8.0"
 edition = "2024"
 authors = ["NhatHaoDev3324"]
 description = "Offline VietGeo SDK for Vietnamese administrative catalogs and address conversion"

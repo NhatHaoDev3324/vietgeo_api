@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/NhatHaoDev3324/vietgeo_api/compare/v0.7.1...v0.8.0) - 2026-12-26
+
+### Added
+
+- *(sdk-js)* [**breaking**] replace the HTTP client with offline lookups
+- *(sdk-data)* embed offline catalog snapshots
+
+### Other
+
+- *(sdk)* centralize data and release commands
+- *(sdk)* add Rust publish script
+- *(sdk)* add JavaScript SDK author metadata
+- *(sdk)* verify JS package before publishing
+- *(sdk)* add npm publish script
+
 ## [0.7.1](https://github.com/NhatHaoDev3324/vietgeo_api/compare/v0.7.0...v0.7.1) - 2026-12-26
 
 ### Fixed
