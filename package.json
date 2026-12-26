@@ -7,6 +7,21 @@
     "ready": "bun --env-file=.env scripts/read-api.js",
     "migrate": "cargo run --locked --bin migrate_database -- migrations",
     "dataset:export": "cargo run --locked --bin catalog_data -- export",
+    "dataset:import": "cargo run --locked --bin catalog_data -- import-all",
+    "sdk:data:build": "python scripts/build-offline-sdk-data.py",
+    "sdk:data:test": "python scripts/test_offline_sdk_data.py",
+    "sdk:js:check": "npm --prefix sdk/js run prepublishOnly",
+    "sdk:js:pack": "cd sdk/js && npm pack --dry-run",
+    "sdk:rust:fmt": "cargo fmt --manifest-path sdk/rust/Cargo.toml --all -- --check",
+    "sdk:rust:lint": "cargo clippy --locked --all-targets --all-features --manifest-path sdk/rust/Cargo.toml -- -D warnings",
+    "sdk:rust:test": "cargo test --locked --all-features --manifest-path sdk/rust/Cargo.toml",
+    "sdk:rust:build": "cargo build --locked --release --manifest-path sdk/rust/Cargo.toml",
+    "sdk:rust:check": "bun run sdk:rust:fmt && bun run sdk:rust:lint && bun run sdk:rust:test && bun run sdk:rust:build",
+    "sdk:rust:package": "cargo package --allow-dirty --manifest-path sdk/rust/Cargo.toml",
+    "sdk:version:check": "python scripts/sync-sdk-version.py --check",
+    "sdk:version:sync": "python scripts/sync-sdk-version.py",
+    "sdk:check": "bun run sdk:data:test && bun run sdk:js:check && bun run sdk:rust:check && bun run sdk:version:check",
+    "sdk:package": "bun run sdk:js:pack && bun run sdk:rust:package",
     "check": "cargo check --locked --all-targets --target-dir target/check",
     "fmt:check": "cargo fmt --all -- --check",
     "lint": "cargo clippy --locked --all-targets --all-features -- -D warnings",
@@ -17,6 +32,6 @@
     "postman:sync": "bun --env-file=.env scripts/sync-postman.js",
     "postman:watch": "bun --env-file=.env scripts/sync-postman.js --watch",
     "sdk:js:pub": "cd sdk/js && npm publish",
-    "sdk:rs:pub": "cd sdk/rust && cargo publish --locked"
+    "sdk:rs:pub": "cargo publish --locked --manifest-path sdk/rust/Cargo.toml"
   }
 }
