@@ -49,20 +49,21 @@ Every method accepts an optional final `local?: "vn" | "en"`. Omit it to use the
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local?)` | `GET /api/v1/` | `ProvinceV1[]` |
-| `getProvince(local?)` | `GET /api/v1/` | `ProvinceV1[]` (alias of `tree`) |
-| `getDistrict(code, local?)` | `GET /api/v1/p/{code}` | `DistrictV1[]` |
-| `getWard(code, local?)` | `GET /api/v1/w/{code}/path` | `AddressPathV1[]` |
-| `getDistrictPath(code, local?)` | `GET /api/v1/d/{code}/path` | `DistrictPathV1[]` |
-| `getWardPath(code, local?)` | `GET /api/v1/w/{code}/path` | `AddressPathV1[]` |
+| `tree(local?)` | `GET /api/v1` | `ProvinceV1[]` |
+| `getProvince(local?)` | `GET /api/v1/p` | `ProvinceUnit[]` |
+| `getDistrict(province, local?)` | `GET /api/v1/d/{code}` | `DistrictUnit[]` |
+| `getWard(district, local?)` | `GET /api/v1/w/{code}` | `WardUnit[]` |
+| `getDistrictPath(code, local?)` | `GET /api/v1/d/{code}/path` | `DistrictPathV1` |
+| `getWardPath(code, local?)` | `GET /api/v1/w/{code}/path` | `AddressPathV1` |
 | `convertV1ToV2(body, local?)` | `POST /api/cv/old-to-new` | `ConversionAddress[]` |
 
 ```ts
 const v1 = new VietGeoV1();
 
 const tree = await v1.tree("vn");
-const districts = await v1.getDistrict("01");
-const wardPath = await v1.getWard("00016");
+const provinces = await v1.getProvince();
+const wards = await v1.getWard("001");
+const wardPath = await v1.getWardPath("00016");
 const districtPath = await v1.getDistrictPath("001");
 
 const targets = await v1.convertV1ToV2({
@@ -72,23 +73,24 @@ const targets = await v1.convertV1ToV2({
 });
 ```
 
-`convertV1ToV2` requires all of `province_code`, `district_code`, and `ward_code`.
+`convertV1ToV2` chỉ yêu cầu `province_code`; `district_code` và `ward_code` là tùy chọn. Có thể gửi mã xã mà không gửi mã huyện.
 
 ## VietGeoV2
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local?)` | `GET /api/v2/` | `ProvinceV2[]` |
-| `getProvince(local?)` | `GET /api/v2/` | `ProvinceV2[]` (alias of `tree`) |
-| `getWard(code, local?)` | `GET /api/v2/p/{code}` | `WardUnit[]` |
-| `getWardPath(code, local?)` | `GET /api/v2/w/{code}/path` | `AddressPathV2[]` |
+| `tree(local?)` | `GET /api/v2` | `ProvinceV2[]` |
+| `getProvince(local?)` | `GET /api/v2/p` | `ProvinceUnit[]` |
+| `getWard(province, local?)` | `GET /api/v2/w/{code}` | `WardUnit[]` |
+| `getWardPath(code, local?)` | `GET /api/v2/w/{code}/path` | `AddressPathV2` |
 | `convertV2ToV1(body, local?)` | `POST /api/cv/new-to-old` | `ConversionAddress[]` |
 
 ```ts
 const v2 = new VietGeoV2();
 
 const tree = await v2.tree("en");
-const wards = await v2.getWard("79");
+const provinces = await v2.getProvince("en");
+const wards = tree.find((province) => province.code === "79")?.wards;
 const path = await v2.getWardPath("26734");
 
 const back = await v2.convertV2ToV1({
@@ -96,6 +98,8 @@ const back = await v2.convertV2ToV1({
   ward_code: "26734",
 });
 ```
+
+Nếu đang nâng cấp SDK: `getProvince()` trả tỉnh phẳng. `v1.getDistrict()` nhận mã hoặc slug tỉnh; `v1.getWard()` nhận mã hoặc slug huyện và gọi `/api/v1/w/{code}` thay cho `/api/v1/d/{code}` trước đây. `v2.getWard()` nhận mã hoặc slug tỉnh. Dùng `getWardPath()` để lấy chuỗi cha theo mã xã.
 
 ## Main types
 
@@ -119,7 +123,7 @@ interface ProvinceV2 extends UnitFields {
 interface AddressPathV1 {
   province: ProvinceUnit;
   district: DistrictUnit;
-  ward?: WardUnit;
+  ward: WardUnit;
 }
 
 interface DistrictPathV1 {
@@ -173,7 +177,7 @@ import {
 } from "vietgeo";
 
 try {
-  await v1.getDistrict("01");
+  await v1.getWard("001");
 } catch (error) {
   if (error instanceof VietGeoNetworkError) {
     // Network failure or timeout

@@ -37,15 +37,24 @@ pub(super) async fn tree<V: Version>(
     Ok(json.into_response_with(accept.0))
 }
 
-pub(super) async fn children<V: Version, const PARENT_LEVEL: i16, const CHILD_LEVEL: i16>(
+pub(super) async fn provinces<V: Version>(
+    State(state): State<ApiState>,
+    ApiQuery(query): ApiQuery<LocaleQuery>,
+    accept: AcceptEncoding,
+) -> Result<Response, ApiError> {
+    let locale = parse_locale(query.local.as_deref())?;
+    let json = service::provinces(&state, V::CATALOG, locale).await?;
+    Ok(json.into_response_with(accept.0))
+}
+
+pub(super) async fn children<V: Version, const PARENT: i16, const CHILD: i16>(
     State(state): State<ApiState>,
     ApiPath(code): ApiPath<String>,
     ApiQuery(query): ApiQuery<LocaleQuery>,
     accept: AcceptEncoding,
 ) -> Result<Response, ApiError> {
     let locale = parse_locale(query.local.as_deref())?;
-    let json =
-        service::children(&state, V::CATALOG, &code, PARENT_LEVEL, CHILD_LEVEL, locale).await?;
+    let json = service::children(&state, V::CATALOG, &code, PARENT, CHILD, locale).await?;
     Ok(json.into_response_with(accept.0))
 }
 

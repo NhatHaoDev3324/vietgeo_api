@@ -24,42 +24,57 @@ beforeEach(() => {
 });
 
 describe("VietGeoV1", () => {
-  it("fetches full tree via tree and getProvince", async () => {
+  it("uses separate URLs for the tree and the flat province list", async () => {
     const v1 = new VietGeoV1();
     await v1.tree("vn");
     await v1.getProvince("en");
     expect(mockFetch).toHaveBeenNthCalledWith(
       1,
-      "https://vietgeo.nhathaodev.com/api/v1/?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1?local=vn",
       expect.anything(),
     );
     expect(mockFetch).toHaveBeenNthCalledWith(
       2,
-      "https://vietgeo.nhathaodev.com/api/v1/?local=en",
+      "https://vietgeo.nhathaodev.com/api/v1/p?local=en",
       expect.anything(),
     );
   });
 
-  it("fetches districts via getDistrict", async () => {
+  it("fetches districts under a province via getDistrict", async () => {
     const v1 = new VietGeoV1();
-    await v1.getDistrict("01", "vn");
+    await v1.getDistrict("01", "en");
     expect(mockFetch).toHaveBeenCalledWith(
-      "https://vietgeo.nhathaodev.com/api/v1/p/01?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v1/d/01?local=en",
       expect.anything(),
     );
   });
 
-  it("fetches ward path via getWard and getWardPath", async () => {
+  it("fetches wards under a district via getWard", async () => {
     const v1 = new VietGeoV1();
-    await v1.getWard("00016", "vn");
-    await v1.getWardPath("00016", "vn");
-    expect(mockFetch).toHaveBeenNthCalledWith(
-      1,
-      "https://vietgeo.nhathaodev.com/api/v1/w/00016/path?local=vn",
+    await v1.getWard("001", "vn");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://vietgeo.nhathaodev.com/api/v1/w/001?local=vn",
       expect.anything(),
     );
-    expect(mockFetch).toHaveBeenNthCalledWith(
-      2,
+  });
+
+  it("fetches ward path via getWardPath", async () => {
+    const v1 = new VietGeoV1();
+    const unit = {
+      code: "01",
+      name: "Hà Nội",
+      full_name: "Thành phố Hà Nội",
+      type: "Thành phố",
+      slug: "ha-noi",
+    };
+    const body = {
+      province: unit,
+      district: { ...unit, code: "001" },
+      ward: { ...unit, code: "00016" },
+    };
+    mockFetch.mockImplementation(() => okJson(body));
+    expect((await v1.getWardPath("00016", "vn")).ward.code).toBe("00016");
+    expect(mockFetch).toHaveBeenCalledWith(
       "https://vietgeo.nhathaodev.com/api/v1/w/00016/path?local=vn",
       expect.anything(),
     );
@@ -67,10 +82,38 @@ describe("VietGeoV1", () => {
 
   it("fetches district path via getDistrictPath", async () => {
     const v1 = new VietGeoV1();
-    await v1.getDistrictPath("001", "vn");
+    const unit = {
+      code: "01",
+      name: "Hà Nội",
+      full_name: "Thành phố Hà Nội",
+      type: "Thành phố",
+      slug: "ha-noi",
+    };
+    mockFetch.mockImplementation(() =>
+      okJson({ province: unit, district: { ...unit, code: "001" } }),
+    );
+    expect((await v1.getDistrictPath("001", "vn")).district.code).toBe("001");
     expect(mockFetch).toHaveBeenCalledWith(
       "https://vietgeo.nhathaodev.com/api/v1/d/001/path?local=vn",
       expect.anything(),
+    );
+  });
+
+  it("converts a province or ward without a district", async () => {
+    const v1 = new VietGeoV1();
+    await v1.convertV1ToV2({ province_code: "01" });
+    await v1.convertV1ToV2({ province_code: "01", ward_code: "00016" });
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      expect.any(String),
+      expect.objectContaining({ body: '{"province_code":"01"}' }),
+    );
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      2,
+      expect.any(String),
+      expect.objectContaining({
+        body: '{"province_code":"01","ward_code":"00016"}',
+      }),
     );
   });
 
@@ -95,34 +138,44 @@ describe("VietGeoV1", () => {
 });
 
 describe("VietGeoV2", () => {
-  it("fetches full tree via tree and getProvince", async () => {
+  it("fetches wards under a province via getWard", async () => {
+    const v2 = new VietGeoV2();
+    await v2.getWard("01", "en");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://vietgeo.nhathaodev.com/api/v2/w/01?local=en",
+      expect.anything(),
+    );
+  });
+
+  it("uses separate URLs for the tree and the flat province list", async () => {
     const v2 = new VietGeoV2();
     await v2.tree("vn");
     await v2.getProvince("en");
     expect(mockFetch).toHaveBeenNthCalledWith(
       1,
-      "https://vietgeo.nhathaodev.com/api/v2/?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v2?local=vn",
       expect.anything(),
     );
     expect(mockFetch).toHaveBeenNthCalledWith(
       2,
-      "https://vietgeo.nhathaodev.com/api/v2/?local=en",
-      expect.anything(),
-    );
-  });
-
-  it("fetches wards via getWard", async () => {
-    const v2 = new VietGeoV2();
-    await v2.getWard("01", "vn");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "https://vietgeo.nhathaodev.com/api/v2/p/01?local=vn",
+      "https://vietgeo.nhathaodev.com/api/v2/p?local=en",
       expect.anything(),
     );
   });
 
   it("fetches ward path via getWardPath", async () => {
     const v2 = new VietGeoV2();
-    await v2.getWardPath("26734", "en");
+    const unit = {
+      code: "01",
+      name: "Ha Noi",
+      full_name: "Ha Noi City",
+      type: "City",
+      slug: "ha-noi",
+    };
+    mockFetch.mockImplementation(() =>
+      okJson({ province: unit, ward: { ...unit, code: "26734" } }),
+    );
+    expect((await v2.getWardPath("26734", "en")).ward.code).toBe("26734");
     expect(mockFetch).toHaveBeenCalledWith(
       "https://vietgeo.nhathaodev.com/api/v2/w/26734/path?local=en",
       expect.anything(),
@@ -157,7 +210,7 @@ describe("error handling", () => {
       okJson({ success: false, code: "NOT_FOUND", message: "Not found" }, 404),
     );
     const v1 = new VietGeoV1();
-    await expect(v1.getDistrict("99")).rejects.toBeInstanceOf(
+    await expect(v1.getWard("999")).rejects.toBeInstanceOf(
       VietGeoNotFoundError,
     );
   });
@@ -175,7 +228,7 @@ describe("error handling", () => {
       ),
     );
     const v1 = new VietGeoV1();
-    const error = await v1.getDistrict("bad").catch((e: unknown) => e);
+    const error = await v1.getWard("bad").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(VietGeoValidationError);
     expect((error as VietGeoError).errors).toEqual({
       province_code: ["invalid"],

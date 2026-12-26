@@ -13,6 +13,7 @@ pub(super) const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Clone, Hash, PartialEq, Eq)]
 pub(in crate::modules::catalog) enum ResponseKey {
     Tree { get: bool },
+    Provinces,
     Children { level: i16, value: String },
     Path { level: i16, code: String },
 }

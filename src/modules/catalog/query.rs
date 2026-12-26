@@ -2,6 +2,7 @@ use crate::response::{ApiError, ValidationErrors};
 
 use super::model::{Catalog, Locale, PROVINCE, V1_DISTRICT};
 
+#[derive(Clone, Copy)]
 pub(super) enum LookupValue<'a> {
     Code(&'a str),
     Slug(&'a str),

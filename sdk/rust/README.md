@@ -20,7 +20,7 @@ Or:
 cargo add vietgeo
 ```
 
-The client always uses `https://vietgeo.nhathaodev.com` with a 10-second timeout.
+The client always uses `https://vietgeo.nhathaodev.com` with a 10-second timeout. TLS uses Rustls and its bundled web PKI roots.
 
 ## Quick start
 
@@ -31,13 +31,12 @@ use vietgeo::{VietGeoV1, VietGeoV2, types::Locale};
 async fn main() -> vietgeo::VietGeoResult<()> {
     // v1: 3 levels — province → district → ward (before 01/07/2025)
     let v1 = VietGeoV1::new()?;
-    let provinces = v1.tree(Some(Locale::Vn)).await?;
-    let districts = v1.get_district("01", None).await?;
+    let provinces = v1.get_province(Some(Locale::Vn)).await?;
+    let wards = v1.get_ward("001", None).await?;
 
     // v2: 2 levels — province → ward (from 01/07/2025)
     let v2 = VietGeoV2::new()?;
-    let provinces_v2 = v2.tree(Some(Locale::En)).await?;
-    let wards = v2.get_ward("79", None).await?;
+    let provinces_v2 = v2.get_province(Some(Locale::En)).await?;
 
     Ok(())
 }
@@ -56,12 +55,12 @@ Every method accepts `local: Option<Locale>`: `Some(Locale::Vn)`, `Some(Locale::
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceV1>>` |
-| `get_province(local)` | `GET /api/v1/` | `VietGeoResult<Vec<ProvinceV1>>` (alias of `tree`) |
-| `get_district(code, local)` | `GET /api/v1/p/{code}` | `VietGeoResult<Vec<DistrictV1>>` |
-| `get_ward(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<Vec<AddressPathV1>>` |
-| `get_district_path(code, local)` | `GET /api/v1/d/{code}/path` | `VietGeoResult<Vec<DistrictPathV1>>` |
-| `get_ward_path(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<Vec<AddressPathV1>>` |
+| `tree(local)` | `GET /api/v1` | `VietGeoResult<Vec<ProvinceV1>>` |
+| `get_province(local)` | `GET /api/v1/p` | `VietGeoResult<Vec<ProvinceUnit>>` |
+| `get_district(province, local)` | `GET /api/v1/d/{code}` | `VietGeoResult<Vec<DistrictUnit>>` |
+| `get_ward(district, local)` | `GET /api/v1/w/{code}` | `VietGeoResult<Vec<WardUnit>>` |
+| `get_district_path(code, local)` | `GET /api/v1/d/{code}/path` | `VietGeoResult<DistrictPathV1>` |
+| `get_ward_path(code, local)` | `GET /api/v1/w/{code}/path` | `VietGeoResult<AddressPathV1>` |
 | `convert_v1_to_v2(body, local)` | `POST /api/cv/old-to-new` | `VietGeoResult<Vec<ConversionAddress>>` |
 
 ```rust
@@ -70,32 +69,32 @@ use vietgeo::{VietGeoV1, types::{Locale, OldAddressRequest}};
 let v1 = VietGeoV1::new()?;
 
 let tree = v1.tree(Some(Locale::Vn)).await?;
-let districts = v1.get_district("01", None).await?;
-let ward_path = v1.get_ward("00016", None).await?;
+let wards = v1.get_ward("001", None).await?;
+let ward_path = v1.get_ward_path("00016", None).await?;
 let district_path = v1.get_district_path("001", None).await?;
 
 let targets = v1
     .convert_v1_to_v2(
         &OldAddressRequest {
             province_code: "01".to_string(),
-            district_code: "001".to_string(),
-            ward_code: "00016".to_string(),
+            district_code: Some("001".to_string()),
+            ward_code: Some("00016".to_string()),
         },
         Some(Locale::Vn),
     )
     .await?;
 ```
 
-`OldAddressRequest` requires all of `province_code`, `district_code`, and `ward_code`.
+`OldAddressRequest` chỉ yêu cầu `province_code`; đặt `district_code` và `ward_code` thành `None` nếu không gửi. Có thể gửi mã xã mà không gửi mã huyện.
 
 ## VietGeoV2
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| `tree(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceV2>>` |
-| `get_province(local)` | `GET /api/v2/` | `VietGeoResult<Vec<ProvinceV2>>` (alias of `tree`) |
-| `get_ward(code, local)` | `GET /api/v2/p/{code}` | `VietGeoResult<Vec<WardUnit>>` |
-| `get_ward_path(code, local)` | `GET /api/v2/w/{code}/path` | `VietGeoResult<Vec<AddressPathV2>>` |
+| `tree(local)` | `GET /api/v2` | `VietGeoResult<Vec<ProvinceV2>>` |
+| `get_province(local)` | `GET /api/v2/p` | `VietGeoResult<Vec<ProvinceUnit>>` |
+| `get_ward(province, local)` | `GET /api/v2/w/{code}` | `VietGeoResult<Vec<WardUnit>>` |
+| `get_ward_path(code, local)` | `GET /api/v2/w/{code}/path` | `VietGeoResult<AddressPathV2>` |
 | `convert_v2_to_v1(body, local)` | `POST /api/cv/new-to-old` | `VietGeoResult<Vec<ConversionAddress>>` |
 
 ```rust
@@ -104,7 +103,8 @@ use vietgeo::{VietGeoV2, types::{Locale, NewAddressRequest}};
 let v2 = VietGeoV2::new()?;
 
 let tree = v2.tree(Some(Locale::En)).await?;
-let wards = v2.get_ward("79", None).await?;
+let provinces = v2.get_province(Some(Locale::En)).await?;
+let wards = tree.iter().find(|province| province.code == "79").map(|province| &province.wards);
 let path = v2.get_ward_path("26734", None).await?;
 
 let back = v2
@@ -117,6 +117,8 @@ let back = v2
     )
     .await?;
 ```
+
+Nếu đang nâng cấp SDK: `get_province()` trả tỉnh phẳng. `v1.get_district()` nhận mã hoặc slug tỉnh; `v1.get_ward()` nhận mã hoặc slug huyện và gọi `/api/v1/w/{code}` thay cho `/api/v1/d/{code}` trước đây. `v2.get_ward()` nhận mã hoặc slug tỉnh. Dùng `get_ward_path()` để lấy chuỗi cha theo mã xã.
 
 ## Main types
 
@@ -150,7 +152,7 @@ pub struct ProvinceV2 {
 pub struct AddressPathV1 {
     pub province: ProvinceUnit,
     pub district: DistrictUnit,
-    pub ward: Option<WardUnit>,
+    pub ward: WardUnit,
 }
 
 pub struct DistrictPathV1 {

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "VietGeo API v1/v2",
-    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. Các endpoint danh sách cũ và endpoint chi tiết cấp xã /api/v1/w/:code, /api/v2/w/:code đã bị bỏ; /api/v1/p/:code, /api/v1/d/:code và /api/v2/p/:code trả mảng đơn vị con của đơn vị cha có mã hoặc slug :code. Các request dùng local={{country}}. Các request chuyển đổi gửi body JSON; /api/cv chỉ trả địa chỉ đích. Đặt biến collection country thành vn (mặc định) hoặc en. Ví dụ 200 dùng mặc định vn: type là nhãn tiếng Việt.",
+    "description": "Danh mục VietGeo API theo docs/api/openapi.yaml. Đặt baseUrl không có dấu / ở cuối. /api/v1 và /api/v2 trả toàn bộ cây; /api/v1/p và /api/v2/p trả danh sách tỉnh, thành phố. /api/v1/d/:code trả huyện theo tỉnh, /api/v1/w/:code trả xã theo huyện, /api/v2/w/:code trả xã theo tỉnh; :code là mã hoặc slug của đơn vị cha. Các request dùng local={{country}}. Các request chuyển đổi gửi body JSON; /api/cv chỉ trả địa chỉ đích. Đặt country thành vn (mặc định) hoặc en.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -42,7 +42,7 @@
           "}",
           "function assertWard(unit) {",
           "  assertUnit(unit, 5);",
-          "  if (vietnamese && path.startsWith('/api/v2/')) {",
+          "  if (vietnamese && (path === '/api/v2' || path.startsWith('/api/v2/'))) {",
           "    pm.expect(unit.name).not.to.match(/^(Phường|Xã|Đặc khu) /);",
           "    pm.expect(unit.full_name).to.match(/^(Phường|Xã|Đặc khu) /);",
           "    pm.expect(unit.full_name.replace(/^(Phường|Xã|Đặc khu) /, '')).to.eql(unit.name);",
@@ -60,9 +60,18 @@
           "    }",
           "    return;",
           "  }",
+          "  if (path.endsWith('/path')) {",
+          "    pm.expect(body).to.be.an('object').and.not.an('array');",
+          "    const keys = path.startsWith('/api/v2/') ? ['province', 'ward'] : (path.startsWith('/api/v1/d/') ? ['province', 'district'] : ['province', 'district', 'ward']);",
+          "    pm.expect(Object.keys(body)).to.eql(keys);",
+          "    assertUnit(body.province, 2);",
+          "    if (body.district) assertUnit(body.district, 3);",
+          "    if (body.ward) assertWard(body.ward);",
+          "    return;",
+          "  }",
           "  pm.expect(body).to.be.an('array');",
-          "  if (/^\\/api\\/v[12]\\/$/.test(path)) {",
-          "    const historical = path.startsWith('/api/v1/');",
+          "  if (path === '/api/v1' || path === '/api/v2') {",
+          "    const historical = path === '/api/v1';",
           "    for (const province of body) {",
           "      assertUnit(province, 2, [historical ? 'districts' : 'wards']);",
           "      if (historical) {",
@@ -79,22 +88,13 @@
           "    }",
           "    return;",
           "  }",
-          "  if (path.endsWith('/path')) {",
-          "    pm.expect(body).to.have.lengthOf(1);",
-          "    const [entry] = body;",
-          "    const keys = path.startsWith('/api/v2/') ? ['province', 'ward'] : (path.startsWith('/api/v1/d/') ? ['province', 'district'] : ['province', 'district', 'ward']);",
-          "    pm.expect(Object.keys(entry)).to.eql(keys);",
-          "    assertUnit(entry.province, 2);",
-          "    if (entry.district) assertUnit(entry.district, 3);",
-          "    if (entry.ward) assertWard(entry.ward);",
-          "    return;",
+          "  if (path.endsWith('/p')) {",
+          "    body.forEach(row => assertUnit(row, 2));",
+          "  } else if (path.startsWith('/api/v1/d/')) {",
+          "    body.forEach(row => assertUnit(row, 3));",
+          "  } else {",
+          "    body.forEach(assertWard);",
           "  }",
-          "  const segments = path.split('/');",
-          "  const version = segments[2];",
-          "  const level = segments[3];",
-          "  const assertRow = version === 'v2' || level === 'd' ? assertWard : row => assertUnit(row, 3);",
-          "  pm.expect(body.length).to.be.at.least(1);",
-          "  body.forEach(assertRow);",
           "});"
         ]
       }
@@ -115,14 +115,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/?local={{country}}",
+              "raw": "{{baseUrl}}/api/v1?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v1",
-                ""
+                "v1"
               ],
               "query": [
                 {
@@ -146,14 +145,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrl}}/api/v1/",
+                  "raw": "{{baseUrl}}/api/v1",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "api",
-                    "v1",
-                    ""
+                    "v1"
                   ],
                   "query": [
                     {
@@ -179,7 +177,7 @@
           ]
         },
         {
-          "name": "Các huyện thuộc tỉnh hoặc thành phố trước sáp nhập",
+          "name": "Danh sách tỉnh, thành phố trước sáp nhập",
           "request": {
             "method": "GET",
             "header": [
@@ -189,22 +187,14 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/p/:code?local={{country}}",
+              "raw": "{{baseUrl}}/api/v1/p?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "v1",
-                "p",
-                ":code"
-              ],
-              "variable": [
-                {
-                  "key": "code",
-                  "value": "01",
-                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
-                }
+                "p"
               ],
               "query": [
                 {
@@ -214,7 +204,7 @@
                 }
               ]
             },
-            "description": "Trả mảng đơn vị cấp huyện thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
+            "description": "Trả tất cả tỉnh, thành phố theo mã tăng dần, không kèm đơn vị con."
           },
           "response": [
             {
@@ -228,22 +218,14 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrl}}/api/v1/p/:code",
+                  "raw": "{{baseUrl}}/api/v1/p",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "api",
                     "v1",
-                    "p",
-                    ":code"
-                  ],
-                  "variable": [
-                    {
-                      "key": "code",
-                      "value": "01",
-                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
-                    }
+                    "p"
                   ],
                   "query": [
                     {
@@ -254,7 +236,7 @@
                     }
                   ]
                 },
-                "description": "Trả mảng đơn vị cấp huyện thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
+                "description": "Trả tất cả tỉnh, thành phố theo mã tăng dần, không kèm đơn vị con."
               },
               "status": "OK",
               "code": 200,
@@ -264,12 +246,12 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
         },
         {
-          "name": "Các xã, phường thuộc quận, huyện trước sáp nhập",
+          "name": "Các quận, huyện thuộc tỉnh trước sáp nhập",
           "request": {
             "method": "GET",
             "header": [
@@ -292,8 +274,8 @@
               "variable": [
                 {
                   "key": "code",
-                  "value": "001",
-                  "description": "Mã huyện 3 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều huyện."
+                  "value": "01",
+                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
                 }
               ],
               "query": [
@@ -304,7 +286,7 @@
                 }
               ]
             },
-            "description": "Trả mảng đơn vị cấp xã thuộc huyện {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều huyện khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
+            "description": "Trả các quận, huyện thuộc tỉnh theo mã hoặc slug, sắp theo mã tăng dần; cha không khớp trả 404."
           },
           "response": [
             {
@@ -331,8 +313,8 @@
                   "variable": [
                     {
                       "key": "code",
-                      "value": "001",
-                      "description": "Mã huyện 3 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều huyện."
+                      "value": "01",
+                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
                     }
                   ],
                   "query": [
@@ -344,7 +326,7 @@
                     }
                   ]
                 },
-                "description": "Trả mảng đơn vị cấp xã thuộc huyện {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều huyện khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
+                "description": "Trả các quận, huyện thuộc tỉnh theo mã hoặc slug, sắp theo mã tăng dần; cha không khớp trả 404."
               },
               "status": "OK",
               "code": 200,
@@ -354,9 +336,41 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00001\",\n    \"name\": \"Phúc Xá\",\n    \"full_name\": \"Phường Phúc Xá\",\n    \"type\": \"Phường\",\n    \"slug\": \"phuc-xa\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  }\n]"
             }
           ]
+        },
+        {
+          "name": "Các xã, phường thuộc huyện trước sáp nhập",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Accept", "value": "application/json"}],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/w/:code?local={{country}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "w", ":code"],
+              "variable": [{"key": "code", "value": "001", "description": "Mã huyện 3 chữ số hoặc slug."}],
+              "query": [{"key": "local", "value": "{{country}}"}]
+            },
+            "description": "Trả các xã, phường thuộc huyện theo mã hoặc slug, sắp theo mã tăng dần."
+          },
+          "response": [{
+            "name": "200 OK · Ví dụ rút gọn",
+            "originalRequest": {
+              "method": "GET",
+              "header": [{"key": "Accept", "value": "application/json"}],
+              "url": {
+                "raw": "{{baseUrl}}/api/v1/w/:code",
+                "host": ["{{baseUrl}}"],
+                "path": ["api", "v1", "w", ":code"],
+                "variable": [{"key": "code", "value": "001"}]
+              }
+            },
+            "status": "OK",
+            "code": 200,
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": "[\n  {\n    \"code\": \"00001\",\n    \"name\": \"Phúc Xá\",\n    \"full_name\": \"Phường Phúc Xá\",\n    \"type\": \"Phường\",\n    \"slug\": \"phuc-xa\"\n  }\n]"
+          }]
         },
         {
           "name": "Chuỗi cha của đơn vị cấp huyện trước sáp nhập",
@@ -395,7 +409,7 @@
                 }
               ]
             },
-            "description": "Mảng chứa đúng một chuỗi cha cấp huyện của danh mục ba cấp."
+            "description": "Object chuỗi cha cấp huyện của danh mục ba cấp."
           },
           "response": [
             {
@@ -436,7 +450,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một chuỗi cha cấp huyện của danh mục ba cấp."
+                "description": "Object chuỗi cha cấp huyện của danh mục ba cấp."
               },
               "status": "OK",
               "code": 200,
@@ -446,7 +460,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"province\": {\n      \"code\": \"01\",\n      \"name\": \"Hà Nội\",\n      \"full_name\": \"Thành phố Hà Nội\",\n      \"type\": \"Thành phố\",\n      \"slug\": \"ha-noi\"\n    },\n    \"district\": {\n      \"code\": \"001\",\n      \"name\": \"Ba Đình\",\n      \"full_name\": \"Quận Ba Đình\",\n      \"type\": \"Quận\",\n      \"slug\": \"ba-dinh\"\n    }\n  }\n]"
+              "body": "{\n  \"province\": {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  },\n  \"district\": {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  }\n}"
             }
           ]
         },
@@ -487,7 +501,7 @@
                 }
               ]
             },
-            "description": "Mảng chứa đúng một chuỗi cha cấp xã của danh mục ba cấp."
+            "description": "Object chuỗi cha cấp xã của danh mục ba cấp."
           },
           "response": [
             {
@@ -528,7 +542,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một chuỗi cha cấp xã của danh mục ba cấp."
+                "description": "Object chuỗi cha cấp xã của danh mục ba cấp."
               },
               "status": "OK",
               "code": 200,
@@ -538,7 +552,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"province\": {\n      \"code\": \"01\",\n      \"name\": \"Hà Nội\",\n      \"full_name\": \"Thành phố Hà Nội\",\n      \"type\": \"Thành phố\",\n      \"slug\": \"ha-noi\"\n    },\n    \"district\": {\n      \"code\": \"001\",\n      \"name\": \"Ba Đình\",\n      \"full_name\": \"Quận Ba Đình\",\n      \"type\": \"Quận\",\n      \"slug\": \"ba-dinh\"\n    },\n    \"ward\": {\n      \"code\": \"00008\",\n      \"name\": \"Liễu Giai\",\n      \"full_name\": \"Phường Liễu Giai\",\n      \"type\": \"Phường\",\n      \"slug\": \"lieu-giai\"\n    }\n  }\n]"
+              "body": "{\n  \"province\": {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  },\n  \"district\": {\n    \"code\": \"001\",\n    \"name\": \"Ba Đình\",\n    \"full_name\": \"Quận Ba Đình\",\n    \"type\": \"Quận\",\n    \"slug\": \"ba-dinh\"\n  },\n  \"ward\": {\n    \"code\": \"00008\",\n    \"name\": \"Liễu Giai\",\n    \"full_name\": \"Phường Liễu Giai\",\n    \"type\": \"Phường\",\n    \"slug\": \"lieu-giai\"\n  }\n}"
             }
           ]
         }
@@ -558,14 +572,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/?local={{country}}",
+              "raw": "{{baseUrl}}/api/v2?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "v2",
-                ""
+                "v2"
               ],
               "query": [
                 {
@@ -589,14 +602,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrl}}/api/v2/",
+                  "raw": "{{baseUrl}}/api/v2",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "api",
-                    "v2",
-                    ""
+                    "v2"
                   ],
                   "query": [
                     {
@@ -622,7 +634,7 @@
           ]
         },
         {
-          "name": "Các xã, phường, đặc khu thuộc tỉnh hoặc thành phố hiện hành",
+          "name": "Danh sách tỉnh, thành phố hiện hành",
           "request": {
             "method": "GET",
             "header": [
@@ -632,22 +644,14 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v2/p/:code?local={{country}}",
+              "raw": "{{baseUrl}}/api/v2/p?local={{country}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "v2",
-                "p",
-                ":code"
-              ],
-              "variable": [
-                {
-                  "key": "code",
-                  "value": "01",
-                  "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
-                }
+                "p"
               ],
               "query": [
                 {
@@ -657,7 +661,7 @@
                 }
               ]
             },
-            "description": "Trả mảng đơn vị cấp xã thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
+            "description": "Trả tất cả tỉnh, thành phố theo mã tăng dần, không kèm đơn vị con."
           },
           "response": [
             {
@@ -671,22 +675,14 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrl}}/api/v2/p/:code",
+                  "raw": "{{baseUrl}}/api/v2/p",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "api",
                     "v2",
-                    "p",
-                    ":code"
-                  ],
-                  "variable": [
-                    {
-                      "key": "code",
-                      "value": "01",
-                      "description": "Mã tỉnh 2 chữ số hoặc slug hợp lệ. Theo slug có thể khớp nhiều tỉnh."
-                    }
+                    "p"
                   ],
                   "query": [
                     {
@@ -697,7 +693,7 @@
                     }
                   ]
                 },
-                "description": "Trả mảng đơn vị cấp xã thuộc tỉnh/thành phố {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp; cha tồn tại nhưng không có con trả mảng rỗng, cha không khớp trả 404."
+                "description": "Trả tất cả tỉnh, thành phố theo mã tăng dần, không kèm đơn vị con."
               },
               "status": "OK",
               "code": 200,
@@ -707,9 +703,41 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
+              "body": "[\n  {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  }\n]"
             }
           ]
+        },
+        {
+          "name": "Các xã, phường, đặc khu thuộc tỉnh hiện hành",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Accept", "value": "application/json"}],
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/w/:code?local={{country}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "w", ":code"],
+              "variable": [{"key": "code", "value": "01", "description": "Mã tỉnh 2 chữ số hoặc slug."}],
+              "query": [{"key": "local", "value": "{{country}}"}]
+            },
+            "description": "Trả các xã, phường, đặc khu thuộc tỉnh theo mã hoặc slug, sắp theo mã tăng dần."
+          },
+          "response": [{
+            "name": "200 OK · Ví dụ rút gọn",
+            "originalRequest": {
+              "method": "GET",
+              "header": [{"key": "Accept", "value": "application/json"}],
+              "url": {
+                "raw": "{{baseUrl}}/api/v2/w/:code",
+                "host": ["{{baseUrl}}"],
+                "path": ["api", "v2", "w", ":code"],
+                "variable": [{"key": "code", "value": "01"}]
+              }
+            },
+            "status": "OK",
+            "code": 200,
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": "[\n  {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n]"
+          }]
         },
         {
           "name": "Chuỗi cha của đơn vị cấp xã hiện hành",
@@ -748,7 +776,7 @@
                 }
               ]
             },
-            "description": "Mảng chứa đúng một chuỗi cha cấp xã của danh mục hai cấp."
+            "description": "Object chuỗi cha cấp xã của danh mục hai cấp."
           },
           "response": [
             {
@@ -789,7 +817,7 @@
                     }
                   ]
                 },
-                "description": "Mảng chứa đúng một chuỗi cha cấp xã của danh mục hai cấp."
+                "description": "Object chuỗi cha cấp xã của danh mục hai cấp."
               },
               "status": "OK",
               "code": 200,
@@ -799,7 +827,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "[\n  {\n    \"province\": {\n      \"code\": \"01\",\n      \"name\": \"Hà Nội\",\n      \"full_name\": \"Thành phố Hà Nội\",\n      \"type\": \"Thành phố\",\n      \"slug\": \"ha-noi\"\n    },\n    \"ward\": {\n      \"code\": \"00008\",\n      \"name\": \"Ngọc Hà\",\n      \"full_name\": \"Phường Ngọc Hà\",\n      \"type\": \"Phường\",\n      \"slug\": \"ngoc-ha\"\n    }\n  }\n]"
+              "body": "{\n  \"province\": {\n    \"code\": \"01\",\n    \"name\": \"Hà Nội\",\n    \"full_name\": \"Thành phố Hà Nội\",\n    \"type\": \"Thành phố\",\n    \"slug\": \"ha-noi\"\n  },\n  \"ward\": {\n    \"code\": \"00008\",\n    \"name\": \"Ngọc Hà\",\n    \"full_name\": \"Phường Ngọc Hà\",\n    \"type\": \"Phường\",\n    \"slug\": \"ngoc-ha\"\n  }\n}"
             }
           ]
         }
