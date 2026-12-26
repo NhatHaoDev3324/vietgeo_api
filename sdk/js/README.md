@@ -1,223 +1,99 @@
-# vietgeo — VietGeo API SDK for JavaScript & TypeScript
+# VietGeo for JavaScript and TypeScript
 
-Official client for the [VietGeo Public API](https://github.com/NhatHaoDev3324/vietgeo_api) — a read-only REST API for Vietnamese administrative units (v1 before 01/07/2025, v2 from 01/07/2025) and address conversion between the two versions.
+Look up Vietnamese administrative units and convert addresses offline. The package includes two catalogs:
 
-**Easy:** install and call, no configuration, no API key.  
-**Fast:** talks directly to the REST API over native Fetch — no hidden cache, no state, no overhead.  
-**Simple:** one method maps to exactly one endpoint; responses are fully typed in TypeScript.
+- `VietGeoV1`: before July 1, 2025 (province → district → ward).
+- `VietGeoV2`: from July 1, 2025 (province → ward).
 
-## Installation
+All calls are synchronous. No API key, network connection at runtime, or client setup is required.
+
+## Install
 
 ```sh
 npm install vietgeo
-# or
-bun add vietgeo
-# or
-pnpm add vietgeo
-# or
-yarn add vietgeo
+# or: bun add vietgeo
 ```
 
-No runtime dependencies. Works on Node.js ≥ 18, Bun ≥ 1.0, and modern browsers (native Fetch API). Published as an ESM package.
+Use ESM `import` in Node.js 18+, Bun 1+, or a browser app with a bundler. For Node.js, use an `.mjs` file or set `"type": "module"` in your `package.json`. CommonJS `require()` is not supported. TypeScript declarations are included.
 
 ## Quick start
 
-```ts
+```js
 import { VietGeoV1, VietGeoV2 } from "vietgeo";
 
-// No options, no configuration
-const v1 = new VietGeoV1();
-const v2 = new VietGeoV2();
+const districts = VietGeoV1.getDistrict("01"); // Districts in Hanoi (V1)
+const wards = VietGeoV2.getWard("01", "en"); // Wards in Hanoi (V2), in English
+const { province, ward } = VietGeoV2.getWardPath("00004");
 
-// Fetch the full administrative tree
-const treeV1 = await v1.tree(); // v1: province → district → ward
-const treeV2 = await v2.tree(); // v2: province → ward
+console.log(districts[0].full_name, wards[0].full_name);
+console.log(ward.full_name, province.full_name);
 ```
 
-The client always uses `https://vietgeo.nhathaodev.com` with a 10-second timeout.
+Keep codes as strings to preserve leading zeroes: province `"01"`, district `"001"`, ward `"00004"`. The optional `locale` is `"vn"` (Vietnamese, the default) or `"en"` (English).
 
-## Choose an API version
+## API reference
 
-| Class | Structure | Use for |
-|---|---|---|
-| `VietGeoV1` | 3 levels: province → district → ward | Data before 01/07/2025 |
-| `VietGeoV2` | 2 levels: province → ward | Data from 01/07/2025 |
+### `VietGeoV1`
 
-Every method accepts an optional final `local?: "vn" | "en"`. Omit it to use the API default (`vn`).
+| Method | Returns |
+| --- | --- |
+| `tree(locale?)` | Provinces with nested `districts` and `wards` |
+| `getProvince(locale?)` | Flat list of provinces |
+| `getDistrict(province, locale?)` | Districts under a province code or slug |
+| `getWard(district, locale?)` | Wards under a district code or slug |
+| `getDistrictPath(code, locale?)` | `{ province, district }` |
+| `getWardPath(code, locale?)` | `{ province, district, ward }` |
+| `convertV1ToV2(address, locale?)` | `ConversionResult` |
 
-## VietGeoV1
+### `VietGeoV2`
 
-| Method | Endpoint | Returns |
-|---|---|---|
-| `tree(local?)` | `GET /api/v1` | `ProvinceV1[]` |
-| `getProvince(local?)` | `GET /api/v1/p` | `ProvinceUnit[]` |
-| `getDistrict(province, local?)` | `GET /api/v1/d/{code}` | `DistrictUnit[]` |
-| `getWard(district, local?)` | `GET /api/v1/w/{code}` | `WardUnit[]` |
-| `getDistrictPath(code, local?)` | `GET /api/v1/d/{code}/path` | `DistrictPathV1` |
-| `getWardPath(code, local?)` | `GET /api/v1/w/{code}/path` | `AddressPathV1` |
-| `convertV1ToV2(body, local?)` | `POST /api/cv/old-to-new` | `ConversionAddress[]` |
+| Method | Returns |
+| --- | --- |
+| `tree(locale?)` | Provinces with nested `wards` |
+| `getProvince(locale?)` | Flat list of provinces |
+| `getWard(province, locale?)` | Wards under a province code or slug |
+| `getWardPath(code, locale?)` | `{ province, ward }` |
+| `convertV2ToV1(address, locale?)` | `ConversionResult` |
 
-```ts
-const v1 = new VietGeoV1();
+Path methods accept codes only. For child lists, slugs use the selected locale. If a slug matches multiple parents, their children are combined and sorted by code; use a code to select one parent. An existing parent with no children returns `[]`.
 
-const tree = await v1.tree("vn");
-const provinces = await v1.getProvince();
-const wards = await v1.getWard("001");
-const wardPath = await v1.getWardPath("00016");
-const districtPath = await v1.getDistrictPath("001");
+Each unit has `code`, `name`, `full_name`, `type`, and `slug`. `type` is a localized display label, such as `"Phường"` or `"Ward"`, not a machine key.
 
-const targets = await v1.convertV1ToV2({
+## Convert an address
+
+```js
+import { VietGeoV1, VietGeoV2 } from "vietgeo";
+
+const forward = VietGeoV1.convertV1ToV2({
   province_code: "01",
-  district_code: "001",
   ward_code: "00016",
 });
-```
 
-`convertV1ToV2` chỉ yêu cầu `province_code`; `district_code` và `ward_code` là tùy chọn. Có thể gửi mã xã mà không gửi mã huyện.
-
-## VietGeoV2
-
-| Method | Endpoint | Returns |
-|---|---|---|
-| `tree(local?)` | `GET /api/v2` | `ProvinceV2[]` |
-| `getProvince(local?)` | `GET /api/v2/p` | `ProvinceUnit[]` |
-| `getWard(province, local?)` | `GET /api/v2/w/{code}` | `WardUnit[]` |
-| `getWardPath(code, local?)` | `GET /api/v2/w/{code}/path` | `AddressPathV2` |
-| `convertV2ToV1(body, local?)` | `POST /api/cv/new-to-old` | `ConversionAddress[]` |
-
-```ts
-const v2 = new VietGeoV2();
-
-const tree = await v2.tree("en");
-const provinces = await v2.getProvince("en");
-const wards = tree.find((province) => province.code === "79")?.wards;
-const path = await v2.getWardPath("26734");
-
-const back = await v2.convertV2ToV1({
+const reverse = VietGeoV2.convertV2ToV1({
   province_code: "01",
-  ward_code: "26734",
+  ward_code: "00004",
 });
+
+console.log(forward.status, forward.targets); // Can contain more than one address
+console.log(reverse.status, reverse.targets);
 ```
 
-Nếu đang nâng cấp SDK: `getProvince()` trả tỉnh phẳng. `v1.getDistrict()` nhận mã hoặc slug tỉnh; `v1.getWard()` nhận mã hoặc slug huyện và gọi `/api/v1/w/{code}` thay cho `/api/v1/d/{code}` trước đây. `v2.getWard()` nhận mã hoặc slug tỉnh. Dùng `getWardPath()` để lấy chuỗi cha theo mã xã.
+V1 → V2 requires `province_code`; `district_code` and `ward_code` are optional. V2 → V1 requires both `province_code` and `ward_code`. Supply codes from the source catalog. Each target contains a `province` and, when applicable, a `district` or `ward` (or both).
 
-## Main types
+| `status` | Meaning |
+| --- | --- |
+| `mapped` | The bundled data contains a complete mapping. |
+| `no_mapping` | No mapping is available; `targets` is empty. |
+| `incomplete` | The mapping is partial; `targets` contains only known destinations. |
 
-```ts
-interface UnitFields {
-  code: string;
-  name: string;
-  full_name: string;
-  type: string; // localized label, e.g. "Phường", "Quận", "Tỉnh"
-  slug: string;
-}
+Do not assume a conversion has exactly one target. The SDK does not infer missing mappings from names or boundaries.
 
-interface ProvinceV1 extends UnitFields {
-  districts: DistrictV1[]; // each district has wards: WardUnit[]
-}
+## Handle errors
 
-interface ProvinceV2 extends UnitFields {
-  wards: WardUnit[];
-}
+Invalid input throws an `Error` with `code: "VALIDATION_ERROR"` and a `field` (for example, if a ward and province do not belong together). Unknown codes or slugs throw an `Error` with `code: "NOT_FOUND"`. A valid address with no conversion is a `no_mapping` result, not an exception.
 
-interface AddressPathV1 {
-  province: ProvinceUnit;
-  district: DistrictUnit;
-  ward: WardUnit;
-}
+## Data and license
 
-interface DistrictPathV1 {
-  province: ProvinceUnit;
-  district: DistrictUnit;
-}
+The catalog snapshot is bundled with each release. Upgrade `vietgeo` to get a newer snapshot; the SDK never downloads updates at runtime.
 
-interface AddressPathV2 {
-  province: ProvinceUnit;
-  ward: WardUnit;
-}
-
-interface ConversionAddress {
-  province: ProvinceUnit;
-  district?: DistrictUnit;
-  ward?: WardUnit;
-}
-```
-
-All types are exported from `vietgeo`, for example:
-
-```ts
-import type {
-  ProvinceV1,
-  ProvinceV2,
-  AddressPathV1,
-  AddressPathV2,
-  DistrictPathV1,
-  ConversionAddress,
-  OldAddressRequest,
-  NewAddressRequest,
-  Locale,
-  UnitFields,
-  ProvinceUnit,
-  DistrictUnit,
-  WardUnit,
-} from "vietgeo";
-```
-
-## Error handling
-
-All API errors are normalized to `VietGeoError` (or a subclass):
-
-```ts
-import {
-  VietGeoError,
-  VietGeoValidationError,
-  VietGeoNotFoundError,
-  VietGeoNetworkError,
-  isVietGeoError,
-} from "vietgeo";
-
-try {
-  await v1.getWard("001");
-} catch (error) {
-  if (error instanceof VietGeoNetworkError) {
-    // Network failure or timeout
-  } else if (isVietGeoError(error)) {
-    console.log(error.status); // HTTP status
-    console.log(error.code);   // backend business code
-    console.log(error.errors); // validation details, if any
-  }
-}
-```
-
-| Class | When thrown |
-|---|---|
-| `VietGeoNetworkError` | Network failure / timeout |
-| `VietGeoValidationError` | HTTP 400 — invalid input |
-| `VietGeoNotFoundError` | HTTP 404 — resource not found |
-| `VietGeoRateLimitedError` | HTTP 429 — too many requests |
-| `VietGeoServerBusyError` | HTTP 503 — server busy |
-| `VietGeoDatasetUnavailableError` | HTTP 503 — dataset not loaded |
-| `VietGeoNotSupportedError` | Method not supported by the current version |
-
-`VietGeoError` carries `status`, `code`, `message`, `errors`, `body`, and `url`.
-
-## Development
-
-```sh
-npm install
-npx tsc --noEmit      # TypeScript check
-npx prettier --check src tests
-npx vitest run        # run tests
-npm run build         # build package
-```
-
-Source layout: `src/client.ts` (v1/v2 clients), `src/convert.ts` (conversion request normalization), `src/errors.ts`, `src/types.ts`, `src/index.ts`.
-
-- Repository: https://github.com/NhatHaoDev3324/vietgeo_api
-- SDK location: `sdk/js/`
-- OpenAPI: `openapi/vietgeo.openapi.yaml`
-- API docs: `docs/api/v1.md`, `docs/api/v2.md`, `docs/api/conversion.md`
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+The SDK is MIT-licensed. See the [data sources and terms](https://github.com/NhatHaoDev3324/vietgeo_api#data-license) for the bundled data.
