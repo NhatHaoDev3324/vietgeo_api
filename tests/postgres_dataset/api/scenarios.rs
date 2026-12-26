@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 use crate::suite::harness::code;
 
 pub(super) async fn check_trees(client: &mut Client, v1: &[Vec<Value>; 3], v2: &[Vec<Value>; 2]) {
-    let forest = client.array("/api/v1/").await;
-    assert_units("/api/v1/", &forest, &v1[0], Some("districts"));
+    let forest = client.array("/api/v1").await;
+    assert_units("/api/v1", &forest, &v1[0], Some("districts"));
+    assert_units("/api/v1/p", &client.array("/api/v1/p").await, &v1[0], None);
     let mut districts = by_parent(&v1[1]);
     let mut wards = by_parent(&v1[2]);
     for province in &forest {
@@ -34,8 +35,9 @@ pub(super) async fn check_trees(client: &mut Client, v1: &[Vec<Value>; 3], v2: &
         "v1 source has unvisited children"
     );
 
-    let forest = client.array("/api/v2/").await;
-    assert_units("/api/v2/", &forest, &v2[0], Some("wards"));
+    let forest = client.array("/api/v2").await;
+    assert_units("/api/v2", &forest, &v2[0], Some("wards"));
+    assert_units("/api/v2/p", &client.array("/api/v2/p").await, &v2[0], None);
     let mut wards = by_parent(&v2[1]);
     for province in &forest {
         assert_units(
@@ -68,11 +70,7 @@ fn children_sorted<'a>(rows: &'a [Value], parent: &str) -> Vec<&'a Value> {
     children
 }
 
-pub(super) async fn check_children_slugs(
-    client: &mut Client,
-    v1: &[Vec<Value>; 3],
-    v2: &[Vec<Value>; 2],
-) {
+pub(super) async fn check_children_slugs(client: &mut Client, v1: &[Vec<Value>; 3]) {
     let chau_thanh: Vec<_> = v1[1]
         .iter()
         .filter(|row| row["slug"] == "chau-thanh")
@@ -92,7 +90,7 @@ pub(super) async fn check_children_slugs(
         .collect();
     let mut expected_wards: Vec<_> = expected_wards;
     expected_wards.sort_by(|left, right| code(left).cmp(code(right)));
-    let path = "/api/v1/d/chau-thanh";
+    let path = "/api/v1/w/chau-thanh";
     let rows = client.array(path).await;
     assert_eq!(rows.len(), expected_wards.len(), "{path} row count");
     let mut sorted = rows.clone();
@@ -102,36 +100,16 @@ pub(super) async fn check_children_slugs(
         assert_unit(actual, expected, None);
     }
 
-    let ha_noi = find(&v1[0], "01");
-    let districts = children_sorted(&v1[1], code(ha_noi));
-    assert_units(
-        "/api/v1/p/ha-noi",
-        &client.array("/api/v1/p/ha-noi").await,
-        districts,
-        None,
-    );
-
-    let ha_noi_v2 = find(&v2[0], "01");
-    let wards = children_sorted(&v2[1], code(ha_noi_v2));
-    assert_units(
-        "/api/v2/p/ha-noi",
-        &client.array("/api/v2/p/ha-noi").await,
-        wards,
-        None,
-    );
-
     let ba_dinh_wards = children_sorted(&v1[2], "001");
     assert_units(
-        "/api/v1/d/001",
-        &client.array("/api/v1/d/001").await,
+        "/api/v1/w/001",
+        &client.array("/api/v1/w/001").await,
         ba_dinh_wards,
         None,
     );
 
     for path in [
-        "/api/v1/p/khong-ton-tai",
         "/api/v1/d/khong-ton-tai",
-        "/api/v2/p/khong-ton-tai",
         "/api/v1/w/phuc-xa",
         "/api/v2/w/tan-thanh",
         "/api/v2/w/ngoc-ha",
@@ -147,23 +125,20 @@ pub(super) async fn check_paths(client: &mut Client, v1: &[Vec<Value>; 3], v2: &
     let ward_v2 = find(&v2[1], "00008");
     let province_v2 = find(&v2[0], "01");
 
-    let path_v1_ward = client.array("/api/v1/w/00001/path").await;
-    assert_eq!(path_v1_ward.len(), 1, "/api/v1/w/00001/path");
-    let entry = &path_v1_ward[0];
+    let entry = client.request("GET", "/api/v1/w/00001/path", 200).await;
+    assert_eq!(entry.as_object().unwrap().len(), 3);
     assert_path_unit(&entry["province"], province_v1, "v1 ward path province");
     assert_path_unit(&entry["district"], district_v1, "v1 ward path district");
     assert_path_unit(&entry["ward"], ward_v1, "v1 ward path ward");
 
-    let path_v1_district = client.array("/api/v1/d/001/path").await;
-    assert_eq!(path_v1_district.len(), 1, "/api/v1/d/001/path");
-    let entry = &path_v1_district[0];
+    let entry = client.request("GET", "/api/v1/d/001/path", 200).await;
+    assert_eq!(entry.as_object().unwrap().len(), 2);
     assert_path_unit(&entry["province"], province_v1, "v1 district path province");
     assert_path_unit(&entry["district"], district_v1, "v1 district path district");
     assert!(entry.get("ward").is_none(), "v1 district path has no ward");
 
-    let path_v2_ward = client.array("/api/v2/w/00008/path").await;
-    assert_eq!(path_v2_ward.len(), 1, "/api/v2/w/00008/path");
-    let entry = &path_v2_ward[0];
+    let entry = client.request("GET", "/api/v2/w/00008/path", 200).await;
+    assert_eq!(entry.as_object().unwrap().len(), 2);
     assert_path_unit(&entry["province"], province_v2, "v2 ward path province");
     assert_path_unit(&entry["ward"], ward_v2, "v2 ward path ward");
     assert!(
@@ -171,9 +146,9 @@ pub(super) async fn check_paths(client: &mut Client, v1: &[Vec<Value>; 3], v2: &
         "v2 ward path has no district"
     );
 
-    let path_v1_ward_en = client.array("/api/v1/w/00001/path?local=en").await;
-    assert_eq!(path_v1_ward_en.len(), 1, "/api/v1/w/00001/path?local=en");
-    let entry = &path_v1_ward_en[0];
+    let entry = client
+        .request("GET", "/api/v1/w/00001/path?local=en", 200)
+        .await;
     assert_eq!(
         entry["province"]["name"], "Ha Noi",
         "v1 ward path en province"
@@ -184,9 +159,9 @@ pub(super) async fn check_paths(client: &mut Client, v1: &[Vec<Value>; 3], v2: &
     );
     assert_eq!(entry["ward"]["name"], "Phuc Xa", "v1 ward path en ward");
 
-    let path_v2_ward_en = client.array("/api/v2/w/00008/path?local=en").await;
-    assert_eq!(path_v2_ward_en.len(), 1, "/api/v2/w/00008/path?local=en");
-    let entry = &path_v2_ward_en[0];
+    let entry = client
+        .request("GET", "/api/v2/w/00008/path?local=en", 200)
+        .await;
     assert_eq!(
         entry["province"]["name"], "Ha Noi",
         "v2 ward path en province"
@@ -242,11 +217,11 @@ pub(super) async fn check_locales(client: &mut Client) {
     let phuc_xa = json!({"code":"00001", "name":"Phuc Xa", "full_name":"Phuc Xa Ward", "type":"Ward", "slug":"phuc-xa"});
     let ngoc_ha = json!({"code":"00008", "name":"Ngoc Ha", "full_name":"Ngoc Ha Ward", "type":"Ward", "slug":"ngoc-ha"});
 
-    let historical = client.array("/api/v1/?local=en").await;
+    let historical = client.array("/api/v1?local=en").await;
     let historical_hanoi = find(&historical, "01");
     let district = find(historical_hanoi["districts"].as_array().unwrap(), "001");
     let ward = find(district["wards"].as_array().unwrap(), "00001");
-    let current = client.array("/api/v2/?local=en").await;
+    let current = client.array("/api/v2?local=en").await;
     let current_hanoi = find(&current, "01");
     let current_ward = find(current_hanoi["wards"].as_array().unwrap(), "00008");
     for (node, fields) in [
@@ -262,54 +237,44 @@ pub(super) async fn check_locales(client: &mut Client) {
     assert_eq!(ward, &phuc_xa);
     assert_eq!(current_ward, &ngoc_ha);
 
-    let v1_districts_en = client.array("/api/v1/p/01?local=en").await;
-    assert_eq!(find(&v1_districts_en, "001"), &ba_dinh);
-    assert_eq!(
-        client.array("/api/v1/p/ha-noi?local=en").await,
-        v1_districts_en
-    );
+    for route in ["/api/v1/p", "/api/v2/p"] {
+        let english = client.array(&format!("{route}?local=en")).await;
+        assert_eq!(find(&english, "01"), &hanoi);
+        let default = client.array(route).await;
+        assert_eq!(find(&default, "01")["name"], "Hà Nội");
+        assert_eq!(client.array(&format!("{route}?local=vn")).await, default);
+    }
 
-    let v1_wards_en = client.array("/api/v1/d/001?local=en").await;
+    let v1_wards_en = client.array("/api/v1/w/001?local=en").await;
     assert_eq!(find(&v1_wards_en, "00001"), &phuc_xa);
     assert_eq!(
-        client.array("/api/v1/d/ba-dinh?local=en").await,
+        client.array("/api/v1/w/ba-dinh?local=en").await,
         v1_wards_en
     );
 
-    let v2_wards_en = client.array("/api/v2/p/01?local=en").await;
-    assert_eq!(find(&v2_wards_en, "00008"), &ngoc_ha);
-    assert_eq!(client.array("/api/v2/p/ha-noi?local=en").await, v2_wards_en);
-
-    let default = client.array("/api/v1/d/001").await;
+    let default = client.array("/api/v1/w/001").await;
     let phuc_xa_vn = json!({"code":"00001", "name":"Phúc Xá", "full_name":"Phường Phúc Xá", "type":"Phường", "slug":"phuc-xa"});
     assert_eq!(find(&default, "00001"), &phuc_xa_vn);
-    assert_eq!(client.array("/api/v1/d/001?local=vn").await, default);
-
-    let hcm_vn = client.array("/api/v2/p/79?local=vn").await;
-    assert_eq!(
-        client.array("/api/v2/p/tp-ho-chi-minh?local=vn").await,
-        hcm_vn
-    );
-    let hcm_en = client.array("/api/v2/p/79?local=en").await;
-    assert_eq!(client.array("/api/v2/p/ho-chi-minh?local=en").await, hcm_en);
-
-    client
-        .error("/api/v2/p/khong-ton-tai?local=vn", 404, "NOT_FOUND")
-        .await;
-    client
-        .error("/api/v2/p/99?local=en", 404, "NOT_FOUND")
-        .await;
+    assert_eq!(client.array("/api/v1/w/001?local=vn").await, default);
+    let districts = client.array("/api/v1/d/01?local=en").await;
+    assert_eq!(find(&districts, "001"), &ba_dinh);
+    assert_eq!(client.array("/api/v1/d/ha-noi?local=en").await, districts);
+    let wards = client.array("/api/v2/w/01?local=en").await;
+    assert_eq!(find(&wards, "00008"), &ngoc_ha);
+    assert_eq!(client.array("/api/v2/w/ha-noi?local=en").await, wards);
 }
 
 pub(super) async fn check_invalid_requests(client: &mut Client) {
     for route in [
-        "/api/v1/",
-        "/api/v1/p/01",
-        "/api/v1/d/001",
+        "/api/v1",
+        "/api/v1/p",
+        "/api/v1/d/01",
+        "/api/v1/w/001",
+        "/api/v2/w/01",
         "/api/v1/d/001/path",
         "/api/v1/w/00001/path",
-        "/api/v2/",
-        "/api/v2/p/01",
+        "/api/v2",
+        "/api/v2/p",
         "/api/v2/w/00008/path",
     ] {
         for value in ["fr", "", "EN", "vi", "%20"] {
@@ -342,6 +307,8 @@ pub(super) async fn check_invalid_requests(client: &mut Client) {
         "/api/v1/datasets/current",
         "/api/v1/datasets/versions/vietgeo-2026-11-02",
         "/api/v1/datasets/versions/vietgeo-2026-11-02/changes",
+        "/api/v1/",
+        "/api/v2/",
         "/api/v1/p/",
         "/api/v1/d/",
         "/api/v1/w/",
@@ -352,56 +319,54 @@ pub(super) async fn check_invalid_requests(client: &mut Client) {
         "/api/v2/p/?unknown=1",
         "/api/v2/d/",
         "/api/v2/d/001",
-        "/api/v1/p/99",
-        "/api/v1/p/khong-ton-tai",
-        "/api/v1/d/999",
+        "/api/v1/p/01",
+        "/api/v1/p/ha-noi?local=en",
+        "/api/v1/d/99",
         "/api/v1/d/khong-ton-tai",
         "/api/v1/d/00a",
-        "/api/v1/w/00000",
-        "/api/v1/w/00001",
-        "/api/v1/w/not_exists",
-        "/api/v1/w/1",
-        "/api/v2/p/99",
-        "/api/v2/w/00000",
-        "/api/v2/w/00008",
+        "/api/v1/w/999",
+        "/api/v1/w/khong-ton-tai",
+        "/api/v2/p/01",
+        "/api/v2/p/ha-noi?local=en",
+        "/api/v2/w/99",
         "/api/v2/w/abcde",
         "/api/v2/w/tan-thanh",
     ] {
         client.error(path, 404, "NOT_FOUND").await;
     }
     for path in [
-        "/api/v1/?level=1",
-        "/api/v1/p/01?q=01",
+        "/api/v1?level=1",
+        "/api/v1/p?q=01",
         "/api/v1/d/001?sort=code",
         "/api/v1/w/00001/path?parent_code=01",
         "/api/v2/w/00008/path?limit=1",
-        "/api/v2/?dataset_version=old",
-        "/api/v2/p/01?level=1",
-        "/api/v2/p/01?dataset_version=old",
+        "/api/v2?dataset_version=old",
+        "/api/v2/p?level=1",
+        "/api/v2/p?dataset_version=old",
     ] {
         client.error(path, 400, "BAD_REQUEST").await;
     }
     for (path, field) in [
-        ("/api/v1/p/001", "code"),
-        ("/api/v1/d/01", "code"),
-        ("/api/v1/p/HA_NOI", "code"),
-        ("/api/v1/p/a_b", "code"),
+        ("/api/v1/d/001", "code"),
+        ("/api/v1/w/01", "code"),
+        ("/api/v1/w/00001", "code"),
+        ("/api/v1/w/not_exists", "code"),
+        ("/api/v1/w/1", "code"),
+        ("/api/v2/w/00008", "code"),
         ("/api/v1/d/001/path?local=fr", "local"),
         ("/api/v1/d/01/path", "code"),
         ("/api/v1/w/001/path", "code"),
         ("/api/v1/w/00001/path?local=fr", "local"),
-        ("/api/v2/p/00008", "code"),
-        ("/api/v2/p/HA_NOI", "code"),
         ("/api/v2/w/00008/path?local=fr", "local"),
         ("/api/v2/w/01/path", "code"),
     ] {
         client.validation(path, field).await;
     }
     client
-        .method_error("POST", "/api/v1/p/01", 405, "METHOD_NOT_ALLOWED")
+        .method_error("POST", "/api/v1/p", 405, "METHOD_NOT_ALLOWED")
         .await;
     client
-        .method_error("POST", "/api/v2/p/01", 405, "METHOD_NOT_ALLOWED")
+        .method_error("POST", "/api/v2/p", 405, "METHOD_NOT_ALLOWED")
         .await;
 }
 
@@ -410,20 +375,21 @@ pub(super) async fn check_children(
     v1: &[Vec<Value>; 3],
     v2: &[Vec<Value>; 2],
 ) {
-    for (prefix, parents, children) in [
-        ("/api/v1/p/", v1[0].as_slice(), v1[1].as_slice()),
-        ("/api/v1/d/", v1[1].as_slice(), v1[2].as_slice()),
-        ("/api/v2/p/", v2[0].as_slice(), v2[1].as_slice()),
+    for (route, parents, children) in [
+        ("/api/v1/d/", &v1[0], &v1[1]),
+        ("/api/v1/w/", &v1[1], &v1[2]),
+        ("/api/v2/w/", &v2[0], &v2[1]),
     ] {
         let grouped = by_parent(children);
         for parent in parents {
-            let path = format!("{prefix}{}", code(parent));
+            let path = format!("{route}{}", code(parent));
             let expected = grouped.get(code(parent)).map(Vec::as_slice).unwrap_or(&[]);
-            let actual = client.array(&path).await;
-            assert_eq!(actual.len(), expected.len(), "{path}: row count");
-            for (actual, expected) in actual.iter().zip(expected.iter().copied()) {
-                assert_unit(actual, expected, None);
-            }
+            assert_units(
+                &path,
+                &client.array(&path).await,
+                expected.iter().copied(),
+                None,
+            );
         }
     }
 }

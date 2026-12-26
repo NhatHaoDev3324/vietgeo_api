@@ -126,7 +126,7 @@ A scope may be added, e.g. `fix(catalog): handle missing parent codes`. CI check
 2. Review version and changelog. If GitHub shows **Approve workflows to run** on a bot-created PR, approve it to run CI; do not skip the `verify` check. After CI passes, use **Create a merge commit** for the Release PR.
 3. Merge the Release PR only when ready to release. release-plz creates tag `vX.Y.Z` and a GitHub Release from the corresponding commit; it does not publish to crates.io.
 
-release-plz 0.5.0 applies Cargo rules for breaking changes at `0.x`, so it does not automatically bump `0.x` to `1.0.0`. For the first breaking change, **do not merge the Release PR if version is still `0.x`**. Use `release-plz set-version 1.0.0` on a separate branch and include the `Cargo.toml`/`Cargo.lock` changes in an approved PR to `main`; keep `CHANGELOG.md` unchanged so the bot updates it in the `v1.0.0` Release PR. Do not change version directly on the Release PR branch. From `1.0.0`, breaking changes are automatically MAJOR. This is software version; changing it does not change `/api/v1/` or `/api/v2/`. Change the endpoint version only when there is a decision to change the API contract.
+release-plz 0.5.0 applies Cargo rules for breaking changes at `0.x`, so it does not automatically bump `0.x` to `1.0.0`. For the first breaking change, **do not merge the Release PR if version is still `0.x`**. Use `release-plz set-version 1.0.0` on a separate branch and include the `Cargo.toml`/`Cargo.lock` changes in an approved PR to `main`; keep `CHANGELOG.md` unchanged so the bot updates it in the `v1.0.0` Release PR. Do not change version directly on the Release PR branch. From `1.0.0`, breaking changes are automatically MAJOR. This is software version; changing it does not change `/api/v1` or `/api/v2`. Change the endpoint version only when there is a decision to change the API contract.
 
 **GitHub setup:** In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. Default **Read repository contents and packages permissions** is sufficient: workflows get separate write permissions for the two release jobs. Create the `release` label if it does not exist. In **Settings → Branches** or **Rulesets**, protect `main`: require PR and successful `verify` check from GitHub Actions, require branch to be up to date before merging, and do not allow direct push bypass. Keep **Allow merge commits** for merging Release PRs.
 
@@ -283,12 +283,15 @@ The lookup endpoints below use `GET`. See contracts [v1](docs/api/v1.md), [v2](d
 
 | Resource | V1 before 01/07/2025 | V2 from 01/07/2025 |
 |---|---|---|
-| Full tree | `/api/v1/` | `/api/v2/` |
-| Districts under province/city | `/api/v1/p/{code}` | — |
-| Wards under district | `/api/v1/d/{code}` | — |
-| Wards/wards/special zones under province/city | — | `/api/v2/p/{code}` |
+| Full tree | `/api/v1` | `/api/v2` |
+| Flat province/city list | `/api/v1/p` | `/api/v2/p` |
+| Districts under province | `/api/v1/d/{code}` | — |
+| Wards under district | `/api/v1/w/{code}` | — |
+| Wards under province | — | `/api/v2/w/{code}` |
 
-All v1/v2 endpoints return a plain JSON array on success, no pagination. List endpoints receive `{code}` as code or slug of the **parent unit**: by code returns children of that parent sorted by code ascending; by slug may match multiple parents and returns merged children sorted by code ascending; non-existent parent returns `404`, existing parent with no children returns `[]`. There is no endpoint returning details of a single unit anymore. Old list endpoints `/api/v1/{p,d,w}/`, `/api/v2/{p,w}/` and ward details `/api/v1/w/{code}`, `/api/v2/w/{code}` are removed and return `404`. Units have `code`, `name`, `full_name`, `type`, `slug`; tree branches additionally have a children array. Parent chains are still queried via `/api/v1/d/{code}/path`, `/api/v1/w/{code}/path`, `/api/v2/w/{code}/path`.
+Tree and list endpoints return a plain JSON array on success, without pagination. Province lists return all provinces and cities sorted by code, without child units. `/api/v1/d/{code}` accepts a province code or slug and returns its districts sorted by code. `/api/v1/w/{code}` accepts a district code or slug and returns its wards sorted by code. `/api/v2/w/{code}` accepts a province code or slug and returns its wards sorted by code (v2 rỗng trả `503`). A shared slug returns merged results. A missing parent returns `404`, while a parent with no children returns `[]`. Units have `code`, `name`, `full_name`, `type`, `slug`; tree branches additionally have a children array. Parent chains at `/api/v1/d/{code}/path`, `/api/v1/w/{code}/path`, and `/api/v2/w/{code}/path` return a single JSON object, not an array.
+
+The old tree URLs with a trailing slash and `/api/v1/p/{code}` and `/api/v2/p/{code}` return `404`. To retrieve a province's children, call `/api/v1/d/{code}` for districts or `/api/v2/w/{code}` for wards.
 
 All directory endpoints accept only query `?local=vn|en` (other or duplicate query returns `400`). Omitting `local` equals `local=vn`: keeps code, name, and slug. The default `type` value is now the **Vietnamese label** (e.g. `Phường` instead of `ward`), without changing JSON field names. `local=en` returns English names and type labels, generating slugs from English names. Dataset files still use technical keys such as `ward`.
 
@@ -320,7 +323,7 @@ Build and run the **release** binary on the same machine/DB to measure, warm up,
 
 ```powershell
 $env:BENCH_REPEATS = "3"
-bun run bench http://127.0.0.1:3000 v1-tree-vn v2-tree-vn v1-p-children v1-d-children v2-p-children v2-p-slug-children v2-w-path head-v1-tree
+bun run bench http://127.0.0.1:3000 v1-tree-vn v2-tree-vn v1-provinces-vn v1-d-children v2-provinces-vn v2-provinces-en v2-w-path head-v1-tree
 ```
 
 `bun run bench --list` lists cases. Omit URL to use `http://127.0.0.1:3000`; omit case names to measure all. Results include p50/p95/p99, RPS, received body bytes, 5xx or connection/read-body errors, and 429 counts. Each measurement stops sending new requests when `BENCH_DURATION_MS` (default 30 seconds) or `BENCH_MIN_REQUESTS` (default 10,000 sends) is reached; in-flight requests have a 15-second timeout. For quick measurement, lower both thresholds and set `BENCH_CONCURRENCY=1`, `BENCH_WARMUP_MS=0`. Keep rate limit/access log enabled during measurement for production comparison; do not compare debug numbers with release or with different DB configurations.

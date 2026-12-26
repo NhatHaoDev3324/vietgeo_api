@@ -1,7 +1,7 @@
 use sqlx::{PgPool, QueryBuilder};
 
 use crate::modules::catalog::{
-    model::{Locale, UnitRow},
+    model::{Locale, PROVINCE, UnitRow},
     repository::{
         push_alias_slug_filter, push_slug_filter, push_unit_fields, select_snapshot, snapshot_row,
         tree_row, unit_row,
@@ -42,6 +42,20 @@ pub(in crate::modules::catalog) async fn snapshot_rows(
     let mut query = select_snapshot(locale);
     query.push(UNITS).push(TREE_JOIN_AND_ORDER);
     query.build().try_map(snapshot_row).fetch_all(pool).await
+}
+
+pub(in crate::modules::catalog) async fn provinces(
+    pool: &PgPool,
+    locale: Locale,
+) -> Result<Vec<UnitRow>, sqlx::Error> {
+    let mut query = QueryBuilder::new("SELECT ");
+    push_unit_fields(&mut query, locale);
+    query
+        .push(UNITS)
+        .push(" WHERE u.level = ")
+        .push_bind(PROVINCE)
+        .push(" ORDER BY u.code COLLATE \"C\"");
+    query.build().try_map(unit_row).fetch_all(pool).await
 }
 
 pub(in crate::modules::catalog) async fn children_by_code(

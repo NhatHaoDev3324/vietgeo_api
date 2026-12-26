@@ -77,7 +77,7 @@ impl Server {
     pub(in crate::suite) async fn wait_for_import(&mut self) {
         timeout(Duration::from_secs(3), async {
             loop {
-                if self.client.array("/api/v1/").await.len() > 1 {
+                if self.client.array("/api/v1").await.len() > 1 {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -89,35 +89,36 @@ impl Server {
 
     pub(in crate::suite) async fn check_snapshot_parity(&mut self, sql: &mut Self) {
         let cases = [
-            ("/api/v1/", 200),
-            ("/api/v1/?local=en", 200),
-            ("/api/v1/p/01", 200),
-            ("/api/v1/p/ha-noi", 200),
-            ("/api/v1/d/001", 200),
-            ("/api/v1/d/ba-dinh", 200),
-            ("/api/v1/d/chau-thanh", 200),
+            ("/api/v1", 200),
+            ("/api/v1?local=en", 200),
+            ("/api/v1/p", 200),
+            ("/api/v1/p?local=en", 200),
+            ("/api/v1/d/01", 200),
+            ("/api/v1/d/ha-noi", 200),
+            ("/api/v1/w/001", 200),
+            ("/api/v1/w/ba-dinh", 200),
+            ("/api/v1/w/chau-thanh", 200),
+            ("/api/v2/w/01", 200),
+            ("/api/v2/w/ha-noi?local=en", 200),
             ("/api/v1/d/001/path", 200),
             ("/api/v1/w/00001/path?local=en", 200),
-            ("/api/v2/", 200),
-            ("/api/v2/?local=en", 200),
-            ("/api/v2/p/01", 200),
-            ("/api/v2/p/ha-noi", 200),
+            ("/api/v2", 200),
+            ("/api/v2?local=en", 200),
+            ("/api/v2/p", 200),
+            ("/api/v2/p?local=en", 200),
             ("/api/v2/w/00008/path?local=en", 200),
-            ("/api/v1/p/99", 404),
-            ("/api/v1/p/khong-ton-tai", 404),
-            ("/api/v1/d/999", 404),
+            ("/api/v1/p/01", 404),
+            ("/api/v1/", 404),
+            ("/api/v1/d/99", 404),
             ("/api/v1/d/khong-ton-tai", 404),
-            ("/api/v2/p/99", 404),
-            ("/api/v2/p/khong-ton-tai", 404),
-            ("/api/v1/w/00001", 404),
-            ("/api/v1/w/not_exists", 404),
-            ("/api/v1/w/1", 404),
-            ("/api/v2/w/00008", 404),
+            ("/api/v2/p/01", 404),
+            ("/api/v2/", 404),
+            ("/api/v1/w/00001", 422),
+            ("/api/v1/w/not_exists", 422),
+            ("/api/v1/w/1", 422),
+            ("/api/v2/w/00008", 422),
             ("/api/v2/w/tan-thanh", 404),
-            ("/api/v1/p/001", 422),
-            ("/api/v1/d/01", 422),
-            ("/api/v1/p/HA_NOI", 422),
-            ("/api/v2/p/00008", 422),
+            ("/api/v1/d/001", 422),
             ("/api/v1/p/", 404),
             ("/api/v1/d/", 404),
             ("/api/v1/w/", 404),
@@ -148,9 +149,13 @@ impl Server {
         );
         client.error("/ready", 503, "NOT_READY").await;
         for query in ["?local=en", ""] {
-            let path = format!("/api/v1/{query}");
-            assert!(client.array(&path).await.is_empty(), "{path}");
+            for route in ["/api/v1", "/api/v1/p"] {
+                let path = format!("{route}{query}");
+                assert!(client.array(&path).await.is_empty(), "{path}");
+            }
             for route in [
+                "/api/v1/",
+                "/api/v2/",
                 "/api/v1/p/",
                 "/api/v1/d/",
                 "/api/v1/w/",
@@ -163,21 +168,21 @@ impl Server {
             }
             for route in [
                 "/api/v1/p/00",
-                "/api/v1/d/000",
-                "/api/v1/w/00000",
+                "/api/v2/p/00",
+                "/api/v1/d/00",
+                "/api/v1/w/000",
                 "/api/v1/w/00000/path",
                 "/api/v1/d/000/path",
-                "/api/v2/w/00008",
-                "/api/v2/w/tan-thanh",
             ] {
                 client
                     .error(&format!("{route}{query}"), 404, "NOT_FOUND")
                     .await;
             }
             for route in [
-                "/api/v2/",
-                "/api/v2/p/00",
-                "/api/v2/p/ha-noi",
+                "/api/v2",
+                "/api/v2/p",
+                "/api/v2/w/00",
+                "/api/v2/w/tan-thanh",
                 "/api/v2/w/00008/path",
             ] {
                 client
@@ -185,7 +190,7 @@ impl Server {
                     .await;
             }
         }
-        client.validation("/api/v2/p/001", "code").await;
+        client.validation("/api/v2/p?local=fr", "local").await;
         client.error("/api/v2/p/?unknown=1", 404, "NOT_FOUND").await;
         conversion::check_unavailable(client).await;
     }
@@ -197,44 +202,42 @@ impl Server {
 
     pub(in crate::suite) async fn check_migrated_fixture(&mut self) {
         assert_eq!(self.client.data("/ready").await["status"], "ready");
-        assert_eq!(
-            self.client.array("/api/v2/p/01").await,
-            [
-                json!({"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "Phường", "slug": "mau"}),
-                json!({"code": "20333", "name": "Mẫu", "full_name": "Đặc khu Mẫu", "type": "Đặc khu", "slug": "mau"})
-            ]
-        );
-        assert_eq!(
-            self.client.array("/api/v2/p/01?local=en").await,
-            [
-                json!({"code": "00008", "name": "Mau", "full_name": "Mau Ward", "type": "Ward", "slug": "mau"}),
-                json!({"code": "20333", "name": "Mau", "full_name": "Mau Special Zone", "type": "Special Zone", "slug": "mau"})
-            ]
-        );
-        assert_eq!(
-            self.client.array("/api/v2/p/00").await,
-            [
-                json!({"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "Xã", "slug": "so-khong"})
-            ]
-        );
-        let legacy_district = self.client.array("/api/v1/p/00").await;
-        assert_eq!(legacy_district.len(), 1);
-        assert_eq!(legacy_district[0]["code"], "000");
-        assert_eq!(legacy_district[0]["slug"], "di-san");
-        let legacy_ward = self.client.array("/api/v1/d/000").await;
+        let legacy_ward = self.client.array("/api/v1/w/000").await;
         assert_eq!(legacy_ward.len(), 1);
         assert_eq!(legacy_ward[0]["code"], "00000");
         assert_eq!(legacy_ward[0]["slug"], "di-san");
-        self.client.error("/api/v1/w/00000", 404, "NOT_FOUND").await;
+        self.client.validation("/api/v1/w/00000", "code").await;
         for (route, first_code, label_en) in [
-            ("/api/v1/", "00", "Province"),
-            ("/api/v2/", "00", "Province"),
+            ("/api/v1", "00", "Province"),
+            ("/api/v2", "00", "Province"),
+            ("/api/v1/p", "00", "Province"),
+            ("/api/v2/p", "00", "Province"),
         ] {
             let default = self.client.array(route).await;
             assert_eq!(default[0]["code"], first_code, "{route}");
             let english = self.client.array(&format!("{route}?local=en")).await;
             assert_eq!(english[0]["code"], first_code, "{route}");
             assert_eq!(english[0]["type"], label_en, "{route}");
+            if route == "/api/v2" {
+                assert_eq!(
+                    default[0]["wards"],
+                    json!([{"code": "00000", "name": "Số Không", "full_name": "Xã Số Không", "type": "Xã", "slug": "so-khong"}])
+                );
+                assert_eq!(
+                    default[1]["wards"],
+                    json!([
+                        {"code": "00008", "name": "Mẫu", "full_name": "Phường Mẫu", "type": "Phường", "slug": "mau"},
+                        {"code": "20333", "name": "Mẫu", "full_name": "Đặc khu Mẫu", "type": "Đặc khu", "slug": "mau"}
+                    ])
+                );
+                assert_eq!(
+                    english[1]["wards"],
+                    json!([
+                        {"code": "00008", "name": "Mau", "full_name": "Mau Ward", "type": "Ward", "slug": "mau"},
+                        {"code": "20333", "name": "Mau", "full_name": "Mau Special Zone", "type": "Special Zone", "slug": "mau"}
+                    ])
+                );
+            }
             let vietnamese = format!("{route}?local=vn");
             assert_eq!(self.client.array(&vietnamese).await, default, "{route}");
             self.client.request("HEAD", &vietnamese, 200).await;
@@ -284,7 +287,7 @@ impl Server {
         scenarios::check_trees(client, v1, v2).await;
         scenarios::check_locales(client).await;
         scenarios::check_paths(client, v1, v2).await;
-        scenarios::check_children_slugs(client, v1, v2).await;
+        scenarios::check_children_slugs(client, v1).await;
         scenarios::check_children(client, v1, v2).await;
         scenarios::check_invalid_requests(client).await;
         conversion::check_catalogs(client, v1, v2).await;

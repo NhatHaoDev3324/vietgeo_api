@@ -16,7 +16,7 @@ function findFolder(items, folderId) {
 }
 
 function identity(method, url) {
-  const path = url.match(/\/api\/v[12]\/[^?#]*/)?.[0];
+  const path = url.match(/\/api\/v[12](?:\/[^?#]*)?(?=[?#]|$)/)?.[0];
   if (!path) return;
   const template = path.replace(/\{\{[^{}]+\}\}|\{[^{}]+\}|(?<=\/):[\w-]+/g, '{}');
   return `${method.toUpperCase()} ${template}`;
@@ -39,11 +39,10 @@ export function planRequests(spec, folder) {
   collect(folder.item ?? []);
   const requests = [];
   for (const [path, entry] of Object.entries(spec.paths)) {
-    if (!/^\/api\/v[12]\//.test(path)) continue;
     for (const [method, operation] of Object.entries(entry)) {
       if (!methods.has(method) || !operation.tags?.includes('Administrative units')) continue;
       const key = identity(method, path);
-      if (seen.has(key)) continue;
+      if (!key || seen.has(key)) continue;
       if (!operation.summary) throw Error(`${key}: cần summary tiếng Việt trong OpenAPI.`);
       seen.add(key);
       requests.push({
