@@ -30,7 +30,6 @@ COPY --from=builder /out/migrate_database /usr/local/bin/migrate_database
 COPY --chmod=755 deploy/docker-entrypoint.sh /usr/local/bin/vietgeo-entrypoint
 COPY migrations ./migrations
 COPY README.md ./README.md
-COPY docs/data-audit.md ./docs/data-audit.md
 ENV APP_HOST=0.0.0.0 \
     APP_PORT=3000 \
     LOG_DIRECTORY=/app/logs

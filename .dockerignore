@@ -7,7 +7,6 @@
 !docs/
 !docs/api/
 !docs/api/openapi.yaml
-!docs/data-audit.md
 !migrations/
 !migrations/*.sql
 !deploy/
