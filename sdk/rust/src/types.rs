@@ -132,13 +132,12 @@ pub struct ProvinceV2 {
     pub wards: Vec<WardUnit>,
 }
 
-/// Chuỗi tổ tiên cấp huyện v1: { province, district, ward? }.
+/// Chuỗi tổ tiên cấp xã v1: { province, district, ward }.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddressPathV1 {
     pub province: ProvinceUnit,
     pub district: DistrictUnit,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ward: Option<WardUnit>,
+    pub ward: WardUnit,
 }
 
 /// Chuỗi tổ tiên cấp xã v2: { province, ward }.
@@ -162,8 +161,10 @@ pub struct ConversionAddress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OldAddressRequest {
     pub province_code: ProvinceCode,
-    pub district_code: DistrictCode,
-    pub ward_code: WardCode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub district_code: Option<DistrictCode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ward_code: Option<WardCode>,
 }
 
 /// Yêu cầu chuyển đổi v2 → v1.
@@ -217,4 +218,33 @@ pub struct HomeResponse {
 pub struct DistrictPathV1 {
     pub province: ProvinceUnit,
     pub district: DistrictUnit,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OldAddressRequest;
+    use serde_json::json;
+
+    #[test]
+    fn old_address_request_allows_province_or_ward_without_district() {
+        let mut request = OldAddressRequest {
+            province_code: "01".into(),
+            district_code: None,
+            ward_code: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({"province_code": "01"})
+        );
+        request.ward_code = Some("00016".into());
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({"province_code": "01", "ward_code": "00016"})
+        );
+        request.district_code = Some("001".into());
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({"province_code": "01", "district_code": "001", "ward_code": "00016"})
+        );
+    }
 }
