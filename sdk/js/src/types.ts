@@ -63,11 +63,11 @@ export interface ProvinceV2 extends ProvinceUnit {
   wards: WardUnit[];
 }
 
-/** Chuỗi tổ tiên cấp huyện v1: { province, district, ward? }. */
+/** Chuỗi tổ tiên cấp xã v1: { province, district, ward }. */
 export interface AddressPathV1 {
   province: ProvinceUnit;
   district: DistrictUnit;
-  ward?: WardUnit;
+  ward: WardUnit;
 }
 
 /** Chuỗi tổ tiên cấp huyện v1 (dùng cho district_path endpoint). */
@@ -92,8 +92,8 @@ export interface ConversionAddress {
 /** Yêu cầu chuyển đổi v1 → v2. */
 export interface OldAddressRequest {
   province_code: ProvinceCode;
-  district_code: DistrictCode;
-  ward_code: WardCode;
+  district_code?: DistrictCode | null;
+  ward_code?: WardCode | null;
 }
 
 /** Yêu cầu chuyển đổi v2 → v1. */
