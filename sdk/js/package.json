@@ -1,5 +1,8 @@
 {
   "name": "vietgeo",
+  "authors": [
+    "NhatHaoDev3324"
+  ],
   "version": "0.7.1",
   "description": "VietGeo Public API client SDK for JavaScript and TypeScript",
   "license": "MIT",
