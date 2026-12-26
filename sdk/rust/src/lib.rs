@@ -1,29 +1,27 @@
-//! VietGeo Public API client SDK for Rust.
+//! SDK VietGeo đọc danh mục và chuyển đổi địa chỉ hoàn toàn offline.
 //!
-//! A standalone Rust client library that calls the VietGeo Public REST API
-//! over HTTP. It is not the backend VietGeo service.
+//! ```
+//! use vietgeo::{Locale, VietGeoV1};
 //!
-//! # Example
-//!
-//! ```no_run
-//! use vietgeo::{VietGeoV1, types::Locale};
-//!
-//! #[tokio::main]
-//! async fn main() -> vietgeo::VietGeoResult<()> {
-//!     let v1 = VietGeoV1::new()?;
-//!     let provinces = v1.get_province(Some(Locale::Vn)).await?;
-//!     for province in provinces {
-//!         println!("{} ({})", province.name, province.code);
-//!     }
-//!     Ok(())
-//! }
+//! let wards = VietGeoV1::get_ward("001", None).unwrap();
+//! assert_eq!(wards[0].code, "00001");
+//! let provinces = VietGeoV1::get_province(Some(Locale::En));
+//! assert_eq!(provinces[0].name, "Ha Noi");
 //! ```
 
-pub(crate) mod client;
-pub(crate) mod errors;
+mod errors;
+mod offline;
 pub mod types;
 
-pub use client::{VietGeoV1, VietGeoV2};
-pub use errors::VietGeoError;
-pub use errors::VietGeoResult;
+/// Danh mục ba cấp trước ngày 01/07/2025.
+#[allow(non_snake_case)]
+#[path = "v1.rs"]
+pub mod VietGeoV1;
+
+/// Danh mục hai cấp từ ngày 01/07/2025.
+#[allow(non_snake_case)]
+#[path = "v2.rs"]
+pub mod VietGeoV2;
+
+pub use errors::{VietGeoError, VietGeoResult};
 pub use types::*;
