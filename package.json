@@ -15,6 +15,8 @@
     "clean": "cargo clean",
     "bench": "bun scripts/bench.js",
     "postman:sync": "bun --env-file=.env scripts/sync-postman.js",
-    "postman:watch": "bun --env-file=.env scripts/sync-postman.js --watch"
+    "postman:watch": "bun --env-file=.env scripts/sync-postman.js --watch",
+    "sdk:js:pub": "cd sdk/js && npm publish",
+    "sdk:rs:pub": "cd sdk/rust && cargo publish --locked"
   }
 }
