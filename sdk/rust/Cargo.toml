@@ -3,23 +3,19 @@ name = "vietgeo"
 version = "0.7.1"
 edition = "2024"
 authors = ["NhatHaoDev3324"]
-description = "VietGeo Public API client SDK for Rust"
+description = "Offline VietGeo SDK for Vietnamese administrative catalogs and address conversion"
 license = "MIT"
 repository = "https://github.com/NhatHaoDev3324/vietgeo_api"
 documentation = "https://docs.rs/vietgeo/latest/vietgeo/"
 readme = "README.md"
-keywords = ["vietgeo", "vietnam", "administrative-units", "api-client", "sdk"]
-categories = ["api-bindings", "web-programming::http-client"]
+exclude = ["src/data/conversion_units.json", "src/data/edges.json"]
+keywords = ["vietgeo", "vietnam", "administrative-units", "offline", "sdk"]
+categories = ["api-bindings"]
 
 [dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "1"
-urlencoding = "2"
-
-[dev-dependencies]
-tokio = { version = "1", features = ["full"] }
 
 [lib]
 path = "src/lib.rs"

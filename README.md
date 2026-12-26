@@ -184,6 +184,15 @@ Run from the project root. `bun install` is not needed. `bun run ready` reads `A
 | Check API readiness | `bun run ready` | `curl --fail-with-body http://127.0.0.1:3000/ready` (PowerShell: `curl.exe`) |
 | Update schema and load initial directories | `bun run migrate` | `cargo run --locked --bin migrate_database -- migrations` |
 | Export JSON of both directories | `bun run dataset:export ./exported-catalogs` | `cargo run --locked --bin catalog_data -- export ./exported-catalogs` |
+| Import JSON and replace both directories | `bun run dataset:import ./catalog-json` | `cargo run --locked --bin catalog_data -- import-all ./catalog-json` |
+| Generate offline SDK snapshots from migrations | `bun run sdk:data:build` | `python scripts/build-offline-sdk-data.py` |
+| Test generated SDK snapshots | `bun run sdk:data:test` | `python scripts/test_offline_sdk_data.py` |
+| Check both SDKs and their versions | `bun run sdk:check` | `bun run sdk:data:test && bun run sdk:js:check && bun run sdk:rust:check && bun run sdk:version:check` |
+| Dry-run both SDK packages | `bun run sdk:package` | `cd sdk/js && npm pack --dry-run` (npm); `cargo package --allow-dirty --manifest-path sdk/rust/Cargo.toml` (Rust, from root) |
+| Check SDK version sync | `bun run sdk:version:check` | `python scripts/sync-sdk-version.py --check` |
+| Sync SDK versions from root version (release maintainers only) | `bun run sdk:version:sync` | `python scripts/sync-sdk-version.py` |
+| Publish npm package | `bun run sdk:js:pub` | `cd sdk/js && npm publish` |
+| Publish Rust crate | `bun run sdk:rs:pub` | `cargo publish --locked --manifest-path sdk/rust/Cargo.toml` |
 | Quick code check | `bun run check` | `cargo check --locked --all-targets --target-dir target/check` |
 | Format check | `bun run fmt:check` | `cargo fmt --all -- --check` |
 | Run Clippy like CI | `bun run lint` | `cargo clippy --locked --all-targets --all-features -- -D warnings` |
@@ -193,7 +202,7 @@ Run from the project root. `bun install` is not needed. `bun run ready` reads `A
 | Sync Postman collection | `bun run postman:sync` | `bun --env-file=.env scripts/sync-postman.js` |
 | Watch Postman sync | `bun run postman:watch` | `bun --env-file=.env scripts/sync-postman.js --watch` |
 
-`bun run check` uses a separate build directory to avoid file-lock conflicts on Windows when shared with `dev` or `test`. No need to set `CARGO_TARGET_DIR`.
+`dataset:import` replaces the complete catalog in the target database; use only with the intended database and a backup. `sdk:data:build` reads repository migrations and writes the same embedded snapshot to both SDKs; it does not read PostgreSQL. `bun run sdk:check` runs snapshot consistency, JS checks, Rust checks, and SDK version consistency. `bun run sdk:package` creates local package previews only; it does not publish. Run `bun run sdk:check` first, then publish with the separate registry command. Only release maintainers should run `bun run sdk:version:sync`; software versions remain managed through the release process. `bun run check` uses a separate build directory to avoid file-lock conflicts on Windows when shared with `dev` or `test`. No need to set `CARGO_TARGET_DIR`.
 
 ### Local Postman sync
 

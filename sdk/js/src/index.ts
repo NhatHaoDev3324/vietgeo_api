@@ -1,34 +1,12 @@
-/**
- * VietGeo Public API - JavaScript / TypeScript SDK
- *
- * Entry point. Re-exports the versioned clients, errors, and types.
- *
- * @example
- * import { VietGeoV1 } from 'vietgeo';
- *
- * const v1 = new VietGeoV1();
- * const provinces = await v1.getProvince();
- */
-
-export { VietGeoV1, VietGeoV2 } from "./client";
-
-export {
-  VietGeoError,
-  VietGeoValidationError,
-  VietGeoNotFoundError,
-  VietGeoNotSupportedError,
-  VietGeoNetworkError,
-  createVietGeoError,
-  isVietGeoError,
-  isVietGeoNetworkError,
-} from "./errors";
-
+export { VietGeoV1, VietGeoV2 } from "./offline.js";
+export type { VietGeoError } from "./errors.js";
 export type {
   Locale,
   ProvinceCode,
   DistrictCode,
   WardCode,
   ConversionStatus,
+  ConversionResult,
   UnitFields,
   ProvinceUnit,
   DistrictUnit,
@@ -42,11 +20,4 @@ export type {
   ConversionAddress,
   OldAddressRequest,
   NewAddressRequest,
-  ErrorEnvelope,
-  ValidationError,
-  SuccessEnvelope,
-  HealthResponse,
-  ReadyResponse,
-  HomeResponse,
-  VietGeoErrorOptions,
-} from "./types";
+} from "./types.js";

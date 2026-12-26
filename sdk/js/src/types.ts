@@ -1,9 +1,4 @@
-/**
- * VietGeo Public API - TypeScript types
- *
- * These types mirror the OpenAPI specification at openapi/vietgeo.openapi.yaml.
- * They are hand-maintained to match the backend contract. Do not drift.
- */
+/** Kiểu dữ liệu của SDK VietGeo offline. */
 
 export type Locale = "vn" | "en";
 
@@ -89,6 +84,12 @@ export interface ConversionAddress {
   ward?: WardUnit;
 }
 
+/** Kết quả và trạng thái đối chiếu của dữ liệu đóng gói. */
+export interface ConversionResult {
+  status: ConversionStatus;
+  targets: ConversionAddress[];
+}
+
 /** Yêu cầu chuyển đổi v1 → v2. */
 export interface OldAddressRequest {
   province_code: ProvinceCode;
@@ -100,59 +101,4 @@ export interface OldAddressRequest {
 export interface NewAddressRequest {
   province_code: ProvinceCode;
   ward_code: WardCode;
-}
-
-/**
- * Envelope lỗi chuẩn của VietGeo API.
- * Tất cả phản hồi lỗi đều tuân theo hình thức này.
- */
-export interface ErrorEnvelope {
-  success: false;
-  code: string;
-  message: string;
-  errors?: Record<string, string[]>;
-}
-
-/** Lỗi validation chi tiết. */
-export interface ValidationError extends ErrorEnvelope {
-  code: "VALIDATION_ERROR";
-  message: "Invalid input data";
-  errors: Record<string, string[]>;
-}
-
-/** Thành công envelope (dùng cho /, /health, /ready). */
-export interface SuccessEnvelope<T> {
-  success: true;
-  code: "SUCCESS";
-  message: "Request succeeded";
-  data: T;
-}
-
-/** Response của /health. */
-export interface HealthResponse {
-  status: "ok";
-  version: string;
-}
-
-/** Response của /ready. */
-export interface ReadyResponse {
-  status: "ready";
-  version: string;
-}
-
-/** Response của /. */
-export interface HomeResponse {
-  data: "VietGeo Api";
-}
-
-/**
- * Các lỗi có thể ném bởi SDK.
- */
-export interface VietGeoErrorOptions {
-  status: number;
-  code: string;
-  message: string;
-  errors?: Record<string, string[]>;
-  body?: unknown;
-  url: string;
 }

@@ -16,7 +16,7 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 | Verify khớp CI | `cargo fmt --all -- --check` → `cargo clippy --locked --all-targets --all-features -- -D warnings` → `cargo test --locked --all-features` → `cargo build --locked --release` |
 | Chạy API | `bun run dev` hoặc `cargo run --locked --bin vietgeo_api` |
 | Migration và seed | `bun run migrate` hoặc `cargo run --locked --bin migrate_database -- migrations` |
-| Thay v1+v2 bằng JSON bên ngoài | `cargo run --locked --bin catalog_data -- import-all <dir>` (sau migrations) |
+| Thay v1+v2 bằng JSON bên ngoài | `bun run dataset:import <dir>` (sau migrations; thay toàn bộ danh mục) |
 | Xuất JSON | `bun run dataset:export <thư-mục-mới>` |
 | Check nhanh | `bun check` (dùng `--target-dir target/check`) |
 | Benchmark HTTP release | `bun scripts/bench.js http://127.0.0.1:3000` (30 giây hoặc 10.000 request/case; `BENCH_*`) |
@@ -68,15 +68,16 @@ Nguồn sự thật: `README.md` (vận hành, deploy, nạp dữ liệu), `docs
 
 - Public OpenAPI nằm tại `openapi/vietgeo.openapi.yaml` (chuẩn hóa từ `docs/api/openapi.yaml`). Là nguồn contract chính thức giữa backend và SDK.
 - JavaScript/TypeScript SDK tại `sdk/js/`, phát hành với tên `vietgeo` trên npm. Có `package.json`, `tsconfig.json`, `vitest.config.ts`, source trong `src/`, tests trong `tests/`.
-  - Class: `VietGeoV1`, `VietGeoV2`.
-  - Method v1: `tree(local?)`, `getProvince(local?)`, `getDistrict(code, local?)`, `getWard(code, local?)`, `getDistrictPath(code, local?)`, `getWardPath(code, local?)`, `convertV1ToV2(body, local?)`.
-  - Method v2: `tree(local?)`, `getProvince(local?)`, `getWard(code, local?)`, `getWardPath(code, local?)`, `convertV2ToV1(body, local?)`.
-- Rust SDK tại `sdk/rust/`, phát hành với tên `vietgeo` trên crates.io. Có `Cargo.toml`, source trong `src/`, tests inline.
-  - Class: `VietGeoV1`, `VietGeoV2`.
-  - Method v1: `tree()`, `get_province()`, `get_district()`, `get_ward()`, `get_district_path()`, `get_ward_path()`, `convert_v1_to_v2()`.
-  - Method v2: `tree()`, `get_province()`, `get_ward()`, `get_ward_path()`, `convert_v2_to_v1()`.
+  - Hai đối tượng API đồng bộ: `VietGeoV1` và `VietGeoV2`; dữ liệu đóng gói, không HTTP hoặc khởi tạo client.
+  - v1: `tree(local?)`, `getProvince(local?)`, `getDistrict(code, local?)`, `getWard(code, local?)`, `getDistrictPath(code, local?)`, `getWardPath(code, local?)`, `convertV1ToV2(body, local?)`.
+  - v2: `tree(local?)`, `getProvince(local?)`, `getWard(code, local?)`, `getWardPath(code, local?)`, `convertV2ToV1(body, local?)`.
+- Rust SDK tại `sdk/rust/`, phát hành với tên `vietgeo` trên crates.io. Có `Cargo.toml`, source trong `src/`, tests trong `tests/`.
+  - Hai module API đồng bộ: `vietgeo::VietGeoV1` và `vietgeo::VietGeoV2`; dữ liệu đóng gói, không HTTP client hoặc async runtime.
+  - v1: `tree()`, `get_province()`, `get_district()`, `get_ward()`, `get_district_path()`, `get_ward_path()`, `convert_v1_to_v2()`.
+  - v2: `tree()`, `get_province()`, `get_ward()`, `get_ward_path()`, `convert_v2_to_v1()`.
 - Khi thay đổi API: cập nhật `openapi/vietgeo.openapi.yaml` → build lại backend → cập nhật types trong cả 2 SDK.
 - Không tạo endpoint hoặc schema không tồn tại trong backend. SDK chỉ gọi các endpoint đã có trong OpenAPI.
-- Quy tắc verify cho SDK JS/TS: `npx tsc --noEmit` → `npx prettier --check src tests` → `npx vitest run` → `npm run build`.
-- Quy tắc verify cho SDK Rust: `cargo fmt --all -- --check --manifest-path sdk/rust/Cargo.toml` → `cargo clippy --locked --all-targets --all-features --manifest-path sdk/rust/Cargo.toml -- -D warnings` → `cargo test --locked --all-features --manifest-path sdk/rust/Cargo.toml` → `cargo build --locked --release --manifest-path sdk/rust/Cargo.toml`.
+- Verify SDK từ root: `bun run sdk:check` (kiểm tra snapshot, JS, Rust và đồng bộ version); từng phần dùng `bun run sdk:js:check`, `bun run sdk:rust:check`, `bun run sdk:data:test`.
+- Sinh snapshot sau khi đổi migration dữ liệu: `bun run sdk:data:build`; kiểm tra đóng gói: `bun run sdk:package`.
+- Publish package riêng: `bun run sdk:js:pub` hoặc `bun run sdk:rs:pub`; publish thật cần version đã đồng bộ và working tree sạch.
 - Không commit `node_modules/`, `package-lock.json`, `sdk/rust/target/` (xem `.gitignore`).
