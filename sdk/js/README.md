@@ -1,99 +1,74 @@
-# VietGeo for JavaScript and TypeScript
+<p align="center">
+  <img src="https://pub-ebc14eea0f6748999d4ff569cb1eef51.r2.dev/img/4cOLJDRk78twh2D7XY308iDRuL57jpTSSkPe1kUWWQ02Xvgaf6kH38va0rGm.png" alt="VietGeo" width="640">
+</p>
 
-Look up Vietnamese administrative units and convert addresses offline. The package includes two catalogs:
+<p align="center"><strong>Vietnamese Geography, Simplified.</strong></p>
 
-- `VietGeoV1`: before July 1, 2025 (province → district → ward).
-- `VietGeoV2`: from July 1, 2025 (province → ward).
+<p align="center">
+  <a href="https://www.npmjs.com/package/vietgeo"><img src="https://img.shields.io/npm/v/vietgeo" alt="npm version"></a>
+  <a href="https://github.com/NhatHaoDev3324/vietgeo_api/blob/main/sdk/js/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-All calls are synchronous. No API key, network connection at runtime, or client setup is required.
+[English](./README.md) | [Tiếng Việt](./README.vi.md)
 
-## Install
+## Features
 
-```sh
+- **Two administrative catalogs:** `VietGeoV1` covers the province → district → commune-level structure before July 1, 2025; `VietGeoV2` covers the province → commune-level structure from that date.
+- **Localized lookups:** Browse the administrative hierarchy or look up a unit's parent chain in Vietnamese (`vn`, the default) or English (`en`).
+- **Bidirectional address conversion:** Convert between V1 and V2 using administrative codes. A conversion can return multiple destinations.
+- **Offline by design:** Data ships with the package. All methods are synchronous and need no network connection, API key, or client setup.
+
+## Installation
+
+Choose your package manager:
+
+```bash
+# npm
 npm install vietgeo
-# or: bun add vietgeo
+
+# yarn
+yarn add vietgeo
+
+# pnpm
+pnpm add vietgeo
+
+# bun
+bun add vietgeo
 ```
 
-Use ESM `import` in Node.js 18+, Bun 1+, or a browser app with a bundler. For Node.js, use an `.mjs` file or set `"type": "module"` in your `package.json`. CommonJS `require()` is not supported. TypeScript declarations are included.
+## Quick Start
 
-## Quick start
+Look up a ward and its province in V2, then convert a V1 address to V2:
 
-```js
+```typescript
 import { VietGeoV1, VietGeoV2 } from "vietgeo";
 
-const districts = VietGeoV1.getDistrict("01"); // Districts in Hanoi (V1)
-const wards = VietGeoV2.getWard("01", "en"); // Wards in Hanoi (V2), in English
 const { province, ward } = VietGeoV2.getWardPath("00004");
-
-console.log(districts[0].full_name, wards[0].full_name);
 console.log(ward.full_name, province.full_name);
-```
 
-Keep codes as strings to preserve leading zeroes: province `"01"`, district `"001"`, ward `"00004"`. The optional `locale` is `"vn"` (Vietnamese, the default) or `"en"` (English).
-
-## API reference
-
-### `VietGeoV1`
-
-| Method | Returns |
-| --- | --- |
-| `tree(locale?)` | Provinces with nested `districts` and `wards` |
-| `getProvince(locale?)` | Flat list of provinces |
-| `getDistrict(province, locale?)` | Districts under a province code or slug |
-| `getWard(district, locale?)` | Wards under a district code or slug |
-| `getDistrictPath(code, locale?)` | `{ province, district }` |
-| `getWardPath(code, locale?)` | `{ province, district, ward }` |
-| `convertV1ToV2(address, locale?)` | `ConversionResult` |
-
-### `VietGeoV2`
-
-| Method | Returns |
-| --- | --- |
-| `tree(locale?)` | Provinces with nested `wards` |
-| `getProvince(locale?)` | Flat list of provinces |
-| `getWard(province, locale?)` | Wards under a province code or slug |
-| `getWardPath(code, locale?)` | `{ province, ward }` |
-| `convertV2ToV1(address, locale?)` | `ConversionResult` |
-
-Path methods accept codes only. For child lists, slugs use the selected locale. If a slug matches multiple parents, their children are combined and sorted by code; use a code to select one parent. An existing parent with no children returns `[]`.
-
-Each unit has `code`, `name`, `full_name`, `type`, and `slug`. `type` is a localized display label, such as `"Phường"` or `"Ward"`, not a machine key.
-
-## Convert an address
-
-```js
-import { VietGeoV1, VietGeoV2 } from "vietgeo";
-
-const forward = VietGeoV1.convertV1ToV2({
+const { status, targets } = VietGeoV1.convertV1ToV2({
   province_code: "01",
   ward_code: "00016",
 });
-
-const reverse = VietGeoV2.convertV2ToV1({
-  province_code: "01",
-  ward_code: "00004",
-});
-
-console.log(forward.status, forward.targets); // Can contain more than one address
-console.log(reverse.status, reverse.targets);
+console.log(status, targets);
 ```
 
-V1 → V2 requires `province_code`; `district_code` and `ward_code` are optional. V2 → V1 requires both `province_code` and `ward_code`. Supply codes from the source catalog. Each target contains a `province` and, when applicable, a `district` or `ward` (or both).
+Keep administrative codes as strings to preserve leading zeros.
 
-| `status` | Meaning |
-| --- | --- |
-| `mapped` | The bundled data contains a complete mapping. |
-| `no_mapping` | No mapping is available; `targets` is empty. |
-| `incomplete` | The mapping is partial; `targets` contains only known destinations. |
+## Documentation
 
-Do not assume a conversion has exactly one target. The SDK does not infer missing mappings from names or boundaries.
+See the [Developer Documentation](https://vietgeo.vn/docs) for the SDK API reference and integration guides.
 
-## Handle errors
+## Requirements
 
-Invalid input throws an `Error` with `code: "VALIDATION_ERROR"` and a `field` (for example, if a ward and province do not belong together). Unknown codes or slugs throw an `Error` with `code: "NOT_FOUND"`. A valid address with no conversion is a `no_mapping` result, not an exception.
+- **Node.js 18+**, **Bun 1.0+**, or a browser app with an ESM-compatible bundler.
+- Use ES module `import`. In Node.js, use `.mjs` or set `"type": "module"` in your `package.json`. CommonJS `require()` is not supported.
+- TypeScript declarations are included.
 
-## Data and license
+## Contributing
 
-The catalog snapshot is bundled with each release. Upgrade `vietgeo` to get a newer snapshot; the SDK never downloads updates at runtime.
+Report bugs in [GitHub Issues](https://github.com/NhatHaoDev3324/vietgeo_api/issues) with a minimal reproduction. To submit a fix, run `bun run sdk:js:check` from the repository root and open a pull request against `main`.
 
-The SDK is MIT-licensed. See the [data sources and terms](https://github.com/NhatHaoDev3324/vietgeo_api#data-license) for the bundled data.
+## License
+
+The SDK code is [MIT licensed](https://github.com/NhatHaoDev3324/vietgeo_api/blob/main/sdk/js/LICENSE). The bundled V2 data is licensed under CC BY 4.0; see the [data sources and attribution](https://github.com/NhatHaoDev3324/vietgeo_api#data-license).
