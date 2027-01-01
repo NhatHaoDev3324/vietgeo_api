@@ -2,15 +2,17 @@
 name = "vietgeo"
 version = "0.8.0"
 edition = "2024"
+rust-version = "1.88"
 authors = ["NhatHaoDev3324"]
 description = "Offline VietGeo SDK for Vietnamese administrative catalogs and address conversion"
 license = "MIT"
 repository = "https://github.com/NhatHaoDev3324/vietgeo_api"
+homepage = "https://vietgeo.vn/docs"
 documentation = "https://docs.rs/vietgeo/latest/vietgeo/"
 readme = "README.md"
 exclude = ["src/data/conversion_units.json", "src/data/edges.json"]
-keywords = ["vietgeo", "vietnam", "administrative-units", "offline", "sdk"]
-categories = ["api-bindings"]
+keywords = ["vietnam", "geospatial", "administrative-units", "address-conversion", "offline"]
+categories = ["science::geo", "localization"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

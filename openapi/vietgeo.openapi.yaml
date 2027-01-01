@@ -217,31 +217,6 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DatabaseOrServerBusy' }
         '504': { $ref: '#/components/responses/RequestTimeout' }
-  /api/v2/w/{code}:
-    get:
-      tags: [Administrative units]
-      operationId: getWardChildrenV2
-      summary: Các xã, phường, đặc khu thuộc tỉnh hiện hành
-      description: Trả mảng đơn vị cấp xã có đơn vị cha là tỉnh {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp. Cha tồn tại nhưng không có con trả mảng rỗng.
-      parameters:
-        - name: code
-          in: path
-          required: true
-          description: Mã tỉnh 2 chữ số hoặc slug hợp lệ.
-          schema: { $ref: '#/components/schemas/ProvinceCode' }
-          example: '01'
-        - $ref: '#/components/parameters/Local'
-      responses:
-        '200': { $ref: '#/components/responses/ProvinceChildrenV2' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '405': { $ref: '#/components/responses/MethodNotAllowed' }
-        '413': { $ref: '#/components/responses/PayloadTooLarge' }
-        '422': { $ref: '#/components/responses/ValidationError' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-        '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
-        '504': { $ref: '#/components/responses/RequestTimeout' }
   /api/v1/w/{code}/path:
     get:
       tags: [Administrative units]
@@ -294,6 +269,31 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/ProvinceList' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DatasetDatabaseOrServerBusy' }
+        '504': { $ref: '#/components/responses/RequestTimeout' }
+  /api/v2/w/{code}:
+    get:
+      tags: [Administrative units]
+      operationId: getWardChildrenV2
+      summary: Các xã, phường, đặc khu thuộc tỉnh hiện hành
+      description: Trả mảng đơn vị cấp xã có đơn vị cha là tỉnh {code}, sắp theo mã tăng dần. Theo slug có thể gộp con của nhiều tỉnh khớp. Cha tồn tại nhưng không có con trả mảng rỗng.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Mã tỉnh 2 chữ số hoặc slug hợp lệ.
+          schema: { $ref: '#/components/schemas/ProvinceCode' }
+          example: '01'
+        - $ref: '#/components/parameters/Local'
+      responses:
+        '200': { $ref: '#/components/responses/ProvinceChildrenV2' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '422': { $ref: '#/components/responses/ValidationError' }

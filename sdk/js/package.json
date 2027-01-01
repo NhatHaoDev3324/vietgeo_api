@@ -11,7 +11,7 @@
     "url": "git+https://github.com/NhatHaoDev3324/vietgeo_api.git",
     "directory": "sdk/js"
   },
-  "homepage": "https://github.com/NhatHaoDev3324/vietgeo_api#readme",
+  "homepage": "https://vietgeo.vn/docs",
   "bugs": {
     "url": "https://github.com/NhatHaoDev3324/vietgeo_api/issues"
   },
@@ -27,7 +27,8 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "README.vi.md"
   ],
   "scripts": {
     "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
@@ -50,10 +51,24 @@
   "keywords": [
     "vietgeo",
     "vietnam",
+    "vietnamese",
+    "geospatial",
     "administrative-units",
+    "administrative-divisions",
+    "administrative-codes",
+    "province",
+    "district",
+    "ward",
+    "commune",
+    "address-conversion",
+    "address-mapping",
     "offline",
+    "localization",
     "sdk",
-    "typescript"
+    "javascript",
+    "typescript",
+    "don-vi-hanh-chinh",
+    "chuyen-doi-dia-chi"
   ],
   "prettier": {
     "endOfLine": "auto"
